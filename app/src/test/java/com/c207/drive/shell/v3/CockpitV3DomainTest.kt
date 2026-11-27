@@ -213,6 +213,14 @@ class CockpitV3DomainTest {
     }
 
     @Test
+    fun split5050ProfileIsValid() {
+        val p = BuiltInProfiles.byId(BuiltInProfiles.ID_SPLIT_50_50)
+        assertEquals(2, p.zones.size)
+        assertEquals(50, p.zones[0].fractionPercent)
+        assertEquals(50, p.zones[1].fractionPercent)
+    }
+
+    @Test
     fun visibilityHysteresisPreventsFlapping() {
         val h = VisibilityHysteresis(holdMs = 220L, initial = ObservedVisibility.VISIBLE)
         assertEquals(ObservedVisibility.VISIBLE, h.update(ObservedVisibility.HIDDEN, 1000L))

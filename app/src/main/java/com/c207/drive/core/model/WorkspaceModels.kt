@@ -60,6 +60,7 @@ object WorkspaceValidator {
 
 object BuiltInProfiles {
     const val ID_CITY_70_30 = "city_70_30"
+    const val ID_SPLIT_50_50 = "split_50_50"
     const val ID_INFO_50_25_25 = "info_50_25_25"
     const val ID_FOCUS_100 = "focus_100"
     const val ID_MEDIA_100 = "media_100"
@@ -91,6 +92,15 @@ object BuiltInProfiles {
                 zones = listOf(
                     ZoneSpec("nav", 70, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
                     ZoneSpec("media", 30, media30Content, minWidthDp = if (fullMusicInZone) 320 else 220)
+                )
+            ),
+            WorkspaceProfile(
+                id = ID_SPLIT_50_50,
+                title = "Баланс 50/50",
+                version = 3,
+                zones = listOf(
+                    ZoneSpec("nav", 50, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 360),
+                    ZoneSpec("media", 50, media30Content, minWidthDp = 320)
                 )
             ),
             WorkspaceProfile(

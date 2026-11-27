@@ -55,13 +55,27 @@
     <Button
         android:id="@+id/btnSceneCity"
         android:layout_width="match_parent"
-        android:layout_height="68px"
-        android:layout_marginTop="14px"
+        android:layout_height="64px"
+        android:layout_marginTop="12px"
         android:background="@drawable/bg_tile_oem"
         android:focusable="true"
         android:gravity="center_vertical|start"
         android:paddingStart="18px"
         android:text="Город 70/30 · Навигация + Музыка"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnScene5050"
+        android:layout_width="match_parent"
+        android:layout_height="64px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Баланс 50/50 · Навигация + Музыка"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
         android:textSize="13sp" />

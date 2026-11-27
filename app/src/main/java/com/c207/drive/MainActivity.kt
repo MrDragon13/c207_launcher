@@ -625,6 +625,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSceneCity).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_CITY_70_30))
         }
+        findViewById<Button>(R.id.btnScene5050).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_SPLIT_50_50))
+        }
         findViewById<Button>(R.id.btnSceneInfo).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_INFO_50_25_25))
         }
