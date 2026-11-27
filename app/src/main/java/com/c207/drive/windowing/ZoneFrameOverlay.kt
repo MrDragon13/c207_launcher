@@ -16,6 +16,7 @@ class ZoneFrameOverlay(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val activeViews = linkedMapOf<String, Pair<RoundedFrameMaskView, WindowManager.LayoutParams>>()
+    private val dragGuards = linkedMapOf<String, Pair<View, WindowManager.LayoutParams>>()
 
     fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
@@ -48,6 +49,7 @@ class ZoneFrameOverlay(private val context: Context) {
             if (view.visibility != View.VISIBLE) {
                 view.visibility = View.VISIBLE
             }
+            updateDragGuard(zoneId, bounds)
             return
         }
 
@@ -74,15 +76,71 @@ class ZoneFrameOverlay(private val context: Context) {
             windowManager.addView(view, params)
             activeViews[zoneId] = view to params
         }
+        updateDragGuard(zoneId, bounds)
+    }
+
+    private fun updateDragGuard(zoneId: String, bounds: Rect) {
+        val leftOffsetPx = 120
+        val guardHeightPx = 46
+        val guardWidth = (bounds.width() - leftOffsetPx).coerceAtLeast(0)
+        if (guardWidth <= 0) {
+            dragGuards[zoneId]?.first?.visibility = View.GONE
+            return
+        }
+        val guardX = bounds.left + leftOffsetPx
+        val guardY = bounds.top
+
+        val existing = dragGuards[zoneId]
+        if (existing != null) {
+            val (v, p) = existing
+            if (p.x != guardX || p.y != guardY || p.width != guardWidth || p.height != guardHeightPx) {
+                p.x = guardX
+                p.y = guardY
+                p.width = guardWidth
+                p.height = guardHeightPx
+                runCatching { windowManager.updateViewLayout(v, p) }
+            }
+            if (v.visibility != View.VISIBLE) v.visibility = View.VISIBLE
+            return
+        }
+
+        val guardView = View(context).apply {
+            setBackgroundColor(0x00000000)
+            isClickable = true
+            isFocusable = false
+        }
+        val guardParams = WindowManager.LayoutParams(
+            guardWidth,
+            guardHeightPx,
+            guardX,
+            guardY,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            alpha = 1.0f
+            title = "C207DragGuard_$zoneId"
+        }
+        runCatching {
+            windowManager.addView(guardView, guardParams)
+            dragGuards[zoneId] = guardView to guardParams
+        }
     }
 
     fun hideZone(zoneId: String) {
         activeViews[zoneId]?.first?.visibility = View.GONE
+        dragGuards[zoneId]?.first?.visibility = View.GONE
     }
 
     fun hideAll() {
         for ((view, _) in activeViews.values) {
             view.visibility = View.GONE
+        }
+        for ((guard, _) in dragGuards.values) {
+            guard.visibility = View.GONE
         }
     }
 
@@ -91,6 +149,10 @@ class ZoneFrameOverlay(private val context: Context) {
             runCatching { windowManager.removeViewImmediate(view) }
         }
         activeViews.clear()
+        for ((guard, _) in dragGuards.values) {
+            runCatching { windowManager.removeViewImmediate(guard) }
+        }
+        dragGuards.clear()
     }
 
     private class RoundedFrameMaskView(

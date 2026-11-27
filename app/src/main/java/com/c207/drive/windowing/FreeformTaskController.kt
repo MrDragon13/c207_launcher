@@ -190,6 +190,28 @@ class FreeformTaskController : AppTaskController {
         return res
     }
 
+    fun reconcileDriftedZones(expectedZones: Map<String, Rect>): List<TaskPlacementResult> {
+        if (oemPriorityActive || bindings.isEmpty()) return emptyList()
+        val snapshots = queryTaskSnapshots()
+        if (snapshots.isEmpty()) return emptyList()
+        val fixed = mutableListOf<TaskPlacementResult>()
+        for ((zoneId, binding) in bindings) {
+            if (binding.fullscreen) continue
+            val expected = expectedZones[zoneId] ?: continue
+            val tid = resolveTaskId(snapshots, binding.packageName) ?: continue
+            binding.taskId = tid
+            val snap = snapshots.firstOrNull { it.taskId == tid } ?: continue
+            val observed = snap.bounds
+            val observedMode = snap.windowingMode
+            if (observed != null && (observed != expected || observedMode != WINDOWING_MODE_FREEFORM)) {
+                val res = applyAndVerifyBounds(zoneId, binding.packageName, tid, expected)
+                lastResult = res
+                fixed.add(res)
+            }
+        }
+        return fixed
+    }
+
     override fun setOemPriorityActive(active: Boolean) {
         oemPriorityActive = active
         if (active) {

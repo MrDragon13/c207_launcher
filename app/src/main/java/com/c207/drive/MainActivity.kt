@@ -68,6 +68,22 @@ class MainActivity : AppCompatActivity() {
     private var curatedApps = emptyList<CuratedAppEntry>()
     private val appIconCache = HashMap<String, Drawable?>()
     private var lastFocusedBeforeOverlay: View? = null
+    private val snapBackHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val snapBackRunnable = object : Runnable {
+        override fun run() {
+            if (!taskController.isOemPriorityActive() && coordinator.state.activeOverlay == ShellOverlay.NONE) {
+                val expected = mutableMapOf<String, Rect>()
+                if (taskController.activePackageForZone("nav") != null) expected["nav"] = navZoneBounds
+                if (taskController.activePackageForZone("media") != null && settings.fullMusicInZone) {
+                    expected["media"] = mediaZoneBounds
+                }
+                if (expected.isNotEmpty()) {
+                    (taskController as? FreeformTaskController)?.reconcileDriftedZones(expected)
+                }
+            }
+            snapBackHandler.postDelayed(this, 1200L)
+        }
+    }
 
     // Shell & Overlay Views
     private lateinit var overlayScrim: View
@@ -179,6 +195,7 @@ class MainActivity : AppCompatActivity() {
         mediaController.start()
         eventBridge.start()
         telemetryController.start()
+        snapBackHandler.postDelayed(snapBackRunnable, 1200L)
 
         if (settings.startupMode == StartupMode.DRIVING_7030) {
             window.decorView.postDelayed({
@@ -189,6 +206,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        snapBackHandler.removeCallbacksAndMessages(null)
         mediaController.stop()
         eventBridge.stop()
         telemetryController.stop()
