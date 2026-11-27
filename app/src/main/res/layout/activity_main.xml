@@ -400,6 +400,75 @@
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- Gap before 3rd Zone (visible in 50/25/25) -->
+            <View
+                android:id="@+id/vehicleZoneGap"
+                android:layout_width="14px"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <!-- Zone 3 (25% in 50/25/25): Compact C207 Vehicle Widget -->
+            <LinearLayout
+                android:id="@+id/vehicleZoneCard"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="25"
+                android:background="@drawable/bg_zone_card"
+                android:orientation="vertical"
+                android:padding="22px"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="АВТОМОБИЛЬ"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4px"
+                    android:text="C207 Coupé"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:layout_width="match_parent"
+                    android:layout_height="150px"
+                    android:layout_marginTop="20px"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_c207_coupe" />
+
+                <TextView
+                    android:id="@+id/tvZone3CanStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16px"
+                    android:text="CAN: ожидание сигналов\nСелектор P: не определено"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <Button
+                    android:id="@+id/btnZone3VehicleCenter"
+                    android:layout_width="match_parent"
+                    android:layout_height="56px"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="Vehicle Center"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Dimmed Overlay Scrim (outside tap closes active panel) -->

@@ -91,6 +91,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDockPlayPause: ImageButton
 
     // Companion & Cockpit Views
+    private lateinit var leftZonePlaceholder: View
+    private lateinit var musicCompanionPanel: View
+    private lateinit var vehicleZoneGap: View
+    private lateinit var vehicleZoneCard: View
     private lateinit var tvCockpitSpeedPill: TextView
     private lateinit var tvActiveZoneLabel: TextView
     private lateinit var tvCanSummary: TextView
@@ -220,6 +224,10 @@ class MainActivity : AppCompatActivity() {
         tvDockArtist = findViewById(R.id.tvDockArtist)
         btnDockPlayPause = findViewById(R.id.btnDockPlayPause)
 
+        leftZonePlaceholder = findViewById(R.id.leftZonePlaceholder)
+        musicCompanionPanel = findViewById(R.id.musicCompanionPanel)
+        vehicleZoneGap = findViewById(R.id.vehicleZoneGap)
+        vehicleZoneCard = findViewById(R.id.vehicleZoneCard)
         tvCockpitSpeedPill = findViewById(R.id.tvCockpitSpeedPill)
         tvActiveZoneLabel = findViewById(R.id.tvActiveZoneLabel)
         tvCanSummary = findViewById(R.id.tvCanSummary)
@@ -293,25 +301,24 @@ class MainActivity : AppCompatActivity() {
                 insetBottom = sys.bottom,
                 dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
             )
-            val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage)
-            val primaryFraction = profile.zones.firstOrNull()?.fractionPercent ?: 70
+            val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
+            val fractions = profile.zones.map { it.fractionPercent }
+            val zoneIds = profile.zones.map { it.id }
             val zones = WorkspaceGeometryEngine.computeZoneRects(
                 contentArea = contentArea,
-                fractions = listOf(primaryFraction, 100 - primaryFraction),
-                zoneIds = listOf("nav", "companion"),
+                fractions = fractions,
+                zoneIds = zoneIds,
                 densityDpi = resources.configuration.densityDpi,
                 zoneGapPx = WorkspaceGeometryEngine.DEFAULT_ZONE_GAP_PX
             )
-            val navZone = zones.firstOrNull()
-            navZoneBounds = if (navZone != null) {
-                Rect(navZone.left, navZone.top, navZone.right, navZone.bottom)
-            } else {
-                Rect(contentArea.left, contentArea.top, contentArea.right, contentArea.bottom)
-            }
+            val zoneRectMap = zones.associate { it.zoneId to Rect(it.left, it.top, it.right, it.bottom) }
+            zoneRectMap["nav"]?.let { navZoneBounds = it }
+            zoneRectMap["media"]?.let { mediaZoneBounds = it }
             fullContentBounds = Rect(contentArea.left, contentArea.top, contentArea.right, contentArea.bottom)
             dockBounds = Rect(dockArea.left, dockArea.top, dockArea.right, dockArea.bottom)
+            updateWorkspaceWeights(fractions)
 
-            tvActiveZoneLabel.text = "Зона $primaryFraction% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
+            tvActiveZoneLabel.text = "Зона ${fractions.firstOrNull() ?: 70}% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
             (taskController as? FreeformTaskController)?.adoptAndResizeIfRunning("nav", settings.defaultNavPackage, navZoneBounds)
             syncZoneFrames()
             updateDiagnosticsView()
@@ -440,6 +447,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.cardNaviGoogle).setOnClickListener { launchAppInNavZone("com.google.android.apps.maps", null) }
 
         findViewById<Button>(R.id.btnOpenMusicApp).setOnClickListener { openYandexMusicInZoneOrFull() }
+        findViewById<Button>(R.id.btnZone3VehicleCenter).setOnClickListener {
+            toggleOverlayWithFocus(ShellOverlay.VEHICLE_CENTER, dockVehicle)
+        }
         findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { mediaController.prev() }
         btnPlayPause.setOnClickListener { mediaController.togglePlayPause() }
         findViewById<ImageButton>(R.id.btnNext).setOnClickListener { mediaController.next() }
@@ -838,6 +848,8 @@ class MainActivity : AppCompatActivity() {
         zoneRectMap["media"]?.let { r ->
             mediaZoneBounds = r
         }
+        updateWorkspaceWeights(fractions)
+        syncZoneFrames()
 
         if (launchApps) {
             val appZones = profile.zones.mapNotNull { z ->
@@ -846,6 +858,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (appZones.isNotEmpty()) {
                 taskController.reconcileZones(this, appZones, zoneRectMap) {
+                    syncZoneFrames()
                     updateDiagnosticsView()
                 }
             }
@@ -856,6 +869,25 @@ class MainActivity : AppCompatActivity() {
             }
             syncZoneFrames()
         }
+    }
+
+    private fun updateWorkspaceWeights(fractions: List<Int>) {
+        val w1 = (fractions.getOrNull(0) ?: 70).toFloat()
+        val w2 = (fractions.getOrNull(1) ?: 30).toFloat()
+        val w3 = fractions.getOrNull(2)?.toFloat()
+        (leftZonePlaceholder.layoutParams as LinearLayout.LayoutParams).weight = w1
+        (musicCompanionPanel.layoutParams as LinearLayout.LayoutParams).weight = w2
+        if (w3 != null && w3 > 0f) {
+            vehicleZoneGap.visibility = View.VISIBLE
+            vehicleZoneCard.visibility = View.VISIBLE
+            (vehicleZoneCard.layoutParams as LinearLayout.LayoutParams).weight = w3
+        } else {
+            vehicleZoneGap.visibility = View.GONE
+            vehicleZoneCard.visibility = View.GONE
+        }
+        leftZonePlaceholder.requestLayout()
+        musicCompanionPanel.requestLayout()
+        vehicleZoneCard.requestLayout()
     }
 
     private fun applyThemeAndLabels() {
