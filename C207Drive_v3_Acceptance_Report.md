@@ -49,6 +49,9 @@
 - **Freeform & MediaSession (подтверждено на ГУ):**
   - `Task #98 ru.yandex.music` в `mode=freeform`, `mBounds=Rect(1679, 126 - 2386, 778)`, `visible=true`, без портретного переворота экрана.
   - `MediaSession` активна для `ru.yandex.music` (`PlaybackState` + кастомные действия Like/Dislike).
+- **Графика и производительность (read-only `dumpsys gfxinfo` на ГУ, v2 baseline):**
+  - `Pipeline=Skia (OpenGL)`, `Total frames rendered: 909`, `Janky frames: 400 (44.00%)`, `50th percentile: 31ms`, `90th percentile: 69ms`, `95th percentile: 97ms`.
+  - Это подтверждает необходимость введённых в v3 режимов `MotionMode` (`FULL / REDUCED / OFF`) и отказа от тяжёлых blur/постоянных анимаций на 55 Hz дисплее.
 
 ---
 
