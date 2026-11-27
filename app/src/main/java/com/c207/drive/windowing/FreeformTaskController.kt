@@ -1,5 +1,6 @@
 package com.c207.drive.windowing
 
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
@@ -231,6 +232,23 @@ class FreeformTaskController : AppTaskController {
 
     override fun release() {
         handler.removeCallbacksAndMessages(null)
+    }
+
+    /**
+     * Brings all bound freeform zone tasks in [allowedZoneIds] above the fullscreen host activity,
+     * keeping [focusZoneId] on top so both split apps remain simultaneously visible.
+     */
+    fun bringZonesToFront(context: Context, allowedZoneIds: Set<String>, focusZoneId: String? = null) {
+        if (oemPriorityActive) return
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+        val snapshots = queryTaskSnapshots()
+        val orderedIds = allowedZoneIds.filter { it != focusZoneId } + listOfNotNull(focusZoneId)
+        for (zid in orderedIds) {
+            val binding = bindings[zid] ?: continue
+            val tid = resolveTaskId(snapshots, binding.packageName) ?: binding.taskId ?: continue
+            binding.taskId = tid
+            runCatching { am.moveTaskToFront(tid, 0) }
+        }
     }
 
     private fun scheduleResizeVerification(

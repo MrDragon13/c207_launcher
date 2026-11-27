@@ -870,11 +870,23 @@ class MainActivity : AppCompatActivity() {
                 settings = settings.copy(defaultNavPackage = packageName)
                 settingsStore.save(settings)
             }
+            val profile = BuiltInProfiles.byId(
+                cockpitStore.state.appliedSceneId,
+                settings.defaultNavPackage,
+                settings.fullMusicInZone,
+                settings.customPrimaryPercent
+            )
+            val allowedZones = profile.zones.map { it.id }.toSet()
             val res = taskController.placeAppInZone(this@MainActivity, zoneId, packageName, null, targetBounds) {
+                (taskController as? FreeformTaskController)?.bringZonesToFront(this@MainActivity, allowedZones, focusZoneId = zoneId)
                 syncZoneFrames()
                 updateObservedMusicVisibility()
                 updateDiagnosticsView()
             }
+            snapBackHandler.postDelayed({
+                (taskController as? FreeformTaskController)?.bringZonesToFront(this@MainActivity, allowedZones, focusZoneId = zoneId)
+                syncZoneFrames()
+            }, 320L)
             syncZoneFrames()
             return if (res.success) CommandProgress.EXECUTING else CommandProgress.FAILED
         }
@@ -1041,6 +1053,17 @@ class MainActivity : AppCompatActivity() {
         }
         if (p == ShellPanel.NONE) {
             lastFocusedBeforeOverlay?.requestFocus()
+            val allowedZones = BuiltInProfiles.byId(
+                state.appliedSceneId,
+                settings.defaultNavPackage,
+                settings.fullMusicInZone,
+                settings.customPrimaryPercent
+            ).zones.map { it.id }.toSet()
+            snapBackHandler.postDelayed({
+                if (cockpitStore.state.activePanel == ShellPanel.NONE && !cockpitStore.state.oemCameraActive) {
+                    (taskController as? FreeformTaskController)?.bringZonesToFront(this, allowedZones)
+                }
+            }, 220L)
         }
         syncZoneFrames()
     }
@@ -1131,6 +1154,8 @@ class MainActivity : AppCompatActivity() {
             if (settings.fullMusicInZone && profile.zones.any { it.id == "media" }) {
                 taskController.ensureZoneGeometry("media", mediaZoneBounds)
             }
+            val allowedZones = profile.zones.map { it.id }.toSet()
+            (taskController as? FreeformTaskController)?.bringZonesToFront(this, allowedZones)
             cockpitStore.dispatch(
                 ShellEvent.TransactionUpdated(generation, TransactionPhase.COMMITTED, appliedSceneId = sceneId)
             )
