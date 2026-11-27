@@ -522,7 +522,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnOpenMusicApp).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.music", Destination.AskUser))
+            commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.music", Destination.Zone("media")))
         }
         findViewById<Button>(R.id.btnZone3VehicleCenter).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
@@ -543,7 +543,7 @@ class MainActivity : AppCompatActivity() {
 
         val coverGesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.music", Destination.AskUser))
+                commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.music", Destination.Zone("media")))
                 return true
             }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -861,7 +861,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun launchAppInZone(zoneId: String, packageName: String): CommandProgress {
-            val targetBounds = if (zoneId == "media") mediaZoneBounds else navZoneBounds
+            val targetBounds = when {
+                zoneId == "media" && cockpitStore.state.appliedSceneId == BuiltInProfiles.ID_MEDIA_100 -> fullContentBounds
+                zoneId == "media" -> mediaZoneBounds
+                else -> navZoneBounds
+            }
             if (zoneId == "nav") {
                 settings = settings.copy(defaultNavPackage = packageName)
                 settingsStore.save(settings)
