@@ -13,22 +13,24 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- Workspace 70/30 Layer -->
+        <!-- Workspace 70/30 Layer with Outer Padding, Inter-Zone Gap & Rounded Cards -->
         <LinearLayout
             android:id="@+id/workspaceLayer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="horizontal">
+            android:background="@color/canvas"
+            android:orientation="horizontal"
+            android:padding="14px">
 
-            <!-- Left 70%: Clean OEM+ Navigation Readiness Zone -->
+            <!-- Left 70%: Clean OEM+ Navigation Readiness Card -->
             <LinearLayout
                 android:id="@+id/leftZonePlaceholder"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="70"
-                android:background="@color/canvas"
+                android:background="@drawable/bg_zone_card"
                 android:orientation="vertical"
-                android:padding="28px">
+                android:padding="26px">
 
                 <!-- Top Header Bar -->
                 <LinearLayout
@@ -167,19 +169,18 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Vertical Hairline Divider -->
+            <!-- Inter-Zone Gap -->
             <View
-                android:layout_width="1px"
-                android:layout_height="match_parent"
-                android:background="@color/stroke_hairline" />
+                android:layout_width="14px"
+                android:layout_height="match_parent" />
 
-            <!-- Right 30%: Clean Media & Telemetry Companion (no dock buttons!) -->
+            <!-- Right 30%: Rounded Media & Telemetry Companion Card -->
             <LinearLayout
                 android:id="@+id/musicCompanionPanel"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="30"
-                android:background="@color/surface_0"
+                android:background="@drawable/bg_zone_card"
                 android:orientation="vertical"
                 android:padding="22px">
 

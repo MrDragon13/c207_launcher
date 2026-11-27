@@ -22,6 +22,8 @@ data class ResolvedZoneRect(
 
 object WorkspaceGeometryEngine {
     const val DEFAULT_DOCK_HEIGHT_PX = 104
+    const val DEFAULT_OUTER_PADDING_PX = 14
+    const val DEFAULT_ZONE_GAP_PX = 14
 
     fun computeContentArea(
         widthPx: Int,
@@ -30,13 +32,15 @@ object WorkspaceGeometryEngine {
         insetTop: Int,
         insetRight: Int,
         insetBottom: Int,
-        dockHeightPx: Int = DEFAULT_DOCK_HEIGHT_PX
+        dockHeightPx: Int = DEFAULT_DOCK_HEIGHT_PX,
+        outerPaddingPx: Int = 0
     ): SafeArea {
-        val safeLeft = insetLeft.coerceIn(0, widthPx)
-        val safeRight = (widthPx - insetRight).coerceIn(safeLeft, widthPx)
-        val safeTop = insetTop.coerceIn(0, heightPx)
+        val pad = outerPaddingPx.coerceAtLeast(0)
+        val safeLeft = (insetLeft + pad).coerceIn(0, widthPx)
+        val safeRight = (widthPx - insetRight - pad).coerceIn(safeLeft, widthPx)
+        val safeTop = (insetTop + pad).coerceIn(0, heightPx)
         val safeDock = dockHeightPx.coerceAtLeast(0)
-        val safeBottom = (heightPx - insetBottom - safeDock).coerceIn(safeTop, heightPx)
+        val safeBottom = (heightPx - insetBottom - safeDock - pad).coerceIn(safeTop, heightPx)
         return SafeArea(safeLeft, safeTop, safeRight, safeBottom)
     }
 
@@ -59,11 +63,14 @@ object WorkspaceGeometryEngine {
         contentArea: SafeArea,
         fractions: List<Int>,
         zoneIds: List<String>,
-        densityDpi: Int = 300
+        densityDpi: Int = 300,
+        zoneGapPx: Int = 0
     ): List<ResolvedZoneRect> {
         if (fractions.isEmpty() || fractions.size != zoneIds.size) return emptyList()
         val totalFraction = fractions.sum().takeIf { it > 0 } ?: return emptyList()
-        val totalWidth = contentArea.width
+        val gap = zoneGapPx.coerceAtLeast(0)
+        val totalGaps = gap * (fractions.size - 1)
+        val distributableWidth = (contentArea.width - totalGaps).coerceAtLeast(0)
         val totalHeight = contentArea.height
         val heightDp = pxToDp(totalHeight, densityDpi)
 
@@ -73,7 +80,7 @@ object WorkspaceGeometryEngine {
             val rightX = if (i == fractions.lastIndex) {
                 contentArea.right
             } else {
-                val w = (totalWidth.toFloat() * fractions[i] / totalFraction.toFloat()).roundToInt()
+                val w = (distributableWidth.toFloat() * fractions[i] / totalFraction.toFloat()).roundToInt()
                 (cursorX + w).coerceIn(cursorX, contentArea.right)
             }
             val widthDp = pxToDp(rightX - cursorX, densityDpi)
@@ -88,7 +95,7 @@ object WorkspaceGeometryEngine {
                     heightDp = heightDp
                 )
             )
-            cursorX = rightX
+            cursorX = (rightX + gap).coerceAtMost(contentArea.right)
         }
         return result
     }

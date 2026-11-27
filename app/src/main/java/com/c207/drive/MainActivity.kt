@@ -278,7 +278,8 @@ class MainActivity : AppCompatActivity() {
                 insetTop = sys.top,
                 insetRight = sys.right,
                 insetBottom = sys.bottom,
-                dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
+                dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
+                outerPaddingPx = WorkspaceGeometryEngine.DEFAULT_OUTER_PADDING_PX
             )
             val dockArea = WorkspaceGeometryEngine.computeDockBounds(
                 widthPx = b.width(),
@@ -294,7 +295,8 @@ class MainActivity : AppCompatActivity() {
                 contentArea = contentArea,
                 fractions = listOf(primaryFraction, 100 - primaryFraction),
                 zoneIds = listOf("nav", "companion"),
-                densityDpi = resources.configuration.densityDpi
+                densityDpi = resources.configuration.densityDpi,
+                zoneGapPx = WorkspaceGeometryEngine.DEFAULT_ZONE_GAP_PX
             )
             val navZone = zones.firstOrNull()
             navZoneBounds = if (navZone != null) {
@@ -776,7 +778,8 @@ class MainActivity : AppCompatActivity() {
             insetTop = 112,
             insetRight = 0,
             insetBottom = 0,
-            dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
+            dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
+            outerPaddingPx = WorkspaceGeometryEngine.DEFAULT_OUTER_PADDING_PX
         )
         val profile = BuiltInProfiles.byId(profileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
         val fractions = profile.zones.map { it.fractionPercent }
@@ -785,7 +788,8 @@ class MainActivity : AppCompatActivity() {
             contentArea = contentArea,
             fractions = fractions,
             zoneIds = zoneIds,
-            densityDpi = resources.configuration.densityDpi
+            densityDpi = resources.configuration.densityDpi,
+            zoneGapPx = WorkspaceGeometryEngine.DEFAULT_ZONE_GAP_PX
         )
         val zoneRectMap = zones.associate { it.zoneId to Rect(it.left, it.top, it.right, it.bottom) }
         zoneRectMap["nav"]?.let { r ->

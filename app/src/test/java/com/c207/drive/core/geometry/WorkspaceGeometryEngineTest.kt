@@ -44,4 +44,14 @@ class WorkspaceGeometryEngineTest {
         assertEquals(2400, z.sumOf { it.widthPx })
         assertEquals(2400, z.last().right)
     }
+
+    @Test
+    fun outerPaddingAndZoneGapLeaveCleanMarginsBetweenZonesAndDock() {
+        val content = WorkspaceGeometryEngine.computeContentArea(2400, 896, 0, 112, 0, 0, 104, outerPaddingPx = 14)
+        assertEquals(SafeArea(14, 126, 2386, 778), content)
+        val z = WorkspaceGeometryEngine.computeZoneRects(content, listOf(70, 30), listOf("nav", "media"), 300, zoneGapPx = 14)
+        assertEquals(14, z[0].left)
+        assertEquals(14, z[1].left - z[0].right)
+        assertEquals(2386, z[1].right)
+    }
 }
