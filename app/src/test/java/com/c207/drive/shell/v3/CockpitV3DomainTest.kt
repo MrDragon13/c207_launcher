@@ -165,7 +165,7 @@ class CockpitV3DomainTest {
     @Test
     fun staleSceneTransactionCallbackIsRejected() {
         val store = CockpitStore()
-        val s1 = store.dispatch(ShellEvent.SelectScene(BuiltInProfiles.ID_DRIVE_80_20))
+        val s1 = store.dispatch(ShellEvent.SelectScene(BuiltInProfiles.ID_MEDIA_100))
         val s2 = store.dispatch(ShellEvent.SelectScene(BuiltInProfiles.ID_INFO_50_25_25))
 
         // Old generation tries to commit
@@ -173,10 +173,10 @@ class CockpitV3DomainTest {
             ShellEvent.TransactionUpdated(
                 generation = s1.transactionGeneration,
                 phase = TransactionPhase.COMMITTED,
-                appliedSceneId = BuiltInProfiles.ID_DRIVE_80_20
+                appliedSceneId = BuiltInProfiles.ID_MEDIA_100
             )
         )
-        assertNotEquals(BuiltInProfiles.ID_DRIVE_80_20, store.state.appliedSceneId)
+        assertNotEquals(BuiltInProfiles.ID_MEDIA_100, store.state.appliedSceneId)
 
         // Current generation commits
         store.dispatch(

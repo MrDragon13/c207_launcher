@@ -67,20 +67,6 @@
         android:textSize="13sp" />
 
     <Button
-        android:id="@+id/btnSceneDrive"
-        android:layout_width="match_parent"
-        android:layout_height="68px"
-        android:layout_marginTop="8px"
-        android:background="@drawable/bg_tile_oem"
-        android:focusable="true"
-        android:gravity="center_vertical|start"
-        android:paddingStart="18px"
-        android:text="Поездка 80/20 · Компактная музыка"
-        android:textAllCaps="false"
-        android:textColor="@color/text_primary"
-        android:textSize="13sp" />
-
-    <Button
         android:id="@+id/btnSceneInfo"
         android:layout_width="match_parent"
         android:layout_height="68px"
@@ -89,7 +75,7 @@
         android:focusable="true"
         android:gravity="center_vertical|start"
         android:paddingStart="18px"
-        android:text="Информация 50/25/25 · Карта + Музыка + Авто"
+        android:text="Инфо 50/25/25 · Карта + Музыка + Авто"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
         android:textSize="13sp" />
@@ -103,7 +89,21 @@
         android:focusable="true"
         android:gravity="center_vertical|start"
         android:paddingStart="18px"
-        android:text="Фокус 100% · Карта над доком"
+        android:text="Навигация 100% · Карта над доком"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnSceneMedia"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Музыка 100% · Плеер над доком"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
         android:textSize="13sp" />

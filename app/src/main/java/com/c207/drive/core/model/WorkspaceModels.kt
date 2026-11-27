@@ -60,9 +60,9 @@ object WorkspaceValidator {
 
 object BuiltInProfiles {
     const val ID_CITY_70_30 = "city_70_30"
-    const val ID_DRIVE_80_20 = "drive_80_20"
     const val ID_INFO_50_25_25 = "info_50_25_25"
     const val ID_FOCUS_100 = "focus_100"
+    const val ID_MEDIA_100 = "media_100"
     const val ID_CUSTOM = "custom_split"
 
     fun all(
@@ -71,6 +71,11 @@ object BuiltInProfiles {
         customPrimaryPercent: Int = 70
     ): List<WorkspaceProfile> {
         val media30Content: ContentSpec = if (fullMusicInZone) {
+            ContentSpec.AndroidApp("ru.yandex.music")
+        } else {
+            ContentSpec.MiniMedia("ru.yandex.music")
+        }
+        val media100Content: ContentSpec = if (fullMusicInZone) {
             ContentSpec.AndroidApp("ru.yandex.music")
         } else {
             ContentSpec.MiniMedia("ru.yandex.music")
@@ -89,15 +94,6 @@ object BuiltInProfiles {
                 )
             ),
             WorkspaceProfile(
-                id = ID_DRIVE_80_20,
-                title = "Поездка 80/20",
-                version = 3,
-                zones = listOf(
-                    ZoneSpec("nav", 80, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
-                    ZoneSpec("media", 20, ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 220)
-                )
-            ),
-            WorkspaceProfile(
                 id = ID_INFO_50_25_25,
                 title = "Инфо 50/25/25",
                 version = 3,
@@ -109,10 +105,18 @@ object BuiltInProfiles {
             ),
             WorkspaceProfile(
                 id = ID_FOCUS_100,
-                title = "Фокус 100%",
+                title = "Навигация 100%",
                 version = 3,
                 zones = listOf(
                     ZoneSpec("nav", 100, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420)
+                )
+            ),
+            WorkspaceProfile(
+                id = ID_MEDIA_100,
+                title = "Музыка 100%",
+                version = 3,
+                zones = listOf(
+                    ZoneSpec("media", 100, media100Content, minWidthDp = 320)
                 )
             ),
             WorkspaceProfile(

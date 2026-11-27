@@ -80,7 +80,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
             android:focusable="true"
-            android:text="Поездка 80/20"
+            android:text="Навигация 100%"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />

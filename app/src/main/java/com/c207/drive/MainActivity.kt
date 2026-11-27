@@ -91,9 +91,11 @@ class MainActivity : AppCompatActivity() {
             val st = cockpitStore.state
             if (!taskController.isOemPriorityActive() && st.activePanel == ShellPanel.NONE && st.maximizedZoneId == null) {
                 val expected = mutableMapOf<String, Rect>()
-                if (taskController.activePackageForZone("nav") != null) expected["nav"] = navZoneBounds
+                if (taskController.activePackageForZone("nav") != null && st.appliedSceneId != BuiltInProfiles.ID_MEDIA_100) {
+                    expected["nav"] = navZoneBounds
+                }
                 if (taskController.activePackageForZone("media") != null && settings.fullMusicInZone && st.appliedSceneId != BuiltInProfiles.ID_FOCUS_100) {
-                    expected["media"] = mediaZoneBounds
+                    expected["media"] = if (st.appliedSceneId == BuiltInProfiles.ID_MEDIA_100) fullContentBounds else mediaZoneBounds
                 }
                 if (expected.isNotEmpty()) {
                     (taskController as? FreeformTaskController)?.reconcileDriftedZones(expected)
@@ -248,13 +250,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            applyStatusBarMode()
-        }
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
@@ -381,6 +376,7 @@ class MainActivity : AppCompatActivity() {
             )
             cockpitStore.dispatch(ShellEvent.LayoutSnapshotChanged(layoutSnapshot))
 
+            val prevNavBounds = Rect(navZoneBounds)
             val contentArea = layoutSnapshot.contentArea()
             val dockArea = layoutSnapshot.dockBounds()
             val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
@@ -390,10 +386,12 @@ class MainActivity : AppCompatActivity() {
             zoneRectMap["media"]?.let { mediaZoneBounds = it }
             fullContentBounds = Rect(contentArea.left, contentArea.top, contentArea.right, contentArea.bottom)
             dockBounds = Rect(dockArea.left, dockArea.top, dockArea.right, dockArea.bottom)
-            updateWorkspaceWeights(profile.zones.map { it.fractionPercent })
+            updateWorkspaceWeights(profile)
 
             tvActiveZoneLabel.text = "Сцена: ${profile.title} · Навигатор"
-            (taskController as? FreeformTaskController)?.adoptAndResizeIfRunning("nav", settings.defaultNavPackage, navZoneBounds)
+            if (prevNavBounds != navZoneBounds && profile.zones.any { it.id == "nav" }) {
+                (taskController as? FreeformTaskController)?.adoptAndResizeIfRunning("nav", settings.defaultNavPackage, navZoneBounds)
+            }
             syncZoneFrames()
             updateObservedMusicVisibility()
             updateDiagnosticsView()
@@ -627,14 +625,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSceneCity).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_CITY_70_30))
         }
-        findViewById<Button>(R.id.btnSceneDrive).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_DRIVE_80_20))
-        }
         findViewById<Button>(R.id.btnSceneInfo).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_INFO_50_25_25))
         }
         findViewById<Button>(R.id.btnSceneFocus).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_FOCUS_100))
+        }
+        findViewById<Button>(R.id.btnSceneMedia).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_MEDIA_100))
         }
         findViewById<Button>(R.id.btnOpenSceneEditorFromPicker).setOnClickListener {
             draftProfileId = settings.activeProfileId
@@ -732,8 +730,8 @@ class MainActivity : AppCompatActivity() {
             refreshStudioPreview()
         }
         findViewById<Button>(R.id.btnPreset8020).setOnClickListener {
-            draftProfileId = BuiltInProfiles.ID_DRIVE_80_20
-            draftPrimaryPercent = 80
+            draftProfileId = BuiltInProfiles.ID_FOCUS_100
+            draftPrimaryPercent = 100
             draftFullMusic = false
             refreshStudioPreview()
         }
@@ -926,10 +924,11 @@ class MainActivity : AppCompatActivity() {
         val st = cockpitStore.state
         if (st.oemCameraActive) return
         val hasMediaZone = st.appliedSceneId != BuiltInProfiles.ID_FOCUS_100 && st.maximizedZoneId == null
+        val targetMediaBounds = if (st.appliedSceneId == BuiltInProfiles.ID_MEDIA_100) fullContentBounds else mediaZoneBounds
         val observed = if (!hasMediaZone) {
             ObservedVisibility.HIDDEN
         } else if (settings.fullMusicInZone && taskController.activePackageForZone("media") == "ru.yandex.music") {
-            taskController.observePackageVisibility("ru.yandex.music", mediaZoneBounds)
+            taskController.observePackageVisibility("ru.yandex.music", targetMediaBounds)
         } else {
             // Native Mini Media widget is directly visible on screen
             ObservedVisibility.VISIBLE
@@ -1016,8 +1015,10 @@ class MainActivity : AppCompatActivity() {
             zoneFrameOverlay.hideAll()
             return
         }
+        val profile = BuiltInProfiles.byId(st.appliedSceneId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
+        val hasNavZone = profile.zones.any { it.id == "nav" }
         val navPkg = taskController.activePackageForZone("nav")
-        if (navPkg != null) {
+        if (hasNavZone && navPkg != null) {
             val navTarget = if (st.maximizedZoneId == "nav" || st.appliedSceneId == BuiltInProfiles.ID_FOCUS_100) {
                 fullContentBounds
             } else {
@@ -1028,9 +1029,10 @@ class MainActivity : AppCompatActivity() {
             zoneFrameOverlay.hideZone("nav")
         }
         val mediaPkg = taskController.activePackageForZone("media")
-        val hasMediaZone = st.appliedSceneId != BuiltInProfiles.ID_FOCUS_100 && st.maximizedZoneId == null
+        val hasMediaZone = profile.zones.any { it.id == "media" } && st.maximizedZoneId == null
         if (hasMediaZone && mediaPkg != null && mediaZoneBounds.width() >= 540) {
-            zoneFrameOverlay.showForZone("media", mediaZoneBounds, cornerRadiusPx = 26f)
+            val mediaTarget = if (st.appliedSceneId == BuiltInProfiles.ID_MEDIA_100) fullContentBounds else mediaZoneBounds
+            zoneFrameOverlay.showForZone("media", mediaTarget, cornerRadiusPx = 26f)
         } else {
             zoneFrameOverlay.hideZone("media")
         }
@@ -1043,7 +1045,6 @@ class MainActivity : AppCompatActivity() {
         applyThemeAndLabels()
 
         val profile = BuiltInProfiles.byId(sceneId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
-        val fractions = profile.zones.map { it.fractionPercent }
         val zones = layoutSnapshot.zoneRects(profile)
         val zoneRectMap = zones.associate { it.zoneId to Rect(it.left, it.top, it.right, it.bottom) }
         zoneRectMap["nav"]?.let { r ->
@@ -1053,7 +1054,7 @@ class MainActivity : AppCompatActivity() {
         zoneRectMap["media"]?.let { r ->
             mediaZoneBounds = r
         }
-        updateWorkspaceWeights(fractions)
+        updateWorkspaceWeights(profile)
         syncZoneFrames()
 
         if (launchApps) {
@@ -1078,13 +1079,19 @@ class MainActivity : AppCompatActivity() {
                     updateDiagnosticsView()
                 }
             } else {
+                // e.g. Музыка 100% with native Mini Media: bring MainActivity in front of any old freeform nav
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 cockpitStore.dispatch(
                     ShellEvent.TransactionUpdated(generation, TransactionPhase.COMMITTED, appliedSceneId = sceneId)
                 )
+                syncZoneFrames()
+                updateObservedMusicVisibility(immediate = true)
             }
         } else {
-            taskController.ensureZoneGeometry("nav", navZoneBounds)
-            if (settings.fullMusicInZone && sceneId != BuiltInProfiles.ID_FOCUS_100) {
+            if (profile.zones.any { it.id == "nav" }) {
+                taskController.ensureZoneGeometry("nav", navZoneBounds)
+            }
+            if (settings.fullMusicInZone && profile.zones.any { it.id == "media" }) {
                 taskController.ensureZoneGeometry("media", mediaZoneBounds)
             }
             cockpitStore.dispatch(
@@ -1095,30 +1102,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateWorkspaceWeights(fractions: List<Int>) {
-        val w1 = (fractions.getOrNull(0) ?: 70).toFloat()
-        (leftZonePlaceholder.layoutParams as LinearLayout.LayoutParams).weight = w1
+    private fun updateWorkspaceWeights(profile: com.c207.drive.core.model.WorkspaceProfile) {
+        val navZone = profile.zones.firstOrNull { it.id == "nav" }
+        val mediaZone = profile.zones.firstOrNull { it.id == "media" }
+        val vehZone = profile.zones.firstOrNull { it.id == "vehicle" }
 
-        if (fractions.size <= 1) {
+        if (navZone != null) {
+            leftZonePlaceholder.visibility = View.VISIBLE
+            (leftZonePlaceholder.layoutParams as LinearLayout.LayoutParams).weight = navZone.fractionPercent.toFloat()
+        } else {
+            leftZonePlaceholder.visibility = View.GONE
+        }
+
+        if (mediaZone != null) {
+            zoneGapNavMedia.visibility = if (navZone != null) View.VISIBLE else View.GONE
+            musicCompanionPanel.visibility = View.VISIBLE
+            (musicCompanionPanel.layoutParams as LinearLayout.LayoutParams).weight = mediaZone.fractionPercent.toFloat()
+        } else {
             zoneGapNavMedia.visibility = View.GONE
             musicCompanionPanel.visibility = View.GONE
+        }
+
+        if (vehZone != null) {
+            vehicleZoneGap.visibility = View.VISIBLE
+            vehicleZoneCard.visibility = View.VISIBLE
+            (vehicleZoneCard.layoutParams as LinearLayout.LayoutParams).weight = vehZone.fractionPercent.toFloat()
+        } else {
             vehicleZoneGap.visibility = View.GONE
             vehicleZoneCard.visibility = View.GONE
-        } else {
-            val w2 = (fractions.getOrNull(1) ?: 30).toFloat()
-            val w3 = fractions.getOrNull(2)?.toFloat()
-            zoneGapNavMedia.visibility = View.VISIBLE
-            musicCompanionPanel.visibility = View.VISIBLE
-            (musicCompanionPanel.layoutParams as LinearLayout.LayoutParams).weight = w2
-            if (w3 != null && w3 > 0f) {
-                vehicleZoneGap.visibility = View.VISIBLE
-                vehicleZoneCard.visibility = View.VISIBLE
-                (vehicleZoneCard.layoutParams as LinearLayout.LayoutParams).weight = w3
-            } else {
-                vehicleZoneGap.visibility = View.GONE
-                vehicleZoneCard.visibility = View.GONE
-            }
         }
+
         leftZonePlaceholder.requestLayout()
         musicCompanionPanel.requestLayout()
         vehicleZoneCard.requestLayout()
