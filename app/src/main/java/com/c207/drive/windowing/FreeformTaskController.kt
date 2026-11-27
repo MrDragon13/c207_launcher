@@ -1,0 +1,329 @@
+package com.c207.drive.windowing
+
+import android.app.ActivityOptions
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import com.c207.drive.TaskGeometryResolver
+import com.c207.drive.TaskSummary
+
+class FreeformTaskController : AppTaskController {
+    companion object {
+        const val WINDOWING_MODE_FREEFORM = 5
+        private const val RESIZE_MODE_FORCED = 1
+    }
+
+    private data class ZoneBinding(
+        val zoneId: String,
+        var packageName: String,
+        var taskId: Int? = null,
+        var fullscreen: Boolean = false
+    )
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val bindings = linkedMapOf<String, ZoneBinding>()
+    private var oemPriorityActive = false
+    private var lastResult: TaskPlacementResult? = null
+
+    override fun placeAppInZone(
+        context: Context,
+        zoneId: String,
+        packageName: String,
+        activityName: String?,
+        bounds: Rect,
+        onResult: ((TaskPlacementResult) -> Unit)?
+    ): TaskPlacementResult {
+        if (oemPriorityActive) {
+            val blocked = TaskPlacementResult(
+                zoneId = zoneId,
+                packageName = packageName,
+                taskId = null,
+                requested = Rect(bounds),
+                observed = null,
+                observedWindowingMode = null,
+                success = false,
+                error = "oem_priority_active"
+            )
+            lastResult = blocked
+            onResult?.invoke(blocked)
+            return blocked
+        }
+
+        val intent = if (!activityName.isNullOrBlank()) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setClassName(packageName, activityName)
+            }
+        } else {
+            context.packageManager.getLaunchIntentForPackage(packageName)
+        }
+
+        if (intent == null) {
+            val missing = TaskPlacementResult(
+                zoneId = zoneId,
+                packageName = packageName,
+                taskId = null,
+                requested = Rect(bounds),
+                observed = null,
+                observedWindowingMode = null,
+                success = false,
+                error = "launch_intent_missing"
+            )
+            lastResult = missing
+            onResult?.invoke(missing)
+            return missing
+        }
+
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val options = ActivityOptions.makeBasic().apply {
+            launchBounds = bounds
+        }
+        setLaunchWindowingModeSafe(options, WINDOWING_MODE_FREEFORM)
+
+        return try {
+            context.startActivity(intent, options.toBundle())
+            val binding = ZoneBinding(zoneId = zoneId, packageName = packageName, fullscreen = false)
+            bindings[zoneId] = binding
+            scheduleResizeVerification(binding, bounds, onResult)
+            val pending = TaskPlacementResult(
+                zoneId = zoneId,
+                packageName = packageName,
+                taskId = binding.taskId,
+                requested = Rect(bounds),
+                observed = null,
+                observedWindowingMode = null,
+                success = true,
+                error = null
+            )
+            lastResult = pending
+            pending
+        } catch (t: Throwable) {
+            val err = TaskPlacementResult(
+                zoneId = zoneId,
+                packageName = packageName,
+                taskId = null,
+                requested = Rect(bounds),
+                observed = null,
+                observedWindowingMode = null,
+                success = false,
+                error = t.message ?: "start_activity_failed"
+            )
+            lastResult = err
+            onResult?.invoke(err)
+            err
+        }
+    }
+
+    override fun resizeZone(zoneId: String, bounds: Rect): TaskPlacementResult {
+        val binding = bindings[zoneId]
+            ?: return TaskPlacementResult(zoneId, "", null, Rect(bounds), null, null, false, "zone_unbound")
+        if (oemPriorityActive) {
+            return TaskPlacementResult(zoneId, binding.packageName, binding.taskId, Rect(bounds), null, null, false, "oem_priority_active")
+        }
+        val snapshots = queryTaskSnapshots()
+        val tid = resolveTaskId(snapshots, binding.packageName) ?: binding.taskId
+            ?: return TaskPlacementResult(zoneId, binding.packageName, null, Rect(bounds), null, null, false, "task_not_found")
+        binding.taskId = tid
+        val result = applyAndVerifyBounds(zoneId, binding.packageName, tid, bounds)
+        lastResult = result
+        return result
+    }
+
+    override fun toggleFullscreen(zoneId: String, fullBounds: Rect, zoneBounds: Rect): TaskPlacementResult {
+        val binding = bindings[zoneId]
+            ?: return TaskPlacementResult(zoneId, "", null, Rect(zoneBounds), null, null, false, "zone_unbound")
+        val target = if (binding.fullscreen) zoneBounds else fullBounds
+        val res = resizeZone(zoneId, target)
+        if (res.success) {
+            binding.fullscreen = !binding.fullscreen
+        }
+        return res
+    }
+
+    override fun ensureZoneGeometry(zoneId: String, zoneBounds: Rect): TaskPlacementResult? {
+        if (oemPriorityActive) return null
+        val binding = bindings[zoneId] ?: return null
+        if (binding.fullscreen) return null
+        return resizeZone(zoneId, zoneBounds)
+    }
+
+    override fun setOemPriorityActive(active: Boolean) {
+        oemPriorityActive = active
+        if (active) {
+            handler.removeCallbacksAndMessages(null)
+        }
+    }
+
+    override fun isOemPriorityActive(): Boolean = oemPriorityActive
+
+    override fun activePackageForZone(zoneId: String): String? = bindings[zoneId]?.packageName
+
+    override fun isFullscreen(zoneId: String): Boolean = bindings[zoneId]?.fullscreen == true
+
+    override fun lastPlacementResult(): TaskPlacementResult? = lastResult
+
+    override fun release() {
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    private fun scheduleResizeVerification(
+        binding: ZoneBinding,
+        bounds: Rect,
+        onResult: ((TaskPlacementResult) -> Unit)?
+    ) {
+        handler.removeCallbacksAndMessages(null)
+        val delays = longArrayOf(140L, 380L, 800L)
+        for ((idx, delay) in delays.withIndex()) {
+            handler.postDelayed({
+                if (oemPriorityActive) return@postDelayed
+                val snapshots = queryTaskSnapshots()
+                val tid = resolveTaskId(snapshots, binding.packageName)
+                if (tid != null) {
+                    binding.taskId = tid
+                    val res = applyAndVerifyBounds(binding.zoneId, binding.packageName, tid, bounds)
+                    lastResult = res
+                    if (res.success || idx == delays.lastIndex) {
+                        onResult?.invoke(res)
+                    }
+                } else if (idx == delays.lastIndex) {
+                    val miss = TaskPlacementResult(
+                        zoneId = binding.zoneId,
+                        packageName = binding.packageName,
+                        taskId = null,
+                        requested = Rect(bounds),
+                        observed = null,
+                        observedWindowingMode = null,
+                        success = false,
+                        error = "task_not_found_after_launch"
+                    )
+                    lastResult = miss
+                    onResult?.invoke(miss)
+                }
+            }, delay)
+        }
+    }
+
+    private fun resolveTaskId(snapshots: List<TaskSnapshot>, packageName: String): Int? {
+        val summaries = snapshots.map { TaskSummary(it.taskId, it.basePackage, it.topPackage) }
+        return TaskGeometryResolver.findLatestTaskId(summaries, packageName)
+    }
+
+    private fun setLaunchWindowingModeSafe(options: ActivityOptions, mode: Int) {
+        runCatching {
+            val m = ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+            m.invoke(options, mode)
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override fun queryTaskSnapshots(): List<TaskSnapshot> {
+        return runCatching {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null) ?: return emptyList()
+            val rawTasks = runCatching {
+                val getTasks4 = service.javaClass.getMethod(
+                    "getTasks",
+                    Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )
+                getTasks4.invoke(service, 20, false, false, 0) as? List<*>
+            }.getOrNull() ?: runCatching {
+                val getTasks1 = service.javaClass.getMethod("getTasks", Int::class.javaPrimitiveType)
+                getTasks1.invoke(service, 20) as? List<*>
+            }.getOrNull() ?: return emptyList()
+
+            rawTasks.mapNotNull { info ->
+                if (info == null) return@mapNotNull null
+                val tid = info.javaClass.getField("taskId").getInt(info)
+                val base = runCatching {
+                    (info.javaClass.getField("baseActivity").get(info) as? ComponentName)?.packageName
+                }.getOrNull()
+                val top = runCatching {
+                    (info.javaClass.getField("topActivity").get(info) as? ComponentName)?.packageName
+                }.getOrNull()
+                val winCfg = extractWindowConfiguration(info)
+                TaskSnapshot(tid, base, top, winCfg.first, winCfg.second)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun extractWindowConfiguration(taskInfo: Any): Pair<Rect?, Int?> {
+        return runCatching {
+            val cfgField = taskInfo.javaClass.getField("configuration")
+            val cfg = cfgField.get(taskInfo) ?: return Pair(null, null)
+            val wcField = cfg.javaClass.getField("windowConfiguration")
+            val wc = wcField.get(cfg) ?: return Pair(null, null)
+            val bounds = runCatching {
+                wc.javaClass.getMethod("getBounds").invoke(wc) as? Rect
+            }.getOrNull()
+            val mode = runCatching {
+                wc.javaClass.getMethod("getWindowingMode").invoke(wc) as? Int
+            }.getOrNull()
+            Pair(bounds?.let { Rect(it) }, mode)
+        }.getOrDefault(Pair(null, null))
+    }
+
+    private fun applyAndVerifyBounds(
+        zoneId: String,
+        packageName: String,
+        taskId: Int,
+        requested: Rect
+    ): TaskPlacementResult {
+        var modeError: String? = null
+        val applied = runCatching {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null)
+                ?: return TaskPlacementResult(zoneId, packageName, taskId, Rect(requested), null, null, false, "atm_service_null")
+            runCatching {
+                val setMode = service.javaClass.getMethod(
+                    "setTaskWindowingMode",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType
+                )
+                setMode.invoke(service, taskId, WINDOWING_MODE_FREEFORM, false)
+            }.onFailure { modeError = it.message }
+            val resize = service.javaClass.getMethod(
+                "resizeTask",
+                Int::class.javaPrimitiveType,
+                Rect::class.java,
+                Int::class.javaPrimitiveType
+            )
+            resize.invoke(service, taskId, requested, RESIZE_MODE_FORCED)
+            true
+        }.getOrElse {
+            return TaskPlacementResult(zoneId, packageName, taskId, Rect(requested), null, null, false, it.message ?: "resize_threw")
+        }
+
+        if (!applied) {
+            return TaskPlacementResult(zoneId, packageName, taskId, Rect(requested), null, null, false, "resize_not_applied")
+        }
+
+        val snapshot = queryTaskSnapshots().firstOrNull { it.taskId == taskId }
+        val observed = snapshot?.bounds
+        val observedMode = snapshot?.windowingMode
+        val boundsMatch = observed == null || observed == requested
+        val modeMatch = observedMode == null || observedMode == WINDOWING_MODE_FREEFORM
+        val ok = boundsMatch && modeMatch
+        val err = when {
+            !boundsMatch -> "bounds_mismatch:expected=$requested,observed=$observed"
+            !modeMatch -> "mode_mismatch:expected=$WINDOWING_MODE_FREEFORM,observed=$observedMode"
+            else -> modeError
+        }
+        return TaskPlacementResult(
+            zoneId = zoneId,
+            packageName = packageName,
+            taskId = taskId,
+            requested = Rect(requested),
+            observed = observed,
+            observedWindowingMode = observedMode,
+            success = ok,
+            error = err
+        )
+    }
+}

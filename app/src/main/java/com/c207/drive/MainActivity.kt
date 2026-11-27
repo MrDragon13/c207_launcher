@@ -4,49 +4,88 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Process
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.GestureDetector
+import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.GridView
 import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.ProgressBar
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import com.c207.drive.core.geometry.WorkspaceGeometryEngine
+import com.c207.drive.core.model.BuiltInProfiles
+import com.c207.drive.core.model.ShellOverlay
+import com.c207.drive.core.model.SignalQuality
+import com.c207.drive.core.model.VehicleState
+import com.c207.drive.shell.CockpitCoordinator
+import com.c207.drive.shell.ShellState
+import com.c207.drive.vehicle.OemActionGate
+import com.c207.drive.windowing.AppTaskController
+import com.c207.drive.windowing.FreeformTaskController
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var settingsStore: DriveSettingsStore
     private lateinit var settings: DriveSettings
-    private lateinit var navHost: NavigationHost
+    private lateinit var coordinator: CockpitCoordinator
+    private lateinit var taskController: AppTaskController
+    private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var eventBridge: EventCenterBridge
     private lateinit var telemetryController: TelemetryController
 
-    private var left70Bounds = Rect(0, 112, 1680, 896)
-    private var fullBounds = Rect(0, 112, 2400, 896)
+    private var navZoneBounds = Rect(0, 112, 1680, 792)
+    private var fullContentBounds = Rect(0, 112, 2400, 792)
+    private var dockBounds = Rect(0, 792, 2400, 896)
+
     private var activeCategory = AppCategory.ALL
+    private var searchQuery = ""
     private var curatedApps = emptyList<CuratedAppEntry>()
+    private val appIconCache = HashMap<String, Drawable?>()
+    private var lastFocusedBeforeOverlay: View? = null
 
-    private lateinit var dashboardLayer: View
-    private lateinit var drawerOverlay: View
-    private lateinit var settingsOverlay: View
-    private lateinit var gridApps: GridView
+    // Shell & Overlay Views
+    private lateinit var overlayScrim: View
+    private lateinit var startMenuPanel: View
+    private lateinit var vehicleCenterPanel: View
+    private lateinit var quickControlsPanel: View
 
+    // Dock Views
+    private lateinit var dockStart: View
+    private lateinit var dockMap: View
+    private lateinit var dockMusic: View
+    private lateinit var dockProfiles: View
+    private lateinit var dockVehicle: View
+    private lateinit var dockQuickControls: View
+    private lateinit var tvDockEmblem: TextView
+    private lateinit var tvDockProfileBadge: TextView
+    private lateinit var ivDockCover: ImageView
+    private lateinit var tvDockTrack: TextView
+    private lateinit var tvDockArtist: TextView
+    private lateinit var btnDockPlayPause: ImageButton
+
+    // Companion & Cockpit Views
+    private lateinit var tvCockpitSpeedPill: TextView
+    private lateinit var tvActiveZoneLabel: TextView
+    private lateinit var tvCanSummary: TextView
     private lateinit var tvSpeed: TextView
     private lateinit var tvWeather: TextView
-    private lateinit var progressRpmSide: ProgressBar
-    private lateinit var tvCanSummary: TextView
-    private lateinit var progressRpmDash: ProgressBar
-
     private lateinit var ivCover: ImageView
     private lateinit var tvTitle: TextView
     private lateinit var tvArtist: TextView
@@ -57,10 +96,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnLike: ImageButton
     private lateinit var btnDislike: ImageButton
 
+    // Start Menu Views
+    private lateinit var etStartSearch: EditText
+    private lateinit var gridStartApps: GridView
+
+    // Vehicle Center & CAN Lab Views
+    private lateinit var vehicleSignalsGroup: View
+    private lateinit var canLabScroll: View
+    private lateinit var btnToggleCanLab: Button
+    private lateinit var tvVehDoorsValue: TextView
+    private lateinit var tvVehDoorsQuality: TextView
+    private lateinit var tvVehSpeedValue: TextView
+    private lateinit var tvVehSpeedQuality: TextView
+    private lateinit var tvVehRpmValue: TextView
+    private lateinit var tvVehRpmQuality: TextView
+    private lateinit var tvVehCamValue: TextView
     private lateinit var tvDiagnosticsInfo: TextView
     private lateinit var tvCanLiveLog: TextView
+
+    // Quick Controls Views
     private lateinit var btnToggleStartup: Button
     private lateinit var btnToggleAccent: Button
+    private lateinit var btnToggleSpeedSource: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,53 +125,79 @@ class MainActivity : AppCompatActivity() {
 
         settingsStore = DriveSettingsStore(this)
         settings = settingsStore.load()
-        navHost = FreeformNavigationHost()
+        coordinator = CockpitCoordinator(
+            ShellState(
+                activeProfileId = settings.activeProfileId,
+                activeNavPackage = settings.defaultNavPackage
+            )
+        )
+        taskController = FreeformTaskController()
+        oemGate = OemActionGate(this)
 
         bindViews()
         setupInsets()
         setupCoreControllers()
-        setupClickListeners()
-        applyThemeAccent()
+        setupDockListeners()
+        setupWorkspaceListeners()
+        setupStartMenuListeners()
+        setupVehicleCenterListeners()
+        setupQuickControlsListeners()
+        setupBackHandler()
+        applyThemeAndLabels()
         loadCuratedApps()
+
+        // Start persistent car & media listeners across foreground/background transitions
+        mediaController.start()
+        eventBridge.start()
+        telemetryController.start()
 
         if (settings.startupMode == StartupMode.DRIVING_7030) {
             window.decorView.postDelayed({
-                navHost.launchAppInZone(this, settings.defaultNavPackage, null, left70Bounds)
+                launchAppInNavZone(settings.defaultNavPackage, null)
             }, 600L)
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        mediaController.start()
-        eventBridge.start()
-        telemetryController.start()
-    }
-
-    override fun onStop() {
-        super.onStop()
+    override fun onDestroy() {
+        super.onDestroy()
         mediaController.stop()
         eventBridge.stop()
         telemetryController.stop()
+        taskController.release()
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        navHost.release()
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && coordinator.state.activeOverlay != ShellOverlay.NONE) {
+            closeOverlayWithFocusReturn()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun bindViews() {
-        dashboardLayer = findViewById(R.id.dashboardLayer)
-        drawerOverlay = findViewById(R.id.drawerOverlay)
-        settingsOverlay = findViewById(R.id.settingsOverlay)
-        gridApps = findViewById(R.id.gridApps)
+        overlayScrim = findViewById(R.id.overlayScrim)
+        startMenuPanel = findViewById(R.id.startMenuPanel)
+        vehicleCenterPanel = findViewById(R.id.vehicleCenterPanel)
+        quickControlsPanel = findViewById(R.id.quickControlsPanel)
 
+        dockStart = findViewById(R.id.dockStart)
+        dockMap = findViewById(R.id.dockMap)
+        dockMusic = findViewById(R.id.dockMusic)
+        dockProfiles = findViewById(R.id.dockProfiles)
+        dockVehicle = findViewById(R.id.dockVehicle)
+        dockQuickControls = findViewById(R.id.dockQuickControls)
+        tvDockEmblem = findViewById(R.id.tvDockEmblem)
+        tvDockProfileBadge = findViewById(R.id.tvDockProfileBadge)
+        ivDockCover = findViewById(R.id.ivDockCover)
+        tvDockTrack = findViewById(R.id.tvDockTrack)
+        tvDockArtist = findViewById(R.id.tvDockArtist)
+        btnDockPlayPause = findViewById(R.id.btnDockPlayPause)
+
+        tvCockpitSpeedPill = findViewById(R.id.tvCockpitSpeedPill)
+        tvActiveZoneLabel = findViewById(R.id.tvActiveZoneLabel)
+        tvCanSummary = findViewById(R.id.tvCanSummary)
         tvSpeed = findViewById(R.id.tvSpeed)
         tvWeather = findViewById(R.id.tvWeather)
-        progressRpmSide = findViewById(R.id.progressRpmSide)
-        tvCanSummary = findViewById(R.id.tvCanSummary)
-        progressRpmDash = findViewById(R.id.progressRpmDash)
-
         ivCover = findViewById(R.id.ivCover)
         tvTitle = findViewById(R.id.tvTitle)
         tvArtist = findViewById(R.id.tvArtist)
@@ -125,21 +208,69 @@ class MainActivity : AppCompatActivity() {
         btnLike = findViewById(R.id.btnLike)
         btnDislike = findViewById(R.id.btnDislike)
 
+        etStartSearch = findViewById(R.id.etStartSearch)
+        gridStartApps = findViewById(R.id.gridStartApps)
+
+        vehicleSignalsGroup = findViewById(R.id.vehicleSignalsGroup)
+        canLabScroll = findViewById(R.id.canLabScroll)
+        btnToggleCanLab = findViewById(R.id.btnToggleCanLab)
+        tvVehDoorsValue = findViewById(R.id.tvVehDoorsValue)
+        tvVehDoorsQuality = findViewById(R.id.tvVehDoorsQuality)
+        tvVehSpeedValue = findViewById(R.id.tvVehSpeedValue)
+        tvVehSpeedQuality = findViewById(R.id.tvVehSpeedQuality)
+        tvVehRpmValue = findViewById(R.id.tvVehRpmValue)
+        tvVehRpmQuality = findViewById(R.id.tvVehRpmQuality)
+        tvVehCamValue = findViewById(R.id.tvVehCamValue)
         tvDiagnosticsInfo = findViewById(R.id.tvDiagnosticsInfo)
         tvCanLiveLog = findViewById(R.id.tvCanLiveLog)
+
         btnToggleStartup = findViewById(R.id.btnToggleStartup)
         btnToggleAccent = findViewById(R.id.btnToggleAccent)
+        btnToggleSpeedSource = findViewById(R.id.btnToggleSpeedSource)
     }
 
     private fun setupInsets() {
         val root = findViewById<View>(R.id.rootLayout)
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sys = insets.getInsets(WindowInsets.Type.systemBars())
+            root.setPadding(sys.left, sys.top, sys.right, sys.bottom)
+
             val b = windowManager.currentWindowMetrics.bounds
-            val z70 = DisplayMetricsCalculator.calculateLeft70Bounds(b.width(), b.height(), sys.left, sys.top, sys.right, sys.bottom)
-            val zFull = DisplayMetricsCalculator.calculateFullscreenBounds(b.width(), b.height(), sys.left, sys.top, sys.right, sys.bottom)
-            left70Bounds = Rect(z70.left, z70.top, z70.right, z70.bottom)
-            fullBounds = Rect(zFull.left, zFull.top, zFull.right, zFull.bottom)
+            val contentArea = WorkspaceGeometryEngine.computeContentArea(
+                widthPx = b.width(),
+                heightPx = b.height(),
+                insetLeft = sys.left,
+                insetTop = sys.top,
+                insetRight = sys.right,
+                insetBottom = sys.bottom,
+                dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
+            )
+            val dockArea = WorkspaceGeometryEngine.computeDockBounds(
+                widthPx = b.width(),
+                heightPx = b.height(),
+                insetLeft = sys.left,
+                insetRight = sys.right,
+                insetBottom = sys.bottom,
+                dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
+            )
+            val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage)
+            val primaryFraction = profile.zones.firstOrNull()?.fractionPercent ?: 70
+            val zones = WorkspaceGeometryEngine.computeZoneRects(
+                contentArea = contentArea,
+                fractions = listOf(primaryFraction, 100 - primaryFraction),
+                zoneIds = listOf("nav", "companion"),
+                densityDpi = resources.configuration.densityDpi
+            )
+            val navZone = zones.firstOrNull()
+            navZoneBounds = if (navZone != null) {
+                Rect(navZone.left, navZone.top, navZone.right, navZone.bottom)
+            } else {
+                Rect(contentArea.left, contentArea.top, contentArea.right, contentArea.bottom)
+            }
+            fullContentBounds = Rect(contentArea.left, contentArea.top, contentArea.right, contentArea.bottom)
+            dockBounds = Rect(dockArea.left, dockArea.top, dockArea.right, dockArea.bottom)
+
+            tvActiveZoneLabel.text = "Зона $primaryFraction% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
             updateDiagnosticsView()
             insets
         }
@@ -147,58 +278,112 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupCoreControllers() {
         mediaController = MediaSessionController(this) { state -> renderMedia(state) }
-        telemetryController = TelemetryController(this, settings.speedSource) { t -> renderTelemetry(t) }
+        telemetryController = TelemetryController(
+            context = this,
+            speedSource = settings.speedSource,
+            onStateChanged = {},
+            onVehicleStateChanged = { vs -> renderVehicleState(vs) }
+        )
         eventBridge = EventCenterBridge(
             context = this,
             onCanUpdated = { can -> telemetryController.updateCanState(can) },
-            onWakeFromAcc = { if (settings.autoRestoreAfterAcc) navHost.ensureZoneGeometry(left70Bounds) },
-            onCameraClosed = { if (settings.autoRestoreAfter360) navHost.ensureZoneGeometry(left70Bounds) },
+            onWakeFromAcc = {
+                if (settings.autoRestoreAfterAcc && !taskController.isOemPriorityActive()) {
+                    taskController.ensureZoneGeometry("nav", navZoneBounds)
+                }
+            },
+            onCameraStarted = {
+                taskController.setOemPriorityActive(true)
+                telemetryController.onCamera360Changed(true)
+                coordinator.onOemCameraChanged(true)
+                syncOverlayViews()
+            },
+            onCameraClosed = {
+                taskController.setOemPriorityActive(false)
+                telemetryController.onCamera360Changed(false)
+                val shouldRestore = coordinator.onOemCameraChanged(false)
+                if (shouldRestore && settings.autoRestoreAfter360) {
+                    taskController.ensureZoneGeometry("nav", navZoneBounds)
+                }
+            },
             onKnobRotate = { dir ->
                 val cur = currentFocus ?: window.decorView
                 val next = cur.focusSearch(if (dir > 0) View.FOCUS_FORWARD else View.FOCUS_BACKWARD)
                 next?.requestFocus()
             },
             onCanLogEvent = {
-                if (settingsOverlay.visibility == View.VISIBLE) {
+                if (vehicleCenterPanel.visibility == View.VISIBLE && canLabScroll.visibility == View.VISIBLE) {
                     tvCanLiveLog.text = eventBridge.getRecentLogs().joinToString("\n")
                 }
             }
         )
     }
 
-    private fun setupClickListeners() {
-        findViewById<Button>(R.id.cardNaviYandex).setOnClickListener { launchMap("ru.yandex.yandexnavi") }
-        findViewById<Button>(R.id.cardNavi2Gis).setOnClickListener { launchMap("ru.dublgis.dgismobile") }
-        findViewById<Button>(R.id.cardNaviGoogle).setOnClickListener { launchMap("com.google.android.apps.maps") }
+    private fun setupBackHandler() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!closeOverlayWithFocusReturn()) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
+    }
 
-        findViewById<Button>(R.id.btnTileComand).setOnClickListener { EventCenterBridge.switchToComand(this) }
-        findViewById<Button>(R.id.btnTileCam360).setOnClickListener { launchFull("com.ivicar.avm") }
-        findViewById<Button>(R.id.btnTileDsp).setOnClickListener { launchFull("com.szchoiceway.dsp") }
-        findViewById<Button>(R.id.btnTileZlink).setOnClickListener { launchFull("com.zjinnova.zlink") }
-        findViewById<Button>(R.id.btnTileSettings).setOnClickListener { showOverlay(settingsOverlay) }
+    private fun setupDockListeners() {
+        dockStart.setOnClickListener { toggleOverlayWithFocus(ShellOverlay.START_MENU, dockStart) }
+        dockVehicle.setOnClickListener { toggleOverlayWithFocus(ShellOverlay.VEHICLE_CENTER, dockVehicle) }
+        dockQuickControls.setOnClickListener { toggleOverlayWithFocus(ShellOverlay.QUICK_CONTROLS, dockQuickControls) }
 
-        findViewById<ImageButton>(R.id.dockApps).setOnClickListener {
-            if (drawerOverlay.visibility == View.VISIBLE) showOverlay(dashboardLayer)
-            else showOverlay(drawerOverlay)
-        }
-        findViewById<ImageButton>(R.id.dockComand).setOnClickListener { EventCenterBridge.switchToComand(this) }
-        findViewById<ImageButton>(R.id.dockCam360).setOnClickListener { launchFull("com.ivicar.avm") }
-        findViewById<ImageButton>(R.id.dockMap).setOnClickListener {
-            if (navHost.currentPackage() != null) {
-                navHost.toggleFullscreen(this, fullBounds, left70Bounds)
+        dockMap.setOnClickListener {
+            coordinator.closeOverlay()
+            syncOverlayViews()
+            if (taskController.activePackageForZone("nav") != null) {
+                taskController.toggleFullscreen("nav", fullContentBounds, navZoneBounds)
+                coordinator.setNavFullscreen(taskController.isFullscreen("nav"))
+                updateDiagnosticsView()
             } else {
-                launchMap(settings.defaultNavPackage)
+                launchAppInNavZone(settings.defaultNavPackage, null)
             }
         }
-        findViewById<ImageButton>(R.id.dockMap).setOnLongClickListener {
+        dockMap.setOnLongClickListener {
             val order = listOf("ru.yandex.yandexnavi", "ru.dublgis.dgismobile", "com.google.android.apps.maps")
             val nextIdx = (order.indexOf(settings.defaultNavPackage) + 1) % order.size
             settings = settings.copy(defaultNavPackage = order[nextIdx])
             settingsStore.save(settings)
-            launchMap(settings.defaultNavPackage)
+            coordinator.selectNavPackage(settings.defaultNavPackage)
+            launchAppInNavZone(settings.defaultNavPackage, null)
             true
         }
 
+        dockMusic.setOnClickListener {
+            coordinator.closeOverlay()
+            syncOverlayViews()
+            oemGate.launchFullPackage("ru.yandex.music")
+        }
+
+        dockProfiles.setOnClickListener { cycleProfile() }
+        dockProfiles.setOnLongClickListener {
+            showProfilePickerDialog()
+            true
+        }
+
+        findViewById<View>(R.id.dockMediaInfo).setOnClickListener { oemGate.launchFullPackage("ru.yandex.music") }
+        findViewById<ImageButton>(R.id.btnDockPrev).setOnClickListener { mediaController.prev() }
+        btnDockPlayPause.setOnClickListener { mediaController.togglePlayPause() }
+        findViewById<ImageButton>(R.id.btnDockNext).setOnClickListener { mediaController.next() }
+
+        findViewById<View>(R.id.dockCam360).setOnClickListener { oemGate.openCamera360() }
+        findViewById<View>(R.id.dockComand).setOnClickListener { oemGate.openComand() }
+    }
+
+    private fun setupWorkspaceListeners() {
+        findViewById<Button>(R.id.cardNaviYandex).setOnClickListener { launchAppInNavZone("ru.yandex.yandexnavi", null) }
+        findViewById<Button>(R.id.cardNavi2Gis).setOnClickListener { launchAppInNavZone("ru.dublgis.dgismobile", null) }
+        findViewById<Button>(R.id.cardNaviGoogle).setOnClickListener { launchAppInNavZone("com.google.android.apps.maps", null) }
+
+        findViewById<Button>(R.id.btnOpenMusicApp).setOnClickListener { oemGate.launchFullPackage("ru.yandex.music") }
         findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { mediaController.prev() }
         btnPlayPause.setOnClickListener { mediaController.togglePlayPause() }
         findViewById<ImageButton>(R.id.btnNext).setOnClickListener { mediaController.next() }
@@ -215,7 +400,7 @@ class MainActivity : AppCompatActivity() {
 
         val coverGesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                launchFull("ru.yandex.music")
+                oemGate.launchFullPackage("ru.yandex.music")
                 return true
             }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -231,57 +416,230 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
+        // Outside tap on dimmed scrim closes active overlay
+        overlayScrim.setOnClickListener { closeOverlayWithFocusReturn() }
+    }
+
+    private fun setupStartMenuListeners() {
+        findViewById<ImageButton>(R.id.btnCloseStartMenu).setOnClickListener { closeOverlayWithFocusReturn() }
+
+        findViewById<Button>(R.id.favNavi).setOnClickListener { launchAppInNavZone(settings.defaultNavPackage, null) }
+        findViewById<Button>(R.id.favMusic).setOnClickListener {
+            closeOverlayWithFocusReturn()
+            oemGate.launchFullPackage("ru.yandex.music")
+        }
+        findViewById<Button>(R.id.favVehicle).setOnClickListener {
+            coordinator.openOverlay(ShellOverlay.VEHICLE_CENTER)
+            syncOverlayViews()
+        }
+        findViewById<Button>(R.id.favCam360).setOnClickListener {
+            closeOverlayWithFocusReturn()
+            oemGate.openCamera360()
+        }
+        findViewById<Button>(R.id.favDsp).setOnClickListener {
+            closeOverlayWithFocusReturn()
+            oemGate.openDsp()
+        }
+        findViewById<Button>(R.id.favComand).setOnClickListener {
+            closeOverlayWithFocusReturn()
+            oemGate.openComand()
+        }
+        findViewById<Button>(R.id.favZlink).setOnClickListener {
+            closeOverlayWithFocusReturn()
+            oemGate.openZlink()
+        }
+        findViewById<Button>(R.id.favOptions).setOnClickListener {
+            coordinator.openOverlay(ShellOverlay.QUICK_CONTROLS)
+            syncOverlayViews()
+        }
+
         findViewById<Button>(R.id.catAll).setOnClickListener { activeCategory = AppCategory.ALL; refreshDrawerGrid() }
-        findViewById<Button>(R.id.catAuto).setOnClickListener { activeCategory = AppCategory.AUTO; refreshDrawerGrid() }
         findViewById<Button>(R.id.catNavi).setOnClickListener { activeCategory = AppCategory.NAVI; refreshDrawerGrid() }
         findViewById<Button>(R.id.catMedia).setOnClickListener { activeCategory = AppCategory.MEDIA; refreshDrawerGrid() }
-        findViewById<Button>(R.id.btnCloseDrawer).setOnClickListener { showOverlay(dashboardLayer) }
+        findViewById<Button>(R.id.catAuto).setOnClickListener { activeCategory = AppCategory.AUTO; refreshDrawerGrid() }
 
-        findViewById<Button>(R.id.btnCloseSettings).setOnClickListener { showOverlay(dashboardLayer) }
-        btnToggleStartup.setOnClickListener {
-            val next = if (settings.startupMode == StartupMode.DASHBOARD) StartupMode.DRIVING_7030 else StartupMode.DASHBOARD
-            settings = settings.copy(startupMode = next)
-            settingsStore.save(settings)
-            applyThemeAccent()
+        etStartSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString()?.trim().orEmpty()
+                refreshDrawerGrid()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+    }
+
+    private fun setupVehicleCenterListeners() {
+        findViewById<ImageButton>(R.id.btnCloseVehicleCenter).setOnClickListener { closeOverlayWithFocusReturn() }
+        findViewById<Button>(R.id.btnVehComand).setOnClickListener { oemGate.openComand() }
+        findViewById<Button>(R.id.btnVehCam360).setOnClickListener { oemGate.openCamera360() }
+        findViewById<Button>(R.id.btnVehDsp).setOnClickListener { oemGate.openDsp() }
+        findViewById<Button>(R.id.btnVehZlink).setOnClickListener { oemGate.openZlink() }
+
+        btnToggleCanLab.setOnClickListener {
+            val showLab = canLabScroll.visibility != View.VISIBLE
+            canLabScroll.visibility = if (showLab) View.VISIBLE else View.GONE
+            vehicleSignalsGroup.visibility = if (showLab) View.GONE else View.VISIBLE
+            btnToggleCanLab.text = if (showLab) "ВЕРНУТЬСЯ К СИГНАЛАМ" else "ОТКРЫТЬ CAN LAB И ДИАГНОСТИКУ"
+            if (showLab) {
+                updateDiagnosticsView()
+                val logs = eventBridge.getRecentLogs()
+                if (logs.isNotEmpty()) tvCanLiveLog.text = logs.joinToString("\n")
+            }
         }
+    }
+
+    private fun setupQuickControlsListeners() {
+        findViewById<ImageButton>(R.id.btnCloseQuickControls).setOnClickListener { closeOverlayWithFocusReturn() }
         btnToggleAccent.setOnClickListener {
             val values = AccentTheme.values()
             val next = values[(values.indexOf(settings.accentTheme) + 1) % values.size]
             settings = settings.copy(accentTheme = next)
             settingsStore.save(settings)
-            applyThemeAccent()
+            applyThemeAndLabels()
         }
-        findViewById<Button>(R.id.btnScreenOff).setOnClickListener { EventCenterBridge.triggerScreenOff(this) }
-    }
-
-    private fun launchMap(pkg: String) {
-        navHost.launchAppInZone(this, pkg, null, left70Bounds)
-    }
-
-    private fun launchFull(pkg: String) {
-        packageManager.getLaunchIntentForPackage(pkg)?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(it)
+        findViewById<Button>(R.id.btnQuickComand).setOnClickListener { oemGate.openComand() }
+        findViewById<Button>(R.id.btnQuickCam360).setOnClickListener { oemGate.openCamera360() }
+        findViewById<Button>(R.id.btnQuickAndroidSettings).setOnClickListener { oemGate.openZxwSettings() }
+        btnToggleStartup.setOnClickListener {
+            val next = if (settings.startupMode == StartupMode.DASHBOARD) StartupMode.DRIVING_7030 else StartupMode.DASHBOARD
+            settings = settings.copy(startupMode = next)
+            settingsStore.save(settings)
+            applyThemeAndLabels()
+        }
+        btnToggleSpeedSource.setOnClickListener {
+            val values = SpeedSource.values()
+            val next = values[(values.indexOf(settings.speedSource) + 1) % values.size]
+            settings = settings.copy(speedSource = next)
+            settingsStore.save(settings)
+            telemetryController.updateSpeedSource(next)
+            applyThemeAndLabels()
+        }
+        findViewById<Button>(R.id.btnScreenOff).setOnClickListener { oemGate.triggerScreenOff() }
+        findViewById<Button>(R.id.btnOpenCanLabFromQuick).setOnClickListener {
+            coordinator.openOverlay(ShellOverlay.VEHICLE_CENTER)
+            syncOverlayViews()
+            canLabScroll.visibility = View.VISIBLE
+            vehicleSignalsGroup.visibility = View.GONE
+            btnToggleCanLab.text = "ВЕРНУТЬСЯ К СИГНАЛАМ"
+            updateDiagnosticsView()
         }
     }
 
-    private fun showOverlay(target: View) {
-        dashboardLayer.visibility = if (target == dashboardLayer) View.VISIBLE else View.GONE
-        drawerOverlay.visibility = if (target == drawerOverlay) View.VISIBLE else View.GONE
-        settingsOverlay.visibility = if (target == settingsOverlay) View.VISIBLE else View.GONE
-        if (target == settingsOverlay) updateDiagnosticsView()
+    private fun toggleOverlayWithFocus(target: ShellOverlay, anchor: View) {
+        if (coordinator.state.activeOverlay == ShellOverlay.NONE) {
+            lastFocusedBeforeOverlay = currentFocus ?: anchor
+        }
+        coordinator.toggleOverlay(target)
+        syncOverlayViews()
+        if (coordinator.state.activeOverlay == ShellOverlay.NONE) {
+            lastFocusedBeforeOverlay?.requestFocus()
+        } else {
+            when (coordinator.state.activeOverlay) {
+                ShellOverlay.START_MENU -> findViewById<View>(R.id.favNavi).requestFocus()
+                ShellOverlay.VEHICLE_CENTER -> findViewById<View>(R.id.btnToggleCanLab).requestFocus()
+                ShellOverlay.QUICK_CONTROLS -> btnToggleAccent.requestFocus()
+                else -> Unit
+            }
+        }
     }
 
-    private fun applyThemeAccent() {
-        btnToggleStartup.text = if (settings.startupMode == StartupMode.DASHBOARD) "Старт: Дашборд" else "Старт: 70/30"
+    private fun closeOverlayWithFocusReturn(): Boolean {
+        val consumed = coordinator.onBackPressed()
+        if (consumed) {
+            syncOverlayViews()
+            lastFocusedBeforeOverlay?.requestFocus()
+        }
+        return consumed
+    }
+
+    private fun syncOverlayViews() {
+        val ov = coordinator.state.activeOverlay
+        overlayScrim.visibility = if (ov == ShellOverlay.NONE) View.GONE else View.VISIBLE
+        startMenuPanel.visibility = if (ov == ShellOverlay.START_MENU) View.VISIBLE else View.GONE
+        vehicleCenterPanel.visibility = if (ov == ShellOverlay.VEHICLE_CENTER) View.VISIBLE else View.GONE
+        quickControlsPanel.visibility = if (ov == ShellOverlay.QUICK_CONTROLS) View.VISIBLE else View.GONE
+
+        dockStart.isSelected = ov == ShellOverlay.START_MENU
+        dockVehicle.isSelected = ov == ShellOverlay.VEHICLE_CENTER
+        dockQuickControls.isSelected = ov == ShellOverlay.QUICK_CONTROLS
+
+        if (ov == ShellOverlay.VEHICLE_CENTER) {
+            updateDiagnosticsView()
+        }
+    }
+
+    private fun launchAppInNavZone(pkg: String, activityName: String?) {
+        coordinator.closeOverlay()
+        syncOverlayViews()
+        taskController.placeAppInZone(this, "nav", pkg, activityName, navZoneBounds) {
+            updateDiagnosticsView()
+        }
+    }
+
+    private fun cycleProfile() {
+        val profiles = BuiltInProfiles.all(settings.defaultNavPackage)
+        val idx = profiles.indexOfFirst { it.id == settings.activeProfileId }
+        val next = profiles[(idx + 1) % profiles.size]
+        applyProfile(next.id)
+    }
+
+    private fun showProfilePickerDialog() {
+        val profiles = BuiltInProfiles.all(settings.defaultNavPackage)
+        val titles = profiles.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Профиль рабочего пространства")
+            .setItems(titles) { _, which -> applyProfile(profiles[which].id) }
+            .show()
+    }
+
+    private fun applyProfile(profileId: String) {
+        settings = settings.copy(activeProfileId = profileId)
+        settingsStore.save(settings)
+        coordinator.selectProfile(profileId)
+        applyThemeAndLabels()
+        // Recompute bounds for active profile and resize nav task if present
+        val b = windowManager.currentWindowMetrics.bounds
+        val contentArea = WorkspaceGeometryEngine.computeContentArea(
+            widthPx = b.width(),
+            heightPx = b.height(),
+            insetLeft = 0,
+            insetTop = 112,
+            insetRight = 0,
+            insetBottom = 0,
+            dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
+        )
+        val profile = BuiltInProfiles.byId(profileId, settings.defaultNavPackage)
+        val primaryFraction = profile.zones.firstOrNull()?.fractionPercent ?: 70
+        val zones = WorkspaceGeometryEngine.computeZoneRects(
+            contentArea = contentArea,
+            fractions = listOf(primaryFraction, 100 - primaryFraction),
+            zoneIds = listOf("nav", "companion"),
+            densityDpi = resources.configuration.densityDpi
+        )
+        zones.firstOrNull()?.let { z ->
+            navZoneBounds = Rect(z.left, z.top, z.right, z.bottom)
+            tvActiveZoneLabel.text = "Зона $primaryFraction% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
+            taskController.ensureZoneGeometry("nav", navZoneBounds)
+        }
+    }
+
+    private fun applyThemeAndLabels() {
+        val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage)
+        tvDockProfileBadge.text = profile.title.uppercase()
+
+        btnToggleStartup.text = if (settings.startupMode == StartupMode.DASHBOARD) "Старт: Cockpit" else "Старт: 70/30"
         btnToggleAccent.text = when (settings.accentTheme) {
             AccentTheme.NTG_AMBER -> "Акцент: Янтарь NTG"
             AccentTheme.AMG_ICE -> "Акцент: Лёд AMG"
             AccentTheme.POLAR_WHITE -> "Акцент: Белый"
         }
+        btnToggleSpeedSource.text = when (settings.speedSource) {
+            SpeedSource.AUTO_CAN_GPS -> "Скорость: CAN + GPS"
+            SpeedSource.GPS_ONLY -> "Скорость: GPS"
+            SpeedSource.HIDDEN -> "Скорость: Скрыта"
+        }
         val color = settings.accentTheme.hexColor
-        progressRpmDash.progressTintList = android.content.res.ColorStateList.valueOf(color)
-        progressRpmSide.progressTintList = android.content.res.ColorStateList.valueOf(color)
+        tvDockEmblem.setTextColor(color)
         seekTrack.progressTintList = android.content.res.ColorStateList.valueOf(color)
         seekTrack.thumbTintList = android.content.res.ColorStateList.valueOf(color)
     }
@@ -289,36 +647,79 @@ class MainActivity : AppCompatActivity() {
     private fun renderMedia(s: MediaUiState) {
         tvTitle.text = s.title
         tvArtist.text = s.subtitle
-        if (s.cover != null) ivCover.setImageBitmap(s.cover) else ivCover.setImageDrawable(null)
+        if (s.cover != null) {
+            ivCover.setImageBitmap(s.cover)
+            ivDockCover.setImageBitmap(s.cover)
+        } else {
+            ivCover.setImageDrawable(null)
+            ivDockCover.setImageDrawable(null)
+        }
         seekTrack.progress = s.progressPermille
         tvElapsed.text = s.elapsedLabel
         tvDuration.text = s.durationLabel
-        btnPlayPause.setImageResource(if (s.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+
+        val playIcon = if (s.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+        btnPlayPause.setImageResource(playIcon)
+        btnDockPlayPause.setImageResource(playIcon)
+
         btnLike.visibility = if (s.hasLike) View.VISIBLE else View.GONE
         btnDislike.visibility = if (s.hasDislike) View.VISIBLE else View.GONE
+
+        tvDockTrack.text = s.title
+        tvDockArtist.text = s.subtitle
     }
 
-    private fun renderTelemetry(t: TelemetryState) {
-        val spd = t.speedKmh?.toString() ?: "--"
-        tvSpeed.text = if (t.isParked) "P · $spd км/ч" else "$spd км/ч"
-        tvWeather.text = if (t.weatherLabel.isNotEmpty()) t.weatherLabel else "--°C"
-        val rpmVal = (t.rpm ?: 0).coerceIn(0, 7000)
-        progressRpmSide.progress = rpmVal
-        progressRpmDash.progress = rpmVal
+    private fun renderVehicleState(vs: VehicleState) {
+        val spdText = if (vs.speedKmh.value != null && vs.speedKmh.quality != SignalQuality.UNAVAILABLE) {
+            "${vs.speedKmh.value} км/ч"
+        } else {
+            "— км/ч"
+        }
+        val weatherText = if (vs.weatherLabel.isNotEmpty()) vs.weatherLabel else "--°C"
+        tvSpeed.text = spdText
+        tvWeather.text = weatherText
+        tvCockpitSpeedPill.text = "$spdText · $weatherText"
 
-        val can = t.canState
-        val statusParts = mutableListOf<String>()
-        statusParts.add(if (t.isParked) "Парковка (P)" else "В движении · $spd км/ч")
-        t.rpm?.let { statusParts.add("$it об/мин") }
-        if (can.seatbeltAlert == true) statusParts.add("Ремень!")
-        if (can.rawHexDump.isNotEmpty()) statusParts.add("CAN OK")
-        tvCanSummary.text = statusParts.joinToString(" · ")
+        // Honest Vehicle Center signals (never invent P or closed doors)
+        tvVehDoorsValue.text = "—"
+        tvVehDoorsQuality.text = "НЕТ ДАННЫХ · ТРЕБУЕТ CAN"
+
+        tvVehSpeedValue.text = spdText
+        tvVehSpeedQuality.text = when (vs.parkGear.quality) {
+            SignalQuality.VALID -> if (vs.parkGear.value == true) "СЕЛЕКТОР: P" else "СЕЛЕКТОР: ДВИЖЕНИЕ"
+            else -> "СЕЛЕКТОР P: НЕ ОПРЕДЕЛЕНО"
+        }
+
+        if (vs.rpm.value != null && vs.rpm.quality != SignalQuality.UNAVAILABLE) {
+            tvVehRpmValue.text = "${vs.rpm.value} об/мин"
+            tvVehRpmQuality.text = "${vs.rpm.source} · ${vs.rpm.quality.name}"
+        } else {
+            tvVehRpmValue.text = "—"
+            tvVehRpmQuality.text = "CAN · ОЖИДАНИЕ СИГНАЛА"
+        }
+
+        tvVehCamValue.text = if (vs.camera360Active.value == true) "АКТИВНА" else "ZXW"
+
+        val summaryParts = mutableListOf<String>()
+        if (vs.speedKmh.isUsable()) summaryParts.add("${vs.speedKmh.value} км/ч")
+        if (vs.rpm.isUsable()) summaryParts.add("${vs.rpm.value} об/мин")
+        if (vs.rawCanHex.value != null) summaryParts.add("CAN OK")
+        tvCanSummary.text = if (summaryParts.isEmpty()) {
+            "CAN: ожидание сигналов · Навигатор готов"
+        } else {
+            summaryParts.joinToString(" · ")
+        }
     }
 
     private fun loadCuratedApps() {
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = packageManager.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
         val raw = resolved.map { ri ->
+            if (!appIconCache.containsKey(ri.activityInfo.packageName)) {
+                appIconCache[ri.activityInfo.packageName] = runCatching {
+                    ri.loadIcon(packageManager)
+                }.getOrNull()
+            }
             RawAppInfo(
                 packageName = ri.activityInfo.packageName,
                 activityName = ri.activityInfo.name,
@@ -330,49 +731,78 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshDrawerGrid() {
-        val items = if (activeCategory == AppCategory.ALL) curatedApps
-        else curatedApps.filter { it.category == activeCategory }
+        val items = curatedApps.filter { item ->
+            val catOk = activeCategory == AppCategory.ALL || item.category == activeCategory
+            val queryOk = searchQuery.isEmpty() || item.displayLabel.contains(searchQuery, ignoreCase = true) ||
+                item.packageName.contains(searchQuery, ignoreCase = true)
+            catOk && queryOk
+        }
 
-        gridApps.adapter = object : BaseAdapter() {
+        gridStartApps.adapter = object : BaseAdapter() {
             override fun getCount(): Int = items.size
             override fun getItem(p: Int): Any = items[p]
             override fun getItemId(p: Int): Long = p.toLong()
             override fun getView(p: Int, convertView: View?, parent: ViewGroup?): View {
                 val item = items[p]
-                val btn = (convertView as? Button) ?: Button(this@MainActivity).apply {
-                    setBackgroundResource(R.drawable.btn_oem)
-                    setTextColor(getColor(R.color.text_primary))
-                    isAllCaps = false
-                    textSize = 14f
-                    minHeight = 140
-                    setPadding(12, 16, 12, 16)
+                val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.bg_tile_oem)
+                    setPadding(16, 12, 16, 12)
+                    minimumHeight = 84
                     isFocusable = true
+                    isClickable = true
+                    val iv = ImageView(this@MainActivity).apply {
+                        id = android.R.id.icon
+                        layoutParams = LinearLayout.LayoutParams(44, 44)
+                    }
+                    val tv = TextView(this@MainActivity).apply {
+                        id = android.R.id.text1
+                        setTextColor(getColor(R.color.text_primary))
+                        textSize = 11f
+                        maxLines = 2
+                        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        lp.marginStart = 12
+                        layoutParams = lp
+                    }
+                    addView(iv)
+                    addView(tv)
                 }
-                btn.text = item.displayLabel
-                btn.setOnClickListener { launchFull(item.packageName) }
-                btn.setOnLongClickListener {
+                row.findViewById<ImageView>(android.R.id.icon).setImageDrawable(appIconCache[item.packageName])
+                row.findViewById<TextView>(android.R.id.text1).text = item.displayLabel
+                row.setOnClickListener {
+                    closeOverlayWithFocusReturn()
+                    oemGate.launchFullPackage(item.packageName)
+                }
+                row.setOnLongClickListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle(item.displayLabel)
-                        .setItems(arrayOf("Открыть в 70% слева", "Открыть на весь экран")) { _, which ->
-                            if (which == 0) navHost.launchAppInZone(this@MainActivity, item.packageName, item.activityName, left70Bounds)
-                            else launchFull(item.packageName)
+                        .setItems(arrayOf("Открыть в зоне слева", "Открыть на весь экран")) { _, which ->
+                            if (which == 0) launchAppInNavZone(item.packageName, item.activityName)
+                            else {
+                                closeOverlayWithFocusReturn()
+                                oemGate.launchFullPackage(item.packageName)
+                            }
                         }
                         .show()
                     true
                 }
-                return btn
+                return row
             }
         }
     }
 
     private fun updateDiagnosticsView() {
+        val lastRes = taskController.lastPlacementResult()
         tvDiagnosticsInfo.text = buildString {
             appendLine("UID: ${Process.myUid()} | NotificationListener: ${mediaController.isListenerGranted()}")
-            appendLine("Active Media: ${mediaController.activePackage() ?: "none"}")
-            appendLine("Zone 70%: $left70Bounds | Full: $fullBounds")
-            append("Default Nav: ${settings.defaultNavPackage} | Startup: ${settings.startupMode}")
+            appendLine("Profile: ${coordinator.state.activeProfileId} | NavZone: $navZoneBounds | Dock: $dockBounds")
+            appendLine("Active Media: ${mediaController.activePackage() ?: "none"} | OEM Cam360: ${coordinator.state.oemCameraActive}")
+            if (lastRes != null) {
+                append("LastTask[${lastRes.packageName}]: ok=${lastRes.success}, req=${lastRes.requested}, obs=${lastRes.observed}, mode=${lastRes.observedWindowingMode}, err=${lastRes.error}")
+            } else {
+                append("LastTask: none")
+            }
         }
-        val logs = eventBridge.getRecentLogs()
-        if (logs.isNotEmpty()) tvCanLiveLog.text = logs.joinToString("\n")
     }
 }

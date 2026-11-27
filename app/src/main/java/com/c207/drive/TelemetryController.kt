@@ -8,6 +8,8 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
+import com.c207.drive.core.model.VehicleState
+import com.c207.drive.vehicle.VehicleStateRepository
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -15,22 +17,22 @@ import java.util.concurrent.Executors
 class TelemetryController(
     private val context: Context,
     private var speedSource: SpeedSource,
-    private val onStateChanged: (TelemetryState) -> Unit
+    private val onStateChanged: (TelemetryState) -> Unit,
+    private val onVehicleStateChanged: (VehicleState) -> Unit = {}
 ) {
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val vehicleRepo = VehicleStateRepository(speedSource)
 
     private var gpsSpeedKmh: Int? = null
-    private var lastLat: Double? = null
-    private var lastLon: Double? = null
     private var lastWeatherFetchMs = 0L
     private var currentState = TelemetryState()
 
     private val gpsListener = LocationListener { loc: Location ->
-        gpsSpeedKmh = if (loc.hasSpeed()) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else 0
-        lastLat = loc.latitude
-        lastLon = loc.longitude
+        // P0 fix: if Location.hasSpeed() is false, speed is unknown (null), never 0
+        gpsSpeedKmh = if (loc.hasSpeed()) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else null
+        vehicleRepo.onGpsSpeed(gpsSpeedKmh)
         maybeFetchWeather(loc.latitude, loc.longitude)
         emitState()
     }
@@ -41,8 +43,6 @@ class TelemetryController(
             runCatching {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, gpsListener, Looper.getMainLooper())
                 locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let {
-                    lastLat = it.latitude
-                    lastLon = it.longitude
                     maybeFetchWeather(it.latitude, it.longitude)
                 }
             }
@@ -56,23 +56,40 @@ class TelemetryController(
 
     fun updateSpeedSource(source: SpeedSource) {
         speedSource = source
+        vehicleRepo.updateSpeedSource(source)
         emitState()
     }
 
     fun updateCanState(can: CanCarState) {
+        can.speedKmh?.let { vehicleRepo.onCanSpeed(it) }
+        can.rpm?.let { vehicleRepo.onCanRpm(it) }
+        can.seatbeltAlert?.let { vehicleRepo.onSeatbelt(it) }
+        if (can.rawHexDump.isNotEmpty()) {
+            val bytes = can.rawHexDump.split(" ").mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
+            vehicleRepo.onRawCanBytes(bytes)
+        }
         currentState = currentState.copy(
             rpm = can.rpm ?: currentState.rpm,
-            isParked = can.isParked ?: ((TelemetryResolver.resolveSpeedKmh(speedSource, can.speedKmh, gpsSpeedKmh) ?: 0) == 0),
+            isParked = can.isParked == true,
             canState = can
         )
         emitState()
     }
 
+    fun onCamera360Changed(active: Boolean) {
+        vehicleRepo.onCamera360Changed(active)
+        onVehicleStateChanged(vehicleRepo.currentState())
+    }
+
+    fun currentVehicleState(): VehicleState = vehicleRepo.currentState()
+
     private fun emitState() {
         val resolvedSpeed = TelemetryResolver.resolveSpeedKmh(speedSource, currentState.canState.speedKmh, gpsSpeedKmh)
-        val parked = currentState.canState.isParked ?: ((resolvedSpeed ?: 0) == 0)
+        // P0 fix: never infer parkGear from speed == 0 or null
+        val parked = currentState.canState.isParked == true
         currentState = currentState.copy(speedKmh = resolvedSpeed, isParked = parked)
         onStateChanged(currentState)
+        onVehicleStateChanged(vehicleRepo.currentState())
     }
 
     private fun maybeFetchWeather(lat: Double, lon: Double) {
@@ -91,8 +108,11 @@ class TelemetryController(
                 val temp = match?.groupValues?.get(1)?.toDoubleOrNull()?.toInt()
                 if (temp != null) {
                     mainHandler.post {
-                        currentState = currentState.copy(weatherTempC = temp, weatherLabel = "${temp}°C")
+                        val label = "${temp}°C"
+                        vehicleRepo.onWeatherUpdated(temp, label)
+                        currentState = currentState.copy(weatherTempC = temp, weatherLabel = label)
                         onStateChanged(currentState)
+                        onVehicleStateChanged(vehicleRepo.currentState())
                     }
                 }
             }

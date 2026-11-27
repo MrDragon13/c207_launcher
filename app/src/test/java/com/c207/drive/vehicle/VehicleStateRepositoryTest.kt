@@ -1,0 +1,43 @@
+package com.c207.drive.vehicle
+
+import com.c207.drive.SpeedSource
+import com.c207.drive.core.model.SignalQuality
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class VehicleStateRepositoryTest {
+    @Test
+    fun unknownOrZeroSpeedNeverInfersParkGearAndDoorsStayUnavailable() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+
+        val initial = repo.currentState()
+        assertEquals(SignalQuality.UNAVAILABLE, initial.speedKmh.quality)
+        assertNull(initial.speedKmh.value)
+        assertEquals(SignalQuality.UNAVAILABLE, initial.parkGear.quality)
+        assertNull(initial.parkGear.value)
+        assertEquals(SignalQuality.UNAVAILABLE, initial.doorDriver.quality)
+        assertNull(initial.doorDriver.value)
+
+        // Speed = 0 from CAN must NOT infer parkGear = true
+        val zeroSpeed = repo.onCanSpeed(0)
+        assertEquals(SignalQuality.VALID, zeroSpeed.speedKmh.quality)
+        assertEquals(0, zeroSpeed.speedKmh.value)
+        assertEquals(SignalQuality.UNAVAILABLE, zeroSpeed.parkGear.quality)
+        assertNull(zeroSpeed.parkGear.value)
+    }
+
+    @Test
+    fun ttlExpiryTransitionsValidSignalToStale() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onCanSpeed(72)
+        assertEquals(SignalQuality.VALID, repo.currentState().speedKmh.quality)
+
+        now += VehicleStateRepository.SPEED_TTL_MS + 500L
+        val stale = repo.currentState()
+        assertEquals(SignalQuality.STALE, stale.speedKmh.quality)
+        assertEquals(72, stale.speedKmh.value)
+    }
+}

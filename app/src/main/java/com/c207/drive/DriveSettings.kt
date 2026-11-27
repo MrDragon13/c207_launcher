@@ -1,10 +1,12 @@
 package com.c207.drive
 
+import com.c207.drive.core.model.BuiltInProfiles
+
 enum class StartupMode { DASHBOARD, DRIVING_7030 }
 enum class AccentTheme(val hexColor: Int) {
-    NTG_AMBER(0xFFF5A642.toInt()),
-    AMG_ICE(0xFF86B4FF.toInt()),
-    POLAR_WHITE(0xFFE1E6ED.toInt())
+    NTG_AMBER(0xFFC4A77A.toInt()),
+    AMG_ICE(0xFF8EAECF.toInt()),
+    POLAR_WHITE(0xFFEDF1F3.toInt())
 }
 enum class SpeedSource { AUTO_CAN_GPS, GPS_ONLY, HIDDEN }
 
@@ -15,19 +17,22 @@ data class DriveSettings(
     val speedSource: SpeedSource = SpeedSource.AUTO_CAN_GPS,
     val autoRestoreAfterAcc: Boolean = true,
     val autoRestoreAfter360: Boolean = true,
-    val showSystemApps: Boolean = false
+    val showSystemApps: Boolean = false,
+    val activeProfileId: String = BuiltInProfiles.ID_CITY_70_30
 )
 
 object DriveSettingsCodec {
     fun toJson(s: DriveSettings): String = buildString {
         append('{')
+        append("\"schemaVersion\":2,")
         append("\"startupMode\":\"").append(s.startupMode.name).append("\",")
         append("\"defaultNavPackage\":\"").append(escape(s.defaultNavPackage)).append("\",")
         append("\"accentTheme\":\"").append(s.accentTheme.name).append("\",")
         append("\"speedSource\":\"").append(s.speedSource.name).append("\",")
         append("\"autoRestoreAfterAcc\":").append(s.autoRestoreAfterAcc).append(',')
         append("\"autoRestoreAfter360\":").append(s.autoRestoreAfter360).append(',')
-        append("\"showSystemApps\":").append(s.showSystemApps)
+        append("\"showSystemApps\":").append(s.showSystemApps).append(',')
+        append("\"activeProfileId\":\"").append(escape(s.activeProfileId)).append('"')
         append('}')
     }
 
@@ -42,7 +47,8 @@ object DriveSettingsCodec {
             speedSource = parseEnum(map["speedSource"], fallback.speedSource),
             autoRestoreAfterAcc = map["autoRestoreAfterAcc"]?.toBooleanStrictOrNull() ?: fallback.autoRestoreAfterAcc,
             autoRestoreAfter360 = map["autoRestoreAfter360"]?.toBooleanStrictOrNull() ?: fallback.autoRestoreAfter360,
-            showSystemApps = map["showSystemApps"]?.toBooleanStrictOrNull() ?: fallback.showSystemApps
+            showSystemApps = map["showSystemApps"]?.toBooleanStrictOrNull() ?: fallback.showSystemApps,
+            activeProfileId = map["activeProfileId"]?.takeIf { it.isNotBlank() } ?: fallback.activeProfileId
         )
     }
 
@@ -55,7 +61,7 @@ object DriveSettingsCodec {
         val inner = obj.substring(1, obj.length - 1).trim()
         if (inner.isEmpty()) return emptyMap()
         val result = mutableMapOf<String, String>()
-        val pairRegex = Regex("\"([^\"]+)\"\\s*:\\s*(\"([^\"]*)\"|true|false)")
+        val pairRegex = Regex("\"([^\"]+)\"\\s*:\\s*(\"([^\"]*)\"|true|false|\\d+)")
         val matches = pairRegex.findAll(inner).toList()
         if (matches.isEmpty()) return null
         for (m in matches) {

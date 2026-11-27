@@ -1,0 +1,46 @@
+package com.c207.drive.core.model
+
+enum class SignalQuality {
+    VALID,
+    STALE,
+    UNAVAILABLE,
+    UNVERIFIED
+}
+
+data class VehicleSignal<T>(
+    val value: T?,
+    val quality: SignalQuality,
+    val source: String,
+    val observedAtElapsedMs: Long = 0L,
+    val decoderVersion: String? = null
+) {
+    fun isUsable(): Boolean = quality == SignalQuality.VALID && value != null
+
+    companion object {
+        fun <T> unavailable(source: String = "none"): VehicleSignal<T> =
+            VehicleSignal(value = null, quality = SignalQuality.UNAVAILABLE, source = source)
+
+        fun <T> unverified(value: T?, source: String, observedAtElapsedMs: Long = 0L): VehicleSignal<T> =
+            VehicleSignal(value = value, quality = SignalQuality.UNVERIFIED, source = source, observedAtElapsedMs = observedAtElapsedMs)
+
+        fun <T> valid(value: T, source: String, observedAtElapsedMs: Long, decoderVersion: String? = null): VehicleSignal<T> =
+            VehicleSignal(value = value, quality = SignalQuality.VALID, source = source, observedAtElapsedMs = observedAtElapsedMs, decoderVersion = decoderVersion)
+    }
+}
+
+data class VehicleState(
+    val speedKmh: VehicleSignal<Int> = VehicleSignal.unavailable("none"),
+    val rpm: VehicleSignal<Int> = VehicleSignal.unavailable("none"),
+    val parkGear: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_park_decoder"),
+    val seatbeltAlert: VehicleSignal<Boolean> = VehicleSignal.unavailable("zxw_seatbelt"),
+    val doorDriver: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_door_decoder"),
+    val doorPassenger: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_door_decoder"),
+    val trunk: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_trunk_decoder"),
+    val hood: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_hood_decoder"),
+    val lights: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_lights_decoder"),
+    val fuelPercent: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_fuel_decoder"),
+    val camera360Active: VehicleSignal<Boolean> = VehicleSignal.unavailable("zxw_360_cam"),
+    val rawCanHex: VehicleSignal<String> = VehicleSignal.unavailable("zxw_mcu_can"),
+    val weatherTempC: Int? = null,
+    val weatherLabel: String = ""
+)

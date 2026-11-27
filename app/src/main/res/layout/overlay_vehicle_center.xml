@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/vehicleCenterPanel"
+    android:layout_width="1780px"
+    android:layout_height="620px"
+    android:layout_gravity="center"
+    android:background="@drawable/bg_panel_oem"
+    android:clickable="true"
+    android:focusable="false"
+    android:orientation="vertical"
+    android:padding="28px"
+    android:visibility="gone">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.08"
+                android:text="АВТОМОБИЛЬ"
+                android:textColor="@color/accent_amber"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="E-Class Coupé · C207"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="CAN / ZXW EventCenter · состояние сигналов"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnCloseVehicleCenter"
+            android:layout_width="56px"
+            android:layout_height="56px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="Close"
+            android:focusable="true"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <!-- Body: Left C207 Coupe Silhouette + Right Signals & CAN Lab -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="18px"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- Left: C207 Coupe Silhouette & OEM Shortcuts -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="48"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingEnd="24px">
+
+            <ImageView
+                android:layout_width="560px"
+                android:layout_height="220px"
+                android:layout_marginTop="12px"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_c207_coupe" />
+
+            <TextView
+                android:id="@+id/tvVehicleTruthNote"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10px"
+                android:text="Только реальные сигналы после калибровки"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24px"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnVehComand"
+                    android:layout_width="0dp"
+                    android:layout_height="64px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="COMAND"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnVehCam360"
+                    android:layout_width="0dp"
+                    android:layout_height="64px"
+                    android:layout_marginStart="10px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="Камера 360°"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnVehDsp"
+                    android:layout_width="0dp"
+                    android:layout_height="64px"
+                    android:layout_marginStart="10px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="DSP"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnVehZlink"
+                    android:layout_width="0dp"
+                    android:layout_height="64px"
+                    android:layout_marginStart="10px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="ZLink"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Right: Honest Signal Cards + CAN Lab Toggle -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="52"
+            android:orientation="vertical">
+
+            <!-- Signal Grid (normal mode) -->
+            <LinearLayout
+                android:id="@+id/vehicleSignalsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="120px"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tile_oem"
+                        android:orientation="vertical"
+                        android:padding="16px">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ДВЕРИ / БАГАЖНИК"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVehDoorsValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6px"
+                            android:text="—"
+                            android:textColor="@color/text_primary"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVehDoorsQuality"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="НЕТ ДАННЫХ · ТРЕБУЕТ CAN"
+                            android:textColor="@color/text_muted"
+                            android:textSize="9sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="120px"
+                        android:layout_marginStart="12px"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tile_oem"
+                        android:orientation="vertical"
+                        android:padding="16px">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="СКОРОСТЬ / СЕЛЕКТОР"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVehSpeedValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6px"
+                            android:text="— км/ч"
+                            android:textColor="@color/text_primary"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVehSpeedQuality"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="СЕЛЕКТОР P: НЕ ОПРЕДЕЛЕНО"
+                            android:textColor="@color/text_muted"
+                            android:textSize="9sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12px"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="120px"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tile_oem"
+                        android:orientation="vertical"
+                        android:padding="16px">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="РЕМЕНЬ / ОБОРОТЫ"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVehRpmValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6px"
+                            android:text="—"
+                            android:textColor="@color/text_primary"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVehRpmQuality"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="CAN · ОЖИДАНИЕ СИГНАЛА"
+                            android:textColor="@color/text_muted"
+                            android:textSize="9sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="120px"
+                        android:layout_marginStart="12px"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_tile_oem"
+                        android:orientation="vertical"
+                        android:padding="16px">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="КАМЕРА 360°"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVehCamValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6px"
+                            android:text="ZXW"
+                            android:textColor="@color/positive"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ШТАТНЫЙ ПРИОРИТЕТ"
+                            android:textColor="@color/text_muted"
+                            android:textSize="9sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- CAN Lab & Windowing Diagnostics (toggleable) -->
+            <ScrollView
+                android:id="@+id/canLabScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_tile_oem"
+                android:padding="14px"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvDiagnosticsInfo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_primary"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/tvCanLiveLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8px"
+                        android:fontFamily="monospace"
+                        android:text="Ожидание событий EventCenter..."
+                        android:textColor="@color/accent_amber"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </ScrollView>
+
+            <Button
+                android:id="@+id/btnToggleCanLab"
+                android:layout_width="match_parent"
+                android:layout_height="56px"
+                android:layout_marginTop="12px"
+                android:background="@drawable/bg_pill_amber"
+                android:focusable="true"
+                android:text="ОТКРЫТЬ CAN LAB И ДИАГНОСТИКУ"
+                android:textAllCaps="false"
+                android:textColor="@color/accent_amber"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
