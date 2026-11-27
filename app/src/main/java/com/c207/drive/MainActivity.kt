@@ -27,15 +27,28 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import com.c207.drive.core.geometry.DisplayLayoutSnapshot
 import com.c207.drive.core.geometry.WorkspaceGeometryEngine
 import com.c207.drive.core.model.BuiltInProfiles
 import com.c207.drive.core.model.ContentSpec
-import com.c207.drive.core.model.ShellOverlay
 import com.c207.drive.core.model.SignalQuality
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.core.model.WorkspaceValidator
-import com.c207.drive.shell.CockpitCoordinator
-import com.c207.drive.shell.ShellState
+import com.c207.drive.shell.v3.CockpitCommand
+import com.c207.drive.shell.v3.CockpitEffectHandler
+import com.c207.drive.shell.v3.CockpitStore
+import com.c207.drive.shell.v3.CommandProgress
+import com.c207.drive.shell.v3.CommandRouter
+import com.c207.drive.shell.v3.ContextSlotKind
+import com.c207.drive.shell.v3.ContextSlotState
+import com.c207.drive.shell.v3.Destination
+import com.c207.drive.shell.v3.MotionMode
+import com.c207.drive.shell.v3.ObservedVisibility
+import com.c207.drive.shell.v3.ShellEvent
+import com.c207.drive.shell.v3.ShellPanel
+import com.c207.drive.shell.v3.ShellStateV3
+import com.c207.drive.shell.v3.TransactionPhase
+import com.c207.drive.shell.v3.VisibilityHysteresis
 import com.c207.drive.vehicle.OemActionGate
 import com.c207.drive.windowing.AppTaskController
 import com.c207.drive.windowing.FreeformTaskController
@@ -46,13 +59,17 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var settingsStore: DriveSettingsStore
     private lateinit var settings: DriveSettings
-    private lateinit var coordinator: CockpitCoordinator
+    private lateinit var cockpitStore: CockpitStore
+    private lateinit var commandRouter: CommandRouter
     private lateinit var taskController: AppTaskController
     private lateinit var zoneFrameOverlay: ZoneFrameOverlay
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var eventBridge: EventCenterBridge
     private lateinit var telemetryController: TelemetryController
+
+    private var layoutSnapshot = DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE
+    private val musicVisibilityHysteresis = VisibilityHysteresis(holdMs = 220L, initial = ObservedVisibility.VISIBLE)
 
     private var navZoneBounds = Rect(14, 126, 1665, 778)
     private var mediaZoneBounds = Rect(1679, 126, 2386, 778)
@@ -71,16 +88,18 @@ class MainActivity : AppCompatActivity() {
     private val snapBackHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val snapBackRunnable = object : Runnable {
         override fun run() {
-            if (!taskController.isOemPriorityActive() && coordinator.state.activeOverlay == ShellOverlay.NONE) {
+            val st = cockpitStore.state
+            if (!taskController.isOemPriorityActive() && st.activePanel == ShellPanel.NONE && st.maximizedZoneId == null) {
                 val expected = mutableMapOf<String, Rect>()
                 if (taskController.activePackageForZone("nav") != null) expected["nav"] = navZoneBounds
-                if (taskController.activePackageForZone("media") != null && settings.fullMusicInZone) {
+                if (taskController.activePackageForZone("media") != null && settings.fullMusicInZone && st.appliedSceneId != BuiltInProfiles.ID_FOCUS_100) {
                     expected["media"] = mediaZoneBounds
                 }
                 if (expected.isNotEmpty()) {
                     (taskController as? FreeformTaskController)?.reconcileDriftedZones(expected)
                 }
             }
+            updateObservedMusicVisibility()
             snapBackHandler.postDelayed(this, 1200L)
         }
     }
@@ -88,23 +107,34 @@ class MainActivity : AppCompatActivity() {
     // Shell & Overlay Views
     private lateinit var overlayScrim: View
     private lateinit var startMenuPanel: View
+    private lateinit var scenePickerPanel: View
     private lateinit var vehicleCenterPanel: View
     private lateinit var quickControlsPanel: View
+    private lateinit var settingsV3Panel: View
     private lateinit var workspaceStudioPanel: View
+    private lateinit var appTargetPickerPanel: View
 
     // Dock Views
-    private lateinit var dockStart: View
-    private lateinit var dockMap: View
-    private lateinit var dockMusic: View
-    private lateinit var dockProfiles: View
+    private lateinit var dockBrand: View
+    private lateinit var dockApps: View
+    private lateinit var dockScene: View
+    private lateinit var tvDockSceneLabel: TextView
     private lateinit var dockVehicle: View
+    private lateinit var dockMediaPill: View
+    private lateinit var dockStatusCapsule: View
+    private lateinit var viewContextDot: View
+    private lateinit var tvContextTitle: TextView
+    private lateinit var tvContextSubtitle: TextView
     private lateinit var dockQuickControls: View
     private lateinit var tvDockEmblem: TextView
-    private lateinit var tvDockProfileBadge: TextView
     private lateinit var ivDockCover: ImageView
     private lateinit var tvDockTrack: TextView
     private lateinit var tvDockArtist: TextView
     private lateinit var btnDockPlayPause: ImageButton
+    private lateinit var btnToggleMotionMode: Button
+    private lateinit var tvSettingsDiagnostics: TextView
+    private lateinit var tvTargetPickerPackage: TextView
+    private lateinit var zoneGapNavMedia: View
 
     // Companion & Cockpit Views
     private lateinit var leftZonePlaceholder: View
@@ -171,15 +201,17 @@ class MainActivity : AppCompatActivity() {
 
         settingsStore = DriveSettingsStore(this)
         settings = settingsStore.load()
-        coordinator = CockpitCoordinator(
-            ShellState(
-                activeProfileId = settings.activeProfileId,
+        cockpitStore = CockpitStore(
+            ShellStateV3(
+                selectedSceneId = settings.activeProfileId,
+                appliedSceneId = settings.activeProfileId,
                 activeNavPackage = settings.defaultNavPackage
             )
         )
         taskController = FreeformTaskController()
         zoneFrameOverlay = ZoneFrameOverlay(this)
         oemGate = OemActionGate(this)
+        commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
         bindViews()
         setupInsets()
@@ -187,10 +219,18 @@ class MainActivity : AppCompatActivity() {
         setupDockListeners()
         setupWorkspaceListeners()
         setupStartMenuListeners()
+        setupScenePickerListeners()
         setupVehicleCenterListeners()
         setupQuickControlsListeners()
+        setupSettingsV3Listeners()
         setupWorkspaceStudioListeners()
+        setupAppTargetPickerListeners()
         setupBackHandler()
+        cockpitStore.addListener { state, slot ->
+            syncOverlayViews(state)
+            renderDockContextSlot(slot)
+            applyThemeAndLabels()
+        }
         applyStatusBarMode()
         applyThemeAndLabels()
         loadCuratedApps()
@@ -203,7 +243,7 @@ class MainActivity : AppCompatActivity() {
 
         if (settings.startupMode == StartupMode.DRIVING_7030) {
             window.decorView.postDelayed({
-                launchAppInNavZone(settings.defaultNavPackage, null)
+                commandRouter.dispatch(CockpitCommand.OpenApp(settings.defaultNavPackage, Destination.Zone("nav")))
             }, 600L)
         }
     }
@@ -219,8 +259,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && coordinator.state.activeOverlay != ShellOverlay.NONE) {
-            closeOverlayWithFocusReturn()
+        if (keyCode == KeyEvent.KEYCODE_BACK && cockpitStore.onBackPressed()) {
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -229,22 +268,33 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         overlayScrim = findViewById(R.id.overlayScrim)
         startMenuPanel = findViewById(R.id.startMenuPanel)
+        scenePickerPanel = findViewById(R.id.scenePickerPanel)
         vehicleCenterPanel = findViewById(R.id.vehicleCenterPanel)
         quickControlsPanel = findViewById(R.id.quickControlsPanel)
+        settingsV3Panel = findViewById(R.id.settingsV3Panel)
         workspaceStudioPanel = findViewById(R.id.workspaceStudioPanel)
+        appTargetPickerPanel = findViewById(R.id.appTargetPickerPanel)
 
-        dockStart = findViewById(R.id.dockStart)
-        dockMap = findViewById(R.id.dockMap)
-        dockMusic = findViewById(R.id.dockMusic)
-        dockProfiles = findViewById(R.id.dockProfiles)
+        dockBrand = findViewById(R.id.dockBrand)
+        dockApps = findViewById(R.id.dockApps)
+        dockScene = findViewById(R.id.dockScene)
+        tvDockSceneLabel = findViewById(R.id.tvDockSceneLabel)
         dockVehicle = findViewById(R.id.dockVehicle)
+        dockMediaPill = findViewById(R.id.dockMediaPill)
+        dockStatusCapsule = findViewById(R.id.dockStatusCapsule)
+        viewContextDot = findViewById(R.id.viewContextDot)
+        tvContextTitle = findViewById(R.id.tvContextTitle)
+        tvContextSubtitle = findViewById(R.id.tvContextSubtitle)
         dockQuickControls = findViewById(R.id.dockQuickControls)
         tvDockEmblem = findViewById(R.id.tvDockEmblem)
-        tvDockProfileBadge = findViewById(R.id.tvDockProfileBadge)
         ivDockCover = findViewById(R.id.ivDockCover)
         tvDockTrack = findViewById(R.id.tvDockTrack)
         tvDockArtist = findViewById(R.id.tvDockArtist)
         btnDockPlayPause = findViewById(R.id.btnDockPlayPause)
+        btnToggleMotionMode = findViewById(R.id.btnToggleMotionMode)
+        tvSettingsDiagnostics = findViewById(R.id.tvSettingsDiagnostics)
+        tvTargetPickerPackage = findViewById(R.id.tvTargetPickerPackage)
+        zoneGapNavMedia = findViewById(R.id.zoneGapNavMedia)
 
         leftZonePlaceholder = findViewById(R.id.leftZonePlaceholder)
         musicCompanionPanel = findViewById(R.id.musicCompanionPanel)
@@ -311,44 +361,33 @@ class MainActivity : AppCompatActivity() {
             val visorOffset = if (showVisor) 8 else 0
 
             val b = windowManager.currentWindowMetrics.bounds
-            val contentArea = WorkspaceGeometryEngine.computeContentArea(
+            layoutSnapshot = DisplayLayoutSnapshot(
                 widthPx = b.width(),
                 heightPx = b.height(),
                 insetLeft = sys.left,
                 insetTop = sys.top + visorOffset,
                 insetRight = sys.right,
                 insetBottom = sys.bottom,
-                dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
-                outerPaddingPx = WorkspaceGeometryEngine.DEFAULT_OUTER_PADDING_PX
-            )
-            val dockArea = WorkspaceGeometryEngine.computeDockBounds(
-                widthPx = b.width(),
-                heightPx = b.height(),
-                insetLeft = sys.left,
-                insetRight = sys.right,
-                insetBottom = sys.bottom,
-                dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
-            )
-            val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
-            val fractions = profile.zones.map { it.fractionPercent }
-            val zoneIds = profile.zones.map { it.id }
-            val zones = WorkspaceGeometryEngine.computeZoneRects(
-                contentArea = contentArea,
-                fractions = fractions,
-                zoneIds = zoneIds,
                 densityDpi = resources.configuration.densityDpi,
-                zoneGapPx = WorkspaceGeometryEngine.DEFAULT_ZONE_GAP_PX
+                statusBarHidden = settings.hideStatusBar && sys.top == 0
             )
+            cockpitStore.dispatch(ShellEvent.LayoutSnapshotChanged(layoutSnapshot))
+
+            val contentArea = layoutSnapshot.contentArea()
+            val dockArea = layoutSnapshot.dockBounds()
+            val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
+            val zones = layoutSnapshot.zoneRects(profile)
             val zoneRectMap = zones.associate { it.zoneId to Rect(it.left, it.top, it.right, it.bottom) }
             zoneRectMap["nav"]?.let { navZoneBounds = it }
             zoneRectMap["media"]?.let { mediaZoneBounds = it }
             fullContentBounds = Rect(contentArea.left, contentArea.top, contentArea.right, contentArea.bottom)
             dockBounds = Rect(dockArea.left, dockArea.top, dockArea.right, dockArea.bottom)
-            updateWorkspaceWeights(fractions)
+            updateWorkspaceWeights(profile.zones.map { it.fractionPercent })
 
-            tvActiveZoneLabel.text = "Зона ${fractions.firstOrNull() ?: 70}% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
+            tvActiveZoneLabel.text = "Сцена: ${profile.title} · Навигатор"
             (taskController as? FreeformTaskController)?.adoptAndResizeIfRunning("nav", settings.defaultNavPackage, navZoneBounds)
             syncZoneFrames()
+            updateObservedMusicVisibility()
             updateDiagnosticsView()
             insets
         }
@@ -373,14 +412,15 @@ class MainActivity : AppCompatActivity() {
             onCameraStarted = {
                 taskController.setOemPriorityActive(true)
                 telemetryController.onCamera360Changed(true)
-                coordinator.onOemCameraChanged(true)
-                syncOverlayViews()
+                cockpitStore.dispatch(ShellEvent.OemCameraChanged(true))
+                zoneFrameOverlay.hideAll()
             },
             onCameraClosed = {
                 taskController.setOemPriorityActive(false)
                 telemetryController.onCamera360Changed(false)
-                val shouldRestore = coordinator.onOemCameraChanged(false)
-                if (shouldRestore && settings.autoRestoreAfter360) {
+                val wasActive = cockpitStore.state.oemCameraActive
+                cockpitStore.dispatch(ShellEvent.OemCameraChanged(false))
+                if (wasActive && settings.autoRestoreAfter360) {
                     taskController.ensureZoneGeometry("nav", navZoneBounds)
                 }
             },
@@ -400,7 +440,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!closeOverlayWithFocusReturn()) {
+                if (!cockpitStore.onBackPressed()) {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
                     isEnabled = true
@@ -410,77 +450,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupDockListeners() {
-        dockStart.setOnClickListener { toggleOverlayWithFocus(ShellOverlay.START_MENU, dockStart) }
-        dockVehicle.setOnClickListener { toggleOverlayWithFocus(ShellOverlay.VEHICLE_CENTER, dockVehicle) }
-        dockQuickControls.setOnClickListener { toggleOverlayWithFocus(ShellOverlay.QUICK_CONTROLS, dockQuickControls) }
+        dockBrand.setOnClickListener { commandRouter.dispatch(CockpitCommand.ReturnToCockpit) }
+        dockApps.setOnClickListener {
+            lastFocusedBeforeOverlay = currentFocus
+            commandRouter.dispatch(CockpitCommand.OpenApplications)
+        }
+        dockScene.setOnClickListener {
+            lastFocusedBeforeOverlay = currentFocus
+            commandRouter.dispatch(CockpitCommand.OpenScenePicker)
+        }
+        dockVehicle.setOnClickListener {
+            lastFocusedBeforeOverlay = currentFocus
+            commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
+        }
+        dockQuickControls.setOnClickListener {
+            lastFocusedBeforeOverlay = currentFocus
+            commandRouter.dispatch(CockpitCommand.OpenQuickControls)
+        }
 
-        dockMap.setOnClickListener {
-            coordinator.closeOverlay()
-            syncOverlayViews()
-            if (taskController.activePackageForZone("nav") != null) {
-                taskController.toggleFullscreen("nav", fullContentBounds, navZoneBounds)
-                coordinator.setNavFullscreen(taskController.isFullscreen("nav"))
-                syncZoneFrames()
-                updateDiagnosticsView()
-            } else {
-                launchAppInNavZone(settings.defaultNavPackage, null)
+        findViewById<View>(R.id.dockMediaInfo).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ReturnToMusic)
+        }
+        findViewById<ImageButton>(R.id.btnDockPrev).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.MediaPrev)
+        }
+        btnDockPlayPause.setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.MediaPlayPause)
+        }
+        findViewById<ImageButton>(R.id.btnDockNext).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.MediaNext)
+        }
+        dockStatusCapsule.setOnClickListener {
+            if (cockpitStore.state.verifiedVehicleAlert != null) {
+                commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
             }
         }
-        dockMap.setOnLongClickListener {
-            val order = listOf("ru.yandex.yandexnavi", "ru.dublgis.dgismobile", "com.google.android.apps.maps")
-            val nextIdx = (order.indexOf(settings.defaultNavPackage) + 1) % order.size
-            settings = settings.copy(defaultNavPackage = order[nextIdx])
-            settingsStore.save(settings)
-            coordinator.selectNavPackage(settings.defaultNavPackage)
-            launchAppInNavZone(settings.defaultNavPackage, null)
-            true
-        }
-
-        dockMusic.setOnClickListener {
-            coordinator.closeOverlay()
-            syncOverlayViews()
-            openYandexMusicInZoneOrFull()
-        }
-
-        dockProfiles.setOnClickListener {
-            draftProfileId = settings.activeProfileId
-            draftPrimaryPercent = settings.customPrimaryPercent
-            draftFullMusic = settings.fullMusicInZone
-            refreshStudioPreview()
-            toggleOverlayWithFocus(ShellOverlay.WORKSPACE_STUDIO, dockProfiles)
-        }
-        dockProfiles.setOnLongClickListener {
-            cycleProfile()
-            true
-        }
-
-        findViewById<View>(R.id.dockMediaInfo).setOnClickListener { oemGate.launchFullPackage("ru.yandex.music") }
-        findViewById<ImageButton>(R.id.btnDockPrev).setOnClickListener { mediaController.prev() }
-        btnDockPlayPause.setOnClickListener { mediaController.togglePlayPause() }
-        findViewById<ImageButton>(R.id.btnDockNext).setOnClickListener { mediaController.next() }
 
         findViewById<View>(R.id.dockCam360).setOnClickListener {
-            zoneFrameOverlay.hideAll()
-            oemGate.openCamera360()
+            commandRouter.dispatch(CockpitCommand.OpenOemCamera)
         }
         findViewById<View>(R.id.dockComand).setOnClickListener {
-            zoneFrameOverlay.hideAll()
-            oemGate.openComand()
+            commandRouter.dispatch(CockpitCommand.OpenOemComand)
         }
     }
 
     private fun setupWorkspaceListeners() {
-        findViewById<Button>(R.id.cardNaviYandex).setOnClickListener { launchAppInNavZone("ru.yandex.yandexnavi", null) }
-        findViewById<Button>(R.id.cardNavi2Gis).setOnClickListener { launchAppInNavZone("ru.dublgis.dgismobile", null) }
-        findViewById<Button>(R.id.cardNaviGoogle).setOnClickListener { launchAppInNavZone("com.google.android.apps.maps", null) }
-
-        findViewById<Button>(R.id.btnOpenMusicApp).setOnClickListener { openYandexMusicInZoneOrFull() }
-        findViewById<Button>(R.id.btnZone3VehicleCenter).setOnClickListener {
-            toggleOverlayWithFocus(ShellOverlay.VEHICLE_CENTER, dockVehicle)
+        findViewById<Button>(R.id.cardNaviYandex).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.yandexnavi", Destination.Zone("nav")))
         }
-        findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { mediaController.prev() }
-        btnPlayPause.setOnClickListener { mediaController.togglePlayPause() }
-        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { mediaController.next() }
+        findViewById<Button>(R.id.cardNavi2Gis).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.OpenApp("ru.dublgis.dgismobile", Destination.Zone("nav")))
+        }
+        findViewById<Button>(R.id.cardNaviGoogle).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.OpenApp("com.google.android.apps.maps", Destination.Zone("nav")))
+        }
+
+        findViewById<Button>(R.id.btnOpenMusicApp).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.music", Destination.AskUser))
+        }
+        findViewById<Button>(R.id.btnZone3VehicleCenter).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
+        }
+        findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { commandRouter.dispatch(CockpitCommand.MediaPrev) }
+        btnPlayPause.setOnClickListener { commandRouter.dispatch(CockpitCommand.MediaPlayPause) }
+        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { commandRouter.dispatch(CockpitCommand.MediaNext) }
         btnLike.setOnClickListener { mediaController.sendLike() }
         btnDislike.setOnClickListener { mediaController.sendDislike() }
 
@@ -494,12 +527,12 @@ class MainActivity : AppCompatActivity() {
 
         val coverGesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                oemGate.launchFullPackage("ru.yandex.music")
+                commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.music", Destination.AskUser))
                 return true
             }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (abs(vx) > abs(vy) && abs(vx) > 250f) {
-                    if (vx < 0) mediaController.next() else mediaController.prev()
+                    commandRouter.dispatch(if (vx < 0) CockpitCommand.MediaNext else CockpitCommand.MediaPrev)
                     return true
                 }
                 return false
@@ -510,41 +543,38 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-        // Outside tap on dimmed scrim closes active overlay
-        overlayScrim.setOnClickListener { closeOverlayWithFocusReturn() }
+        // Outside tap on dimmed scrim closes active panel
+        overlayScrim.setOnClickListener { commandRouter.dispatch(CockpitCommand.ClosePanels) }
     }
 
     private fun setupStartMenuListeners() {
-        findViewById<ImageButton>(R.id.btnCloseStartMenu).setOnClickListener { closeOverlayWithFocusReturn() }
+        findViewById<ImageButton>(R.id.btnCloseStartMenu).setOnClickListener { commandRouter.dispatch(CockpitCommand.ClosePanels) }
 
-        findViewById<Button>(R.id.favNavi).setOnClickListener { launchAppInNavZone(settings.defaultNavPackage, null) }
+        findViewById<Button>(R.id.favNavi).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.OpenApp(settings.defaultNavPackage, Destination.Zone("nav")))
+        }
         findViewById<Button>(R.id.favMusic).setOnClickListener {
-            closeOverlayWithFocusReturn()
-            oemGate.launchFullPackage("ru.yandex.music")
+            commandRouter.dispatch(CockpitCommand.OpenApp("ru.yandex.music", Destination.AskUser))
         }
         findViewById<Button>(R.id.favVehicle).setOnClickListener {
-            coordinator.openOverlay(ShellOverlay.VEHICLE_CENTER)
-            syncOverlayViews()
+            commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
         }
         findViewById<Button>(R.id.favCam360).setOnClickListener {
-            closeOverlayWithFocusReturn()
-            oemGate.openCamera360()
+            commandRouter.dispatch(CockpitCommand.OpenOemCamera)
         }
         findViewById<Button>(R.id.favDsp).setOnClickListener {
-            closeOverlayWithFocusReturn()
+            commandRouter.dispatch(CockpitCommand.ClosePanels)
             oemGate.openDsp()
         }
         findViewById<Button>(R.id.favComand).setOnClickListener {
-            closeOverlayWithFocusReturn()
-            oemGate.openComand()
+            commandRouter.dispatch(CockpitCommand.OpenOemComand)
         }
         findViewById<Button>(R.id.favZlink).setOnClickListener {
-            closeOverlayWithFocusReturn()
+            commandRouter.dispatch(CockpitCommand.ClosePanels)
             oemGate.openZlink()
         }
         findViewById<Button>(R.id.favOptions).setOnClickListener {
-            coordinator.openOverlay(ShellOverlay.QUICK_CONTROLS)
-            syncOverlayViews()
+            commandRouter.dispatch(CockpitCommand.OpenQuickControls)
         }
 
         findViewById<Button>(R.id.catAll).setOnClickListener { activeCategory = AppCategory.ALL; refreshDrawerGrid() }
@@ -563,9 +593,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupVehicleCenterListeners() {
-        findViewById<ImageButton>(R.id.btnCloseVehicleCenter).setOnClickListener { closeOverlayWithFocusReturn() }
-        findViewById<Button>(R.id.btnVehComand).setOnClickListener { oemGate.openComand() }
-        findViewById<Button>(R.id.btnVehCam360).setOnClickListener { oemGate.openCamera360() }
+        findViewById<ImageButton>(R.id.btnCloseVehicleCenter).setOnClickListener { commandRouter.dispatch(CockpitCommand.ClosePanels) }
+        findViewById<Button>(R.id.btnVehComand).setOnClickListener { commandRouter.dispatch(CockpitCommand.OpenOemComand) }
+        findViewById<Button>(R.id.btnVehCam360).setOnClickListener { commandRouter.dispatch(CockpitCommand.OpenOemCamera) }
         findViewById<Button>(R.id.btnVehDsp).setOnClickListener { oemGate.openDsp() }
         findViewById<Button>(R.id.btnVehZlink).setOnClickListener { oemGate.openZlink() }
 
@@ -582,18 +612,60 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupQuickControlsListeners() {
-        findViewById<ImageButton>(R.id.btnCloseQuickControls).setOnClickListener { closeOverlayWithFocusReturn() }
-        btnToggleAccent.setOnClickListener {
-            val values = AccentTheme.values()
-            val next = values[(values.indexOf(settings.accentTheme) + 1) % values.size]
-            settings = settings.copy(accentTheme = next)
-            settingsStore.save(settings)
-            applyThemeAndLabels()
+    private fun setupScenePickerListeners() {
+        findViewById<ImageButton>(R.id.btnCloseScenePicker).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
-        findViewById<Button>(R.id.btnQuickComand).setOnClickListener { oemGate.openComand() }
-        findViewById<Button>(R.id.btnQuickCam360).setOnClickListener { oemGate.openCamera360() }
-        findViewById<Button>(R.id.btnQuickAndroidSettings).setOnClickListener { oemGate.openZxwSettings() }
+        findViewById<Button>(R.id.btnSceneCity).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_CITY_70_30))
+        }
+        findViewById<Button>(R.id.btnSceneDrive).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_DRIVE_80_20))
+        }
+        findViewById<Button>(R.id.btnSceneInfo).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_INFO_50_25_25))
+        }
+        findViewById<Button>(R.id.btnSceneFocus).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.SwitchScene(BuiltInProfiles.ID_FOCUS_100))
+        }
+        findViewById<Button>(R.id.btnOpenSceneEditorFromPicker).setOnClickListener {
+            draftProfileId = settings.activeProfileId
+            draftPrimaryPercent = settings.customPrimaryPercent
+            draftFullMusic = settings.fullMusicInZone
+            refreshStudioPreview()
+            commandRouter.dispatch(CockpitCommand.OpenSceneEditor)
+        }
+    }
+
+    private fun setupQuickControlsListeners() {
+        findViewById<ImageButton>(R.id.btnCloseQuickControls).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ClosePanels)
+        }
+        btnToggleAccent.setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ToggleTheme)
+        }
+        findViewById<Button>(R.id.btnQuickScreenOff).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ScreenOff)
+        }
+        btnToggleMotionMode.setOnClickListener {
+            val values = MotionMode.values()
+            val cur = cockpitStore.state.motionMode
+            val next = values[(values.indexOf(cur) + 1) % values.size]
+            commandRouter.dispatch(CockpitCommand.SetMotionMode(next))
+        }
+        findViewById<Button>(R.id.btnOpenAllSettings).setOnClickListener {
+            updateDiagnosticsView()
+            commandRouter.dispatch(CockpitCommand.OpenSettings)
+        }
+    }
+
+    private fun setupSettingsV3Listeners() {
+        findViewById<ImageButton>(R.id.btnCloseSettingsV3).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ClosePanels)
+        }
+        btnToggleStatusBar.setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ToggleStatusBar)
+        }
         btnToggleStartup.setOnClickListener {
             val next = if (settings.startupMode == StartupMode.DASHBOARD) StartupMode.DRIVING_7030 else StartupMode.DASHBOARD
             settings = settings.copy(startupMode = next)
@@ -608,16 +680,18 @@ class MainActivity : AppCompatActivity() {
             telemetryController.updateSpeedSource(next)
             applyThemeAndLabels()
         }
-        findViewById<Button>(R.id.btnScreenOff).setOnClickListener { oemGate.triggerScreenOff() }
-        btnToggleStatusBar.setOnClickListener {
-            settings = settings.copy(hideStatusBar = !settings.hideStatusBar)
-            settingsStore.save(settings)
-            applyStatusBarMode()
-            applyThemeAndLabels()
+        findViewById<Button>(R.id.btnQuickAndroidSettings).setOnClickListener {
+            oemGate.openZxwSettings()
         }
-        findViewById<Button>(R.id.btnOpenCanLabFromQuick).setOnClickListener {
-            coordinator.openOverlay(ShellOverlay.VEHICLE_CENTER)
-            syncOverlayViews()
+        findViewById<Button>(R.id.btnOpenSceneEditorFromSettings).setOnClickListener {
+            draftProfileId = settings.activeProfileId
+            draftPrimaryPercent = settings.customPrimaryPercent
+            draftFullMusic = settings.fullMusicInZone
+            refreshStudioPreview()
+            commandRouter.dispatch(CockpitCommand.OpenSceneEditor)
+        }
+        findViewById<Button>(R.id.btnQuickCanLab).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
             canLabScroll.visibility = View.VISIBLE
             vehicleSignalsGroup.visibility = View.GONE
             btnToggleCanLab.text = "ВЕРНУТЬСЯ К СИГНАЛАМ"
@@ -625,9 +699,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupAppTargetPickerListeners() {
+        findViewById<Button>(R.id.btnTargetLeftZone).setOnClickListener {
+            val pkg = cockpitStore.state.pendingTargetPackage ?: return@setOnClickListener
+            commandRouter.dispatch(CockpitCommand.OpenApp(pkg, Destination.Zone("nav")))
+        }
+        findViewById<Button>(R.id.btnTargetRightZone).setOnClickListener {
+            val pkg = cockpitStore.state.pendingTargetPackage ?: return@setOnClickListener
+            commandRouter.dispatch(CockpitCommand.OpenApp(pkg, Destination.Zone("media")))
+        }
+        findViewById<Button>(R.id.btnTargetFullscreen).setOnClickListener {
+            val pkg = cockpitStore.state.pendingTargetPackage ?: return@setOnClickListener
+            commandRouter.dispatch(CockpitCommand.OpenApp(pkg, Destination.Fullscreen))
+        }
+    }
+
     private fun setupWorkspaceStudioListeners() {
-        findViewById<ImageButton>(R.id.btnCloseWorkspaceStudio).setOnClickListener { closeOverlayWithFocusReturn() }
-        findViewById<Button>(R.id.btnStudioCancel).setOnClickListener { closeOverlayWithFocusReturn() }
+        findViewById<ImageButton>(R.id.btnCloseWorkspaceStudio).setOnClickListener { cockpitStore.onBackPressed() }
+        findViewById<Button>(R.id.btnStudioCancel).setOnClickListener { cockpitStore.onBackPressed() }
 
         findViewById<Button>(R.id.btnPreset7030).setOnClickListener {
             draftProfileId = BuiltInProfiles.ID_CITY_70_30
@@ -692,18 +781,14 @@ class MainActivity : AppCompatActivity() {
                 fullMusicInZone = draftFullMusic
             )
             settingsStore.save(settings)
-            coordinator.closeOverlay()
-            syncOverlayViews()
-            applyProfile(draftProfileId, launchApps = true)
+            commandRouter.dispatch(CockpitCommand.SwitchScene(draftProfileId))
         }
     }
 
     private fun refreshStudioPreview() {
         val profile = BuiltInProfiles.byId(draftProfileId, settings.defaultNavPackage, draftFullMusic, draftPrimaryPercent)
-        val contentArea = WorkspaceGeometryEngine.computeContentArea(2400, 896, 0, 112, 0, 0, 104)
+        val rects = layoutSnapshot.zoneRects(profile)
         val fractions = profile.zones.map { it.fractionPercent }
-        val zoneIds = profile.zones.map { it.id }
-        val rects = WorkspaceGeometryEngine.computeZoneRects(contentArea, fractions, zoneIds, 300)
         val validation = WorkspaceValidator.validate(profile.zones, rects)
 
         seekZoneRatio.progress = (fractions.firstOrNull()?.minus(50) ?: 20).coerceIn(0, 30)
@@ -751,133 +836,205 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun toggleOverlayWithFocus(target: ShellOverlay, anchor: View) {
-        if (coordinator.state.activeOverlay == ShellOverlay.NONE) {
-            lastFocusedBeforeOverlay = currentFocus ?: anchor
+    private fun createEffectHandler(): CockpitEffectHandler = object : CockpitEffectHandler {
+        override fun applyScene(sceneId: String, generation: Long) {
+            applySceneV3(sceneId, generation, launchApps = true)
         }
-        coordinator.toggleOverlay(target)
-        syncOverlayViews()
-        if (coordinator.state.activeOverlay == ShellOverlay.NONE) {
-            lastFocusedBeforeOverlay?.requestFocus()
-        } else {
-            when (coordinator.state.activeOverlay) {
-                ShellOverlay.START_MENU -> findViewById<View>(R.id.favNavi).requestFocus()
-                ShellOverlay.VEHICLE_CENTER -> findViewById<View>(R.id.btnToggleCanLab).requestFocus()
-                ShellOverlay.QUICK_CONTROLS -> btnToggleAccent.requestFocus()
-                else -> Unit
+
+        override fun launchAppInZone(zoneId: String, packageName: String): CommandProgress {
+            val targetBounds = if (zoneId == "media") mediaZoneBounds else navZoneBounds
+            if (zoneId == "nav") {
+                settings = settings.copy(defaultNavPackage = packageName)
+                settingsStore.save(settings)
             }
+            val res = taskController.placeAppInZone(this@MainActivity, zoneId, packageName, null, targetBounds) {
+                syncZoneFrames()
+                updateObservedMusicVisibility()
+                updateDiagnosticsView()
+            }
+            syncZoneFrames()
+            return if (res.success) CommandProgress.EXECUTING else CommandProgress.FAILED
+        }
+
+        override fun launchAppFullscreen(packageName: String): CommandProgress {
+            zoneFrameOverlay.hideAll()
+            oemGate.launchFullPackage(packageName)
+            return CommandProgress.COMMITTED
+        }
+
+        override fun maximizeZone(zoneId: String): CommandProgress {
+            val res = taskController.resizeZone(zoneId, fullContentBounds)
+            syncZoneFrames()
+            updateObservedMusicVisibility()
+            return if (res.success) CommandProgress.COMMITTED else CommandProgress.DEGRADED
+        }
+
+        override fun restoreZone(zoneId: String): CommandProgress {
+            val targetBounds = if (zoneId == "media") mediaZoneBounds else navZoneBounds
+            val res = taskController.resizeZone(zoneId, targetBounds)
+            syncZoneFrames()
+            updateObservedMusicVisibility()
+            return if (res.success) CommandProgress.COMMITTED else CommandProgress.DEGRADED
+        }
+
+        override fun openOemCamera(): Boolean {
+            zoneFrameOverlay.hideAll()
+            oemGate.openCamera360()
+            return true
+        }
+
+        override fun openOemComand(): Boolean {
+            zoneFrameOverlay.hideAll()
+            oemGate.openComand()
+            return true
+        }
+
+        override fun mediaPlayPause() = mediaController.togglePlayPause()
+        override fun mediaNext() = mediaController.next()
+        override fun mediaPrev() = mediaController.prev()
+
+        override fun toggleTheme() {
+            val values = AccentTheme.values()
+            val next = values[(values.indexOf(settings.accentTheme) + 1) % values.size]
+            settings = settings.copy(accentTheme = next)
+            settingsStore.save(settings)
+            applyThemeAndLabels()
+        }
+
+        override fun screenOff() {
+            oemGate.triggerScreenOff()
+        }
+
+        override fun toggleStatusBar() {
+            settings = settings.copy(hideStatusBar = !settings.hideStatusBar)
+            settingsStore.save(settings)
+            applyStatusBarMode()
+            applyThemeAndLabels()
         }
     }
 
-    private fun closeOverlayWithFocusReturn(): Boolean {
-        val consumed = coordinator.onBackPressed()
-        if (consumed) {
-            syncOverlayViews()
-            lastFocusedBeforeOverlay?.requestFocus()
+    private fun updateObservedMusicVisibility() {
+        val st = cockpitStore.state
+        if (st.oemCameraActive) return
+        val hasMediaZone = st.appliedSceneId != BuiltInProfiles.ID_FOCUS_100 && st.maximizedZoneId == null
+        val observed = if (!hasMediaZone) {
+            ObservedVisibility.HIDDEN
+        } else if (settings.fullMusicInZone && taskController.activePackageForZone("media") == "ru.yandex.music") {
+            taskController.observePackageVisibility("ru.yandex.music", mediaZoneBounds)
+        } else {
+            // Native Mini Media widget is directly visible on screen
+            ObservedVisibility.VISIBLE
         }
-        return consumed
+        val stable = musicVisibilityHysteresis.update(observed, System.currentTimeMillis())
+        cockpitStore.dispatch(ShellEvent.MusicVisibilityObserved(stable))
     }
 
-    private fun syncOverlayViews() {
-        val ov = coordinator.state.activeOverlay
-        overlayScrim.visibility = if (ov == ShellOverlay.NONE) View.GONE else View.VISIBLE
-        startMenuPanel.visibility = if (ov == ShellOverlay.START_MENU) View.VISIBLE else View.GONE
-        vehicleCenterPanel.visibility = if (ov == ShellOverlay.VEHICLE_CENTER) View.VISIBLE else View.GONE
-        quickControlsPanel.visibility = if (ov == ShellOverlay.QUICK_CONTROLS) View.VISIBLE else View.GONE
-        workspaceStudioPanel.visibility = if (ov == ShellOverlay.WORKSPACE_STUDIO) View.VISIBLE else View.GONE
+    private fun renderDockContextSlot(slot: ContextSlotState) {
+        val showMedia = slot.kind == ContextSlotKind.MEDIA || slot.kind == ContextSlotKind.MEDIA_RETURN
+        val showStatus = slot.kind == ContextSlotKind.VERIFIED_VEHICLE_ALERT ||
+            slot.kind == ContextSlotKind.SCENE_TRANSITION ||
+            slot.kind == ContextSlotKind.VOLUME
 
-        dockStart.isSelected = ov == ShellOverlay.START_MENU
-        dockProfiles.isSelected = ov == ShellOverlay.WORKSPACE_STUDIO
-        dockVehicle.isSelected = ov == ShellOverlay.VEHICLE_CENTER
-        dockQuickControls.isSelected = ov == ShellOverlay.QUICK_CONTROLS
+        val animDuration = when (cockpitStore.state.motionMode) {
+            MotionMode.FULL -> 200L
+            MotionMode.REDUCED -> 90L
+            MotionMode.OFF -> 0L
+        }
 
-        if (ov == ShellOverlay.VEHICLE_CENTER) {
+        if (showMedia) {
+            dockMediaPill.visibility = View.VISIBLE
+            if (animDuration > 0L && dockMediaPill.alpha < 1f) {
+                dockMediaPill.animate().alpha(1f).setDuration(animDuration).start()
+            } else {
+                dockMediaPill.alpha = 1f
+            }
+            if (slot.kind == ContextSlotKind.MEDIA_RETURN) {
+                tvDockTrack.text = "Вернуть музыку"
+                tvDockArtist.text = slot.subtitle.ifBlank { "Яндекс Музыка" }
+            }
+        } else {
+            dockMediaPill.visibility = View.INVISIBLE
+            dockMediaPill.alpha = 0f
+        }
+
+        if (showStatus) {
+            dockStatusCapsule.visibility = View.VISIBLE
+            tvContextTitle.text = slot.title
+            tvContextSubtitle.text = slot.subtitle
+        } else {
+            dockStatusCapsule.visibility = View.INVISIBLE
+        }
+    }
+
+    private fun syncOverlayViews(state: ShellStateV3 = cockpitStore.state) {
+        val p = state.activePanel
+        overlayScrim.visibility = if (p == ShellPanel.NONE) View.GONE else View.VISIBLE
+        startMenuPanel.visibility = if (p == ShellPanel.APPLICATIONS) View.VISIBLE else View.GONE
+        scenePickerPanel.visibility = if (p == ShellPanel.SCENE_PICKER) View.VISIBLE else View.GONE
+        vehicleCenterPanel.visibility = if (p == ShellPanel.VEHICLE_CENTER) View.VISIBLE else View.GONE
+        quickControlsPanel.visibility = if (p == ShellPanel.QUICK_CONTROLS) View.VISIBLE else View.GONE
+        settingsV3Panel.visibility = if (p == ShellPanel.SETTINGS) View.VISIBLE else View.GONE
+        workspaceStudioPanel.visibility = if (p == ShellPanel.SCENE_EDITOR) View.VISIBLE else View.GONE
+        appTargetPickerPanel.visibility = if (p == ShellPanel.APP_TARGET_PICKER) View.VISIBLE else View.GONE
+
+        if (p == ShellPanel.APP_TARGET_PICKER) {
+            tvTargetPickerPackage.text = state.pendingTargetPackage ?: ""
+        }
+
+        dockBrand.isSelected = p == ShellPanel.NONE
+        dockApps.isSelected = p == ShellPanel.APPLICATIONS
+        dockScene.isSelected = p == ShellPanel.SCENE_PICKER || p == ShellPanel.SCENE_EDITOR
+        dockVehicle.isSelected = p == ShellPanel.VEHICLE_CENTER
+        dockQuickControls.isSelected = p == ShellPanel.QUICK_CONTROLS || p == ShellPanel.SETTINGS
+
+        if (p == ShellPanel.VEHICLE_CENTER || p == ShellPanel.SETTINGS) {
             updateDiagnosticsView()
+        }
+        if (p == ShellPanel.NONE) {
+            lastFocusedBeforeOverlay?.requestFocus()
         }
         syncZoneFrames()
     }
 
     private fun syncZoneFrames() {
-        if (coordinator.state.oemCameraActive || coordinator.state.activeOverlay != ShellOverlay.NONE) {
+        val st = cockpitStore.state
+        if (st.oemCameraActive || st.activePanel != ShellPanel.NONE) {
             zoneFrameOverlay.hideAll()
             return
         }
         val navPkg = taskController.activePackageForZone("nav")
         if (navPkg != null) {
-            val navTarget = if (taskController.isFullscreen("nav")) fullContentBounds else navZoneBounds
+            val navTarget = if (st.maximizedZoneId == "nav" || st.appliedSceneId == BuiltInProfiles.ID_FOCUS_100) {
+                fullContentBounds
+            } else {
+                navZoneBounds
+            }
             zoneFrameOverlay.showForZone("nav", navTarget, cornerRadiusPx = 26f)
         } else {
             zoneFrameOverlay.hideZone("nav")
         }
         val mediaPkg = taskController.activePackageForZone("media")
-        if (mediaPkg != null && mediaZoneBounds.width() >= 540) {
+        val hasMediaZone = st.appliedSceneId != BuiltInProfiles.ID_FOCUS_100 && st.maximizedZoneId == null
+        if (hasMediaZone && mediaPkg != null && mediaZoneBounds.width() >= 540) {
             zoneFrameOverlay.showForZone("media", mediaZoneBounds, cornerRadiusPx = 26f)
         } else {
             zoneFrameOverlay.hideZone("media")
         }
     }
 
-    private fun openYandexMusicInZoneOrFull() {
-        if (mediaZoneBounds.width() >= 540) {
-            taskController.placeAppInZone(this, "media", "ru.yandex.music", null, mediaZoneBounds) {
-                syncZoneFrames()
-                updateDiagnosticsView()
-            }
-            syncZoneFrames()
-        } else {
-            zoneFrameOverlay.hideAll()
-            oemGate.launchFullPackage("ru.yandex.music")
-        }
-    }
-
-    private fun launchAppInNavZone(pkg: String, activityName: String?) {
-        coordinator.closeOverlay()
-        syncOverlayViews()
-        taskController.placeAppInZone(this, "nav", pkg, activityName, navZoneBounds) {
-            syncZoneFrames()
-            updateDiagnosticsView()
-        }
-        syncZoneFrames()
-    }
-
-    private fun cycleProfile() {
-        val profiles = BuiltInProfiles.all(settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
-        val idx = profiles.indexOfFirst { it.id == settings.activeProfileId }
-        val next = profiles[(idx + 1) % profiles.size]
-        applyProfile(next.id, launchApps = false)
-    }
-
-    private fun applyProfile(profileId: String, launchApps: Boolean = false) {
-        settings = settings.copy(activeProfileId = profileId)
+    private fun applySceneV3(sceneId: String, generation: Long, launchApps: Boolean = false) {
+        settings = settings.copy(activeProfileId = sceneId)
         settingsStore.save(settings)
-        coordinator.selectProfile(profileId)
+        cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.APPLYING))
         applyThemeAndLabels()
 
-        val b = windowManager.currentWindowMetrics.bounds
-        val contentArea = WorkspaceGeometryEngine.computeContentArea(
-            widthPx = b.width(),
-            heightPx = b.height(),
-            insetLeft = 0,
-            insetTop = 112,
-            insetRight = 0,
-            insetBottom = 0,
-            dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
-            outerPaddingPx = WorkspaceGeometryEngine.DEFAULT_OUTER_PADDING_PX
-        )
-        val profile = BuiltInProfiles.byId(profileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
+        val profile = BuiltInProfiles.byId(sceneId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
         val fractions = profile.zones.map { it.fractionPercent }
-        val zoneIds = profile.zones.map { it.id }
-        val zones = WorkspaceGeometryEngine.computeZoneRects(
-            contentArea = contentArea,
-            fractions = fractions,
-            zoneIds = zoneIds,
-            densityDpi = resources.configuration.densityDpi,
-            zoneGapPx = WorkspaceGeometryEngine.DEFAULT_ZONE_GAP_PX
-        )
+        val zones = layoutSnapshot.zoneRects(profile)
         val zoneRectMap = zones.associate { it.zoneId to Rect(it.left, it.top, it.right, it.bottom) }
         zoneRectMap["nav"]?.let { r ->
             navZoneBounds = r
-            tvActiveZoneLabel.text = "Зона ${fractions.firstOrNull() ?: 70}% · Rect(${r.left}, ${r.top}, ${r.right}, ${r.bottom})"
+            tvActiveZoneLabel.text = "Сцена: ${profile.title} · Навигатор"
         }
         zoneRectMap["media"]?.let { r ->
             mediaZoneBounds = r
@@ -891,33 +1048,62 @@ class MainActivity : AppCompatActivity() {
                 z.id to app
             }
             if (appZones.isNotEmpty()) {
-                taskController.reconcileZones(this, appZones, zoneRectMap) {
+                cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.VERIFYING))
+                taskController.reconcileZones(this, appZones, zoneRectMap) { results ->
+                    val allOk = results.isNotEmpty() && results.all { it.success }
+                    cockpitStore.dispatch(
+                        ShellEvent.TransactionUpdated(
+                            generation = generation,
+                            phase = if (allOk) TransactionPhase.COMMITTED else TransactionPhase.DEGRADED,
+                            appliedSceneId = sceneId,
+                            detail = if (allOk) "verified" else "partial_degraded"
+                        )
+                    )
                     syncZoneFrames()
+                    updateObservedMusicVisibility()
                     updateDiagnosticsView()
                 }
+            } else {
+                cockpitStore.dispatch(
+                    ShellEvent.TransactionUpdated(generation, TransactionPhase.COMMITTED, appliedSceneId = sceneId)
+                )
             }
         } else {
             taskController.ensureZoneGeometry("nav", navZoneBounds)
-            if (settings.fullMusicInZone) {
+            if (settings.fullMusicInZone && sceneId != BuiltInProfiles.ID_FOCUS_100) {
                 taskController.ensureZoneGeometry("media", mediaZoneBounds)
             }
+            cockpitStore.dispatch(
+                ShellEvent.TransactionUpdated(generation, TransactionPhase.COMMITTED, appliedSceneId = sceneId)
+            )
             syncZoneFrames()
+            updateObservedMusicVisibility()
         }
     }
 
     private fun updateWorkspaceWeights(fractions: List<Int>) {
         val w1 = (fractions.getOrNull(0) ?: 70).toFloat()
-        val w2 = (fractions.getOrNull(1) ?: 30).toFloat()
-        val w3 = fractions.getOrNull(2)?.toFloat()
         (leftZonePlaceholder.layoutParams as LinearLayout.LayoutParams).weight = w1
-        (musicCompanionPanel.layoutParams as LinearLayout.LayoutParams).weight = w2
-        if (w3 != null && w3 > 0f) {
-            vehicleZoneGap.visibility = View.VISIBLE
-            vehicleZoneCard.visibility = View.VISIBLE
-            (vehicleZoneCard.layoutParams as LinearLayout.LayoutParams).weight = w3
-        } else {
+
+        if (fractions.size <= 1) {
+            zoneGapNavMedia.visibility = View.GONE
+            musicCompanionPanel.visibility = View.GONE
             vehicleZoneGap.visibility = View.GONE
             vehicleZoneCard.visibility = View.GONE
+        } else {
+            val w2 = (fractions.getOrNull(1) ?: 30).toFloat()
+            val w3 = fractions.getOrNull(2)?.toFloat()
+            zoneGapNavMedia.visibility = View.VISIBLE
+            musicCompanionPanel.visibility = View.VISIBLE
+            (musicCompanionPanel.layoutParams as LinearLayout.LayoutParams).weight = w2
+            if (w3 != null && w3 > 0f) {
+                vehicleZoneGap.visibility = View.VISIBLE
+                vehicleZoneCard.visibility = View.VISIBLE
+                (vehicleZoneCard.layoutParams as LinearLayout.LayoutParams).weight = w3
+            } else {
+                vehicleZoneGap.visibility = View.GONE
+                vehicleZoneCard.visibility = View.GONE
+            }
         }
         leftZonePlaceholder.requestLayout()
         musicCompanionPanel.requestLayout()
@@ -925,8 +1111,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyThemeAndLabels() {
-        val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage)
-        tvDockProfileBadge.text = profile.title.uppercase()
+        val profile = BuiltInProfiles.byId(settings.activeProfileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
+        tvDockSceneLabel.text = "Сцена · ${profile.title.substringBefore(" ")}"
 
         btnToggleStartup.text = if (settings.startupMode == StartupMode.DASHBOARD) "Старт: Cockpit" else "Старт: 70/30"
         btnToggleAccent.text = when (settings.accentTheme) {
@@ -939,7 +1125,12 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.GPS_ONLY -> "Скорость: GPS"
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
-        btnToggleStatusBar.text = if (settings.hideStatusBar) "Верхний бар: Скрыт" else "Верхний бар: Штатный"
+        btnToggleStatusBar.text = if (settings.hideStatusBar) "Системная панель: Скрыта" else "Системная панель: Показана"
+        btnToggleMotionMode.text = when (cockpitStore.state.motionMode) {
+            MotionMode.FULL -> "Анимации: Полные"
+            MotionMode.REDUCED -> "Анимации: Сниженные"
+            MotionMode.OFF -> "Анимации: Выкл"
+        }
         val color = settings.accentTheme.hexColor
         tvDockEmblem.setTextColor(color)
         vTopAccentBar.setBackgroundColor(color)
@@ -980,6 +1171,7 @@ class MainActivity : AppCompatActivity() {
 
         tvDockTrack.text = s.title
         tvDockArtist.text = s.subtitle
+        cockpitStore.dispatch(ShellEvent.MediaPlaybackChanged(s.isPlaying, s.title, s.subtitle))
     }
 
     private fun renderVehicleState(vs: VehicleState) {
@@ -1084,20 +1276,20 @@ class MainActivity : AppCompatActivity() {
                 row.findViewById<ImageView>(android.R.id.icon).setImageDrawable(appIconCache[item.packageName])
                 row.findViewById<TextView>(android.R.id.text1).text = item.displayLabel
                 row.setOnClickListener {
-                    closeOverlayWithFocusReturn()
-                    oemGate.launchFullPackage(item.packageName)
+                    commandRouter.dispatch(
+                        CockpitCommand.OpenApp(
+                            packageName = item.packageName,
+                            destination = Destination.AskUser
+                        )
+                    )
                 }
                 row.setOnLongClickListener {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle(item.displayLabel)
-                        .setItems(arrayOf("Открыть в зоне слева", "Открыть на весь экран")) { _, which ->
-                            if (which == 0) launchAppInNavZone(item.packageName, item.activityName)
-                            else {
-                                closeOverlayWithFocusReturn()
-                                oemGate.launchFullPackage(item.packageName)
-                            }
-                        }
-                        .show()
+                    commandRouter.dispatch(
+                        CockpitCommand.OpenApp(
+                            packageName = item.packageName,
+                            destination = Destination.Zone(cockpitStore.state.activeZoneId)
+                        )
+                    )
                     true
                 }
                 return row
@@ -1107,15 +1299,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDiagnosticsView() {
         val lastRes = taskController.lastPlacementResult()
-        tvDiagnosticsInfo.text = buildString {
+        val st = cockpitStore.state
+        val diagText = buildString {
             appendLine("UID: ${Process.myUid()} | NotificationListener: ${mediaController.isListenerGranted()}")
-            appendLine("Profile: ${coordinator.state.activeProfileId} | NavZone: $navZoneBounds | Dock: $dockBounds")
-            appendLine("Active Media: ${mediaController.activePackage() ?: "none"} | OEM Cam360: ${coordinator.state.oemCameraActive}")
+            appendLine("Scene: ${st.appliedSceneId} (${st.transactionPhase}) | NavZone: $navZoneBounds | Dock: $dockBounds")
+            appendLine("Snapshot: ${layoutSnapshot.widthPx}x${layoutSnapshot.heightPx} insetTop=${layoutSnapshot.effectiveInsetTop} | MusicVis: ${st.musicZoneVisibility}")
+            appendLine("Active Media: ${mediaController.activePackage() ?: "none"} | OEM Cam360: ${st.oemCameraActive}")
             if (lastRes != null) {
-                append("LastTask[${lastRes.packageName}]: ok=${lastRes.success}, req=${lastRes.requested}, obs=${lastRes.observed}, mode=${lastRes.observedWindowingMode}, err=${lastRes.error}")
+                append("LastTask[${lastRes.packageName}]: phase=${lastRes.phase}, ok=${lastRes.success}, req=${lastRes.requested}, obs=${lastRes.observed}, mode=${lastRes.observedWindowingMode}, err=${lastRes.error}")
             } else {
                 append("LastTask: none")
             }
         }
+        tvDiagnosticsInfo.text = diagText
+        tvSettingsDiagnostics.text = diagText
     }
 }

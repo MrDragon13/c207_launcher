@@ -128,9 +128,9 @@
                             android:id="@+id/tvActiveZoneLabel"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Зона 70% · Rect(0, 112, 1680, 792)"
+                            android:text="Сцена: Город 70/30 · Навигатор"
                             android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/tvCanSummary"
@@ -192,6 +192,7 @@
 
             <!-- Inter-Zone Gap -->
             <View
+                android:id="@+id/zoneGapNavMedia"
                 android:layout_width="14px"
                 android:layout_height="match_parent" />
 
@@ -504,11 +505,17 @@
 
             <include layout="@layout/overlay_start_menu" />
 
+            <include layout="@layout/overlay_scene_picker" />
+
             <include layout="@layout/overlay_vehicle_center" />
 
             <include layout="@layout/overlay_quick_controls" />
 
+            <include layout="@layout/overlay_settings_v3" />
+
             <include layout="@layout/overlay_workspace_studio" />
+
+            <include layout="@layout/overlay_app_target_picker" />
         </FrameLayout>
     </FrameLayout>
 

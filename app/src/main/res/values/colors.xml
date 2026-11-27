@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="canvas">#0A0E13</color>
-    <color name="surface_0">#151A21</color>
-    <color name="surface_1">#1E2630</color>
-    <color name="surface_glass">#EE181E26</color>
+    <color name="canvas">#0D1116</color>
+    <color name="surface_0">#171D24</color>
+    <color name="surface_1">#202833</color>
+    <color name="surface_glass">#F0242D38</color>
     <color name="scrim_dim">#9906080C</color>
-    <color name="stroke_hairline">#38404A</color>
-    <color name="text_primary">#EDF1F3</color>
-    <color name="text_secondary">#A6B0BC</color>
-    <color name="text_muted">#77828D</color>
-    <color name="accent_amber">#C4A77A</color>
-    <color name="accent_amber_soft">#24C4A77A</color>
+    <color name="stroke_hairline">#3B4652</color>
+    <color name="text_primary">#E8EDF2</color>
+    <color name="text_secondary">#A8B3BF</color>
+    <color name="text_muted">#7B8692</color>
+    <color name="accent_amber">#C9A97B</color>
+    <color name="accent_amber_soft">#26C9A97B</color>
     <color name="accent_ice">#8EAECF</color>
-    <color name="positive">#8FBD9C</color>
-    <color name="warning">#D6A36B</color>
+    <color name="positive">#6FA38B</color>
+    <color name="warning">#D0A46E</color>
     <color name="critical">#DA826E</color>
 
     <!-- Legacy v1 aliases for backward-compatible drawables -->

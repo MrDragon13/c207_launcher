@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scenePickerPanel"
+    android:layout_width="560px"
+    android:layout_height="wrap_content"
+    android:layout_gravity="start|bottom"
+    android:layout_marginStart="240px"
+    android:layout_marginBottom="18px"
+    android:background="@drawable/bg_panel_oem"
+    android:clickable="true"
+    android:focusable="false"
+    android:orientation="vertical"
+    android:padding="22px"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Сцена"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Выбрать рабочую композицию"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnCloseScenePicker"
+            android:layout_width="48px"
+            android:layout_height="48px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="Close"
+            android:focusable="true"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/btnSceneCity"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="14px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Город 70/30 · Навигация + Музыка"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnSceneDrive"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Поездка 80/20 · Компактная музыка"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnSceneInfo"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Информация 50/25/25 · Карта + Музыка + Авто"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnSceneFocus"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Фокус 100% · Карта над доком"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnOpenSceneEditorFromPicker"
+        android:layout_width="match_parent"
+        android:layout_height="64px"
+        android:layout_marginTop="14px"
+        android:background="@drawable/btn_oem"
+        android:focusable="true"
+        android:text="Настроить сцены..."
+        android:textAllCaps="false"
+        android:textColor="@color/accent_amber"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+</LinearLayout>

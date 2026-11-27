@@ -9,63 +9,45 @@
     android:paddingStart="18px"
     android:paddingEnd="18px">
 
-    <!-- Brand Marker -->
+    <!-- Anchor 1: C207 Cockpit Home -->
     <LinearLayout
         android:id="@+id/dockBrand"
-        android:layout_width="wrap_content"
-        android:layout_height="match_parent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingEnd="14px">
+        android:layout_width="112px"
+        android:layout_height="84px"
+        android:background="@drawable/bg_dock_item_v3"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical">
 
         <TextView
             android:id="@+id/tvDockEmblem"
-            android:layout_width="54px"
-            android:layout_height="54px"
+            android:layout_width="32px"
+            android:layout_height="32px"
             android:background="@drawable/bg_badge_circle"
             android:gravity="center"
             android:text="C"
             android:textColor="@color/accent_amber"
-            android:textSize="14sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
-        <LinearLayout
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12px"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.06"
-                android:text="C207 DRIVE"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvDockProfileBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="70/30 · ГОРОД"
-                android:textColor="@color/text_muted"
-                android:textSize="9sp" />
-        </LinearLayout>
+            android:layout_marginTop="4px"
+            android:text="C207"
+            android:textColor="@color/text_primary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <View
-        android:layout_width="1px"
-        android:layout_height="52px"
-        android:layout_marginEnd="10px"
-        android:background="@color/stroke_hairline" />
-
-    <!-- Primary Dock Navigation -->
+    <!-- Anchor 2: Приложения (не Пуск) -->
     <LinearLayout
-        android:id="@+id/dockStart"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:background="@drawable/bg_dock_item"
+        android:id="@+id/dockApps"
+        android:layout_width="136px"
+        android:layout_height="84px"
+        android:layout_marginStart="10px"
+        android:background="@drawable/bg_dock_item_v3"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -80,92 +62,49 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4px"
-            android:text="Пуск"
+            android:text="Приложения"
             android:textColor="@color/text_secondary"
             android:textSize="10sp" />
     </LinearLayout>
 
+    <!-- Anchor 3: Сцена (селектор, не Studio) -->
     <LinearLayout
-        android:id="@+id/dockMap"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:layout_marginStart="6px"
-        android:background="@drawable/bg_dock_item"
+        android:id="@+id/dockScene"
+        android:layout_width="176px"
+        android:layout_height="84px"
+        android:layout_marginStart="10px"
+        android:background="@drawable/bg_dock_item_v3"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingStart="8px"
+        android:paddingEnd="8px">
 
         <ImageView
-            android:layout_width="28px"
-            android:layout_height="28px"
-            android:src="@drawable/ic_map" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4px"
-            android:text="Карта"
-            android:textColor="@color/text_primary"
-            android:textSize="10sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/dockMusic"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:layout_marginStart="6px"
-        android:background="@drawable/bg_dock_item"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:orientation="vertical">
-
-        <ImageView
-            android:layout_width="28px"
-            android:layout_height="28px"
-            android:src="@drawable/ic_music_note" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4px"
-            android:text="Музыка"
-            android:textColor="@color/text_secondary"
-            android:textSize="10sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/dockProfiles"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:layout_marginStart="6px"
-        android:background="@drawable/bg_dock_item"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:orientation="vertical">
-
-        <ImageView
-            android:layout_width="28px"
-            android:layout_height="28px"
+            android:layout_width="26px"
+            android:layout_height="26px"
             android:src="@drawable/ic_profiles" />
 
         <TextView
+            android:id="@+id/tvDockSceneLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4px"
-            android:text="Профили"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Сцена · Город"
             android:textColor="@color/text_secondary"
             android:textSize="10sp" />
     </LinearLayout>
 
+    <!-- Anchor 4: Автомобиль -->
     <LinearLayout
         android:id="@+id/dockVehicle"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:layout_marginStart="6px"
-        android:background="@drawable/bg_dock_item"
+        android:layout_width="136px"
+        android:layout_height="84px"
+        android:layout_marginStart="10px"
+        android:background="@drawable/bg_dock_item_v3"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -173,108 +112,161 @@
 
         <ImageView
             android:layout_width="32px"
-            android:layout_height="28px"
+            android:layout_height="26px"
             android:src="@drawable/ic_c207_coupe" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4px"
-            android:text="Авто"
+            android:text="Автомобиль"
             android:textColor="@color/text_secondary"
             android:textSize="10sp" />
     </LinearLayout>
 
-    <!-- Center: Compact Now Playing Pill -->
-    <LinearLayout
-        android:id="@+id/dockMediaPill"
+    <!-- Reserved Adaptive Context Slot (anchors never shift regardless of slot state) -->
+    <FrameLayout
+        android:id="@+id/dockContextSlot"
         android:layout_width="0dp"
         android:layout_height="76px"
-        android:layout_marginStart="20px"
-        android:layout_marginEnd="20px"
-        android:layout_weight="1"
-        android:background="@drawable/bg_tile_oem"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="12px"
-        android:paddingEnd="10px">
+        android:layout_marginStart="24px"
+        android:layout_marginEnd="24px"
+        android:layout_weight="1">
 
-        <ImageView
-            android:id="@+id/ivDockCover"
-            android:layout_width="52px"
-            android:layout_height="52px"
-            android:background="@color/surface_0"
-            android:scaleType="centerCrop" />
-
+        <!-- Media Capsule: visible ONLY when music zone is hidden/unknown and playback is active -->
         <LinearLayout
-            android:id="@+id/dockMediaInfo"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12px"
-            android:layout_weight="1"
+            android:id="@+id/dockMediaPill"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_context_capsule"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14px"
+            android:paddingEnd="10px"
+            android:visibility="invisible">
+
+            <ImageView
+                android:id="@+id/ivDockCover"
+                android:layout_width="50px"
+                android:layout_height="50px"
+                android:background="@color/surface_0"
+                android:scaleType="centerCrop" />
+
+            <LinearLayout
+                android:id="@+id/dockMediaInfo"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12px"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvDockTrack"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Яндекс Музыка"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDockArtist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Вернуть музыку"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnDockPrev"
+                android:layout_width="60px"
+                android:layout_height="60px"
+                android:background="@drawable/bg_dock_item_v3"
+                android:contentDescription="Prev"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_prev" />
+
+            <ImageButton
+                android:id="@+id/btnDockPlayPause"
+                android:layout_width="64px"
+                android:layout_height="64px"
+                android:layout_marginStart="6px"
+                android:background="@drawable/bg_dock_item_v3"
+                android:contentDescription="Play/Pause"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_play" />
+
+            <ImageButton
+                android:id="@+id/btnDockNext"
+                android:layout_width="60px"
+                android:layout_height="60px"
+                android:layout_marginStart="6px"
+                android:background="@drawable/bg_dock_item_v3"
+                android:contentDescription="Next"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_next" />
+        </LinearLayout>
+
+        <!-- Transient Status / Alert Capsule (Vehicle Alert / Scene Transition / Volume) -->
+        <LinearLayout
+            android:id="@+id/dockStatusCapsule"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_context_capsule"
             android:clickable="true"
             android:focusable="true"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18px"
+            android:paddingEnd="18px"
+            android:visibility="invisible">
+
+            <View
+                android:id="@+id/viewContextDot"
+                android:layout_width="12px"
+                android:layout_height="12px"
+                android:background="@drawable/bg_badge_circle" />
 
             <TextView
-                android:id="@+id/tvDockTrack"
-                android:layout_width="match_parent"
+                android:id="@+id/tvContextTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="12px"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Нет воспроизведения"
+                android:text="Контекст"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvDockArtist"
-                android:layout_width="match_parent"
+                android:id="@+id/tvContextSubtitle"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="Яндекс Музыка"
-                android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:layout_marginStart="12px"
+                android:text=""
+                android:textColor="@color/accent_amber"
+                android:textSize="11sp" />
         </LinearLayout>
+    </FrameLayout>
 
-        <ImageButton
-            android:id="@+id/btnDockPrev"
-            android:layout_width="64px"
-            android:layout_height="64px"
-            android:background="@drawable/bg_dock_item"
-            android:contentDescription="Prev"
-            android:focusable="true"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_prev" />
-
-        <ImageButton
-            android:id="@+id/btnDockPlayPause"
-            android:layout_width="68px"
-            android:layout_height="68px"
-            android:background="@drawable/bg_dock_item"
-            android:contentDescription="Play/Pause"
-            android:focusable="true"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_play" />
-
-        <ImageButton
-            android:id="@+id/btnDockNext"
-            android:layout_width="64px"
-            android:layout_height="64px"
-            android:background="@drawable/bg_dock_item"
-            android:contentDescription="Next"
-            android:focusable="true"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_next" />
-    </LinearLayout>
-
-    <!-- Right: OEM Actions & Quick Controls -->
+    <!-- Anchor 5: Камера 360° (OEM) -->
     <LinearLayout
         android:id="@+id/dockCam360"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:background="@drawable/bg_dock_item"
+        android:layout_width="136px"
+        android:layout_height="84px"
+        android:background="@drawable/bg_dock_item_v3"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -289,17 +281,18 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4px"
-            android:text="360°"
+            android:text="Камера 360°"
             android:textColor="@color/text_secondary"
             android:textSize="10sp" />
     </LinearLayout>
 
+    <!-- Anchor 6: COMAND (OEM) -->
     <LinearLayout
         android:id="@+id/dockComand"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:layout_marginStart="6px"
-        android:background="@drawable/bg_dock_item"
+        android:layout_width="136px"
+        android:layout_height="84px"
+        android:layout_marginStart="10px"
+        android:background="@drawable/bg_dock_item_v3"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -319,12 +312,13 @@
             android:textSize="10sp" />
     </LinearLayout>
 
+    <!-- Anchor 7: Управление -->
     <LinearLayout
         android:id="@+id/dockQuickControls"
-        android:layout_width="112px"
-        android:layout_height="88px"
-        android:layout_marginStart="6px"
-        android:background="@drawable/bg_dock_item"
+        android:layout_width="136px"
+        android:layout_height="84px"
+        android:layout_marginStart="10px"
+        android:background="@drawable/bg_dock_item_v3"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -339,7 +333,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4px"
-            android:text="Опции"
+            android:text="Управление"
             android:textColor="@color/text_secondary"
             android:textSize="10sp" />
     </LinearLayout>

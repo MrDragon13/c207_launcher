@@ -62,6 +62,7 @@ object BuiltInProfiles {
     const val ID_CITY_70_30 = "city_70_30"
     const val ID_DRIVE_80_20 = "drive_80_20"
     const val ID_INFO_50_25_25 = "info_50_25_25"
+    const val ID_FOCUS_100 = "focus_100"
     const val ID_CUSTOM = "custom_split"
 
     fun all(
@@ -81,6 +82,7 @@ object BuiltInProfiles {
             WorkspaceProfile(
                 id = ID_CITY_70_30,
                 title = "Город 70/30",
+                version = 3,
                 zones = listOf(
                     ZoneSpec("nav", 70, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
                     ZoneSpec("media", 30, media30Content, minWidthDp = if (fullMusicInZone) 320 else 220)
@@ -89,6 +91,7 @@ object BuiltInProfiles {
             WorkspaceProfile(
                 id = ID_DRIVE_80_20,
                 title = "Поездка 80/20",
+                version = 3,
                 zones = listOf(
                     ZoneSpec("nav", 80, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
                     ZoneSpec("media", 20, ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 220)
@@ -97,6 +100,7 @@ object BuiltInProfiles {
             WorkspaceProfile(
                 id = ID_INFO_50_25_25,
                 title = "Инфо 50/25/25",
+                version = 3,
                 zones = listOf(
                     ZoneSpec("nav", 50, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 360),
                     ZoneSpec("media", 25, if (fullMusicInZone) ContentSpec.AndroidApp("ru.yandex.music") else ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 240),
@@ -104,8 +108,17 @@ object BuiltInProfiles {
                 )
             ),
             WorkspaceProfile(
+                id = ID_FOCUS_100,
+                title = "Фокус 100%",
+                version = 3,
+                zones = listOf(
+                    ZoneSpec("nav", 100, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420)
+                )
+            ),
+            WorkspaceProfile(
                 id = ID_CUSTOM,
                 title = "Свой $customNav/$customMedia",
+                version = 3,
                 zones = listOf(
                     ZoneSpec("nav", customNav, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 360),
                     ZoneSpec("media", customMedia, if (fullMusicInZone && customMedia >= 25) ContentSpec.AndroidApp("ru.yandex.music") else ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 220)

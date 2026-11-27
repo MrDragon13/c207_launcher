@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/quickControlsPanel"
-    android:layout_width="980px"
+    android:layout_width="680px"
     android:layout_height="wrap_content"
     android:layout_gravity="end|bottom"
     android:layout_margin="18px"
@@ -29,7 +29,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:letterSpacing="0.08"
-                android:text="БЫСТРЫЕ НАСТРОЙКИ"
+                android:text="УПРАВЛЕНИЕ"
                 android:textColor="@color/accent_amber"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -37,7 +37,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Центр управления"
+                android:text="Быстрые переключатели"
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -54,7 +54,7 @@
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
-    <!-- Row 1: Theme + COMAND -->
+    <!-- Row 1: Operational Toggles ONLY -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -74,128 +74,50 @@
             android:textSize="12sp" />
 
         <Button
-            android:id="@+id/btnQuickComand"
+            android:id="@+id/btnQuickScreenOff"
             android:layout_width="0dp"
             android:layout_height="84px"
             android:layout_marginStart="12px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Штатный COMAND"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- Row 2: Camera 360 + Android Settings -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/btnQuickCam360"
-            android:layout_width="0dp"
-            android:layout_height="84px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Камера 360°"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnQuickAndroidSettings"
-            android:layout_width="0dp"
-            android:layout_height="84px"
-            android:layout_marginStart="12px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Настройки ZXW / Android"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- Row 3: Startup Mode + Speed Source -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/btnToggleStartup"
-            android:layout_width="0dp"
-            android:layout_height="72px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Старт: Cockpit"
-            android:textAllCaps="false"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnToggleSpeedSource"
-            android:layout_width="0dp"
-            android:layout_height="72px"
-            android:layout_marginStart="12px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Скорость: CAN + GPS"
-            android:textAllCaps="false"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- Row 4: Screen Off + CAN Lab -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/btnScreenOff"
-            android:layout_width="0dp"
-            android:layout_height="68px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
             android:focusable="true"
             android:text="Погасить экран"
             android:textAllCaps="false"
-            android:textColor="@color/text_secondary"
+            android:textColor="@color/text_primary"
             android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Row 2: Motion & All Settings (L2) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12px"
+        android:orientation="horizontal">
 
         <Button
-            android:id="@+id/btnToggleStatusBar"
+            android:id="@+id/btnToggleMotionMode"
             android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_marginStart="12px"
+            android:layout_height="84px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
             android:focusable="true"
-            android:text="Верхний бар: Штатный"
+            android:text="Анимации: Полные"
             android:textAllCaps="false"
-            android:textColor="@color/text_secondary"
+            android:textColor="@color/text_primary"
             android:textSize="12sp" />
 
         <Button
-            android:id="@+id/btnOpenCanLabFromQuick"
+            android:id="@+id/btnOpenAllSettings"
             android:layout_width="0dp"
-            android:layout_height="68px"
+            android:layout_height="84px"
             android:layout_marginStart="12px"
             android:layout_weight="1"
-            android:background="@drawable/bg_pill_amber"
+            android:background="@drawable/btn_oem"
             android:focusable="true"
-            android:text="CAN Lab"
+            android:text="Все настройки..."
             android:textAllCaps="false"
             android:textColor="@color/accent_amber"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

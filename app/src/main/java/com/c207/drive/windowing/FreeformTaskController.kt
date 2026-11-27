@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import com.c207.drive.TaskGeometryResolver
 import com.c207.drive.TaskSummary
+import com.c207.drive.shell.v3.ObservedVisibility
 
 class FreeformTaskController : AppTaskController {
     companion object {
@@ -96,7 +97,8 @@ class FreeformTaskController : AppTaskController {
                 observed = null,
                 observedWindowingMode = null,
                 success = true,
-                error = null
+                error = null,
+                phase = PlacementPhase.PENDING
             )
             lastResult = pending
             pending
@@ -309,9 +311,29 @@ class FreeformTaskController : AppTaskController {
                     (info.javaClass.getField("topActivity").get(info) as? ComponentName)?.packageName
                 }.getOrNull()
                 val winCfg = extractWindowConfiguration(info)
-                TaskSnapshot(tid, base, top, winCfg.first, winCfg.second)
+                val visible = runCatching { info.javaClass.getField("isVisible").getBoolean(info) }.getOrNull()
+                TaskSnapshot(tid, base, top, winCfg.first, winCfg.second, visible)
             }
         }.getOrDefault(emptyList())
+    }
+
+    override fun observePackageVisibility(packageName: String, expectedZoneRect: Rect?): ObservedVisibility {
+        val snapshots = queryTaskSnapshots()
+        if (snapshots.isEmpty()) return ObservedVisibility.UNKNOWN
+        val tid = resolveTaskId(snapshots, packageName) ?: return ObservedVisibility.HIDDEN
+        val snap = snapshots.firstOrNull { it.taskId == tid } ?: return ObservedVisibility.HIDDEN
+        if (snap.isVisible == false) return ObservedVisibility.HIDDEN
+        if (snap.isVisible == true) {
+            if (expectedZoneRect != null && snap.bounds != null && !Rect.intersects(snap.bounds, expectedZoneRect)) {
+                return ObservedVisibility.HIDDEN
+            }
+            return ObservedVisibility.VISIBLE
+        }
+        return if (snap.bounds != null && expectedZoneRect != null && Rect.intersects(snap.bounds, expectedZoneRect)) {
+            ObservedVisibility.VISIBLE
+        } else {
+            ObservedVisibility.UNKNOWN
+        }
     }
 
     private fun extractWindowConfiguration(taskInfo: Any): Pair<Rect?, Int?> {
