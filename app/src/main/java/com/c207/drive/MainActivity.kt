@@ -42,6 +42,7 @@ import com.c207.drive.shell.v3.CommandRouter
 import com.c207.drive.shell.v3.ContextSlotKind
 import com.c207.drive.shell.v3.ContextSlotState
 import com.c207.drive.shell.v3.Destination
+import com.c207.drive.shell.v3.MotionChoreographer
 import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.shell.v3.ObservedVisibility
 import com.c207.drive.shell.v3.ShellEvent
@@ -70,6 +71,7 @@ class MainActivity : AppCompatActivity() {
 
     private var layoutSnapshot = DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE
     private val musicVisibilityHysteresis = VisibilityHysteresis(holdMs = 220L, initial = ObservedVisibility.VISIBLE)
+    private val motion = MotionChoreographer()
 
     private var navZoneBounds = Rect(14, 126, 1665, 778)
     private var mediaZoneBounds = Rect(1679, 126, 2386, 778)
@@ -416,6 +418,7 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onCameraStarted = {
+                motion.cancelAll()
                 taskController.setOemPriorityActive(true)
                 telemetryController.onCamera360Changed(true)
                 cockpitStore.dispatch(ShellEvent.OemCameraChanged(true))
@@ -456,20 +459,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupDockListeners() {
-        dockBrand.setOnClickListener { commandRouter.dispatch(CockpitCommand.ReturnToCockpit) }
+        dockBrand.setOnClickListener {
+            motion.pulseAnchorTap(dockBrand, cockpitStore.state.motionMode)
+            commandRouter.dispatch(CockpitCommand.ReturnToCockpit)
+        }
         dockApps.setOnClickListener {
+            motion.pulseAnchorTap(dockApps, cockpitStore.state.motionMode)
             lastFocusedBeforeOverlay = currentFocus
             commandRouter.dispatch(CockpitCommand.OpenApplications)
         }
         dockScene.setOnClickListener {
+            motion.pulseAnchorTap(dockScene, cockpitStore.state.motionMode)
             lastFocusedBeforeOverlay = currentFocus
             commandRouter.dispatch(CockpitCommand.OpenScenePicker)
         }
         dockVehicle.setOnClickListener {
+            motion.pulseAnchorTap(dockVehicle, cockpitStore.state.motionMode)
             lastFocusedBeforeOverlay = currentFocus
             commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
         }
         dockQuickControls.setOnClickListener {
+            motion.pulseAnchorTap(dockQuickControls, cockpitStore.state.motionMode)
             lastFocusedBeforeOverlay = currentFocus
             commandRouter.dispatch(CockpitCommand.OpenQuickControls)
         }
@@ -946,52 +956,71 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderDockContextSlot(slot: ContextSlotState) {
+        val mode = cockpitStore.state.motionMode
         val showMedia = slot.kind == ContextSlotKind.MEDIA || slot.kind == ContextSlotKind.MEDIA_RETURN
         val showStatus = slot.kind == ContextSlotKind.VERIFIED_VEHICLE_ALERT ||
             slot.kind == ContextSlotKind.SCENE_TRANSITION ||
             slot.kind == ContextSlotKind.VOLUME
 
-        val animDuration = when (cockpitStore.state.motionMode) {
-            MotionMode.FULL -> 200L
-            MotionMode.REDUCED -> 90L
-            MotionMode.OFF -> 0L
-        }
-
         if (showMedia) {
-            dockMediaPill.visibility = View.VISIBLE
-            if (animDuration > 0L && dockMediaPill.alpha < 1f) {
-                dockMediaPill.animate().alpha(1f).setDuration(animDuration).start()
-            } else {
-                dockMediaPill.alpha = 1f
-            }
             if (slot.kind == ContextSlotKind.MEDIA_RETURN) {
                 tvDockTrack.text = "Вернуть музыку"
                 tvDockArtist.text = slot.subtitle.ifBlank { "Яндекс Музыка" }
             }
+            motion.showCapsule(dockMediaPill, mode)
         } else {
-            dockMediaPill.visibility = View.INVISIBLE
-            dockMediaPill.alpha = 0f
+            motion.hideCapsule(dockMediaPill, mode)
         }
 
         if (showStatus) {
-            dockStatusCapsule.visibility = View.VISIBLE
             tvContextTitle.text = slot.title
             tvContextSubtitle.text = slot.subtitle
+            motion.showCapsule(dockStatusCapsule, mode)
         } else {
-            dockStatusCapsule.visibility = View.INVISIBLE
+            motion.hideCapsule(dockStatusCapsule, mode)
         }
     }
 
     private fun syncOverlayViews(state: ShellStateV3 = cockpitStore.state) {
         val p = state.activePanel
-        overlayScrim.visibility = if (p == ShellPanel.NONE) View.GONE else View.VISIBLE
-        startMenuPanel.visibility = if (p == ShellPanel.APPLICATIONS) View.VISIBLE else View.GONE
-        scenePickerPanel.visibility = if (p == ShellPanel.SCENE_PICKER) View.VISIBLE else View.GONE
-        vehicleCenterPanel.visibility = if (p == ShellPanel.VEHICLE_CENTER) View.VISIBLE else View.GONE
-        quickControlsPanel.visibility = if (p == ShellPanel.QUICK_CONTROLS) View.VISIBLE else View.GONE
-        settingsV3Panel.visibility = if (p == ShellPanel.SETTINGS) View.VISIBLE else View.GONE
-        workspaceStudioPanel.visibility = if (p == ShellPanel.SCENE_EDITOR) View.VISIBLE else View.GONE
-        appTargetPickerPanel.visibility = if (p == ShellPanel.APP_TARGET_PICKER) View.VISIBLE else View.GONE
+        val allPanels = listOf(
+            startMenuPanel,
+            scenePickerPanel,
+            vehicleCenterPanel,
+            quickControlsPanel,
+            settingsV3Panel,
+            workspaceStudioPanel,
+            appTargetPickerPanel
+        )
+        val targetView: View? = when (p) {
+            ShellPanel.APPLICATIONS -> startMenuPanel
+            ShellPanel.SCENE_PICKER -> scenePickerPanel
+            ShellPanel.VEHICLE_CENTER -> vehicleCenterPanel
+            ShellPanel.QUICK_CONTROLS -> quickControlsPanel
+            ShellPanel.SETTINGS -> settingsV3Panel
+            ShellPanel.SCENE_EDITOR -> workspaceStudioPanel
+            ShellPanel.APP_TARGET_PICKER -> appTargetPickerPanel
+            else -> null
+        }
+        val pivotX = when (p) {
+            ShellPanel.APPLICATIONS -> 0.12f
+            ShellPanel.SCENE_PICKER -> 0.28f
+            ShellPanel.QUICK_CONTROLS -> 0.92f
+            else -> 0.5f
+        }
+
+        if (targetView == null) {
+            motion.hideAllPanels(allPanels, overlayScrim, state.motionMode)
+        } else {
+            for (panel in allPanels) {
+                if (panel !== targetView && panel.visibility == View.VISIBLE) {
+                    panel.animate().cancel()
+                    panel.visibility = View.GONE
+                    panel.alpha = 1f
+                }
+            }
+            motion.showPanel(targetView, overlayScrim, state.motionMode, pivotX)
+        }
 
         if (p == ShellPanel.APP_TARGET_PICKER) {
             tvTargetPickerPackage.text = state.pendingTargetPackage ?: ""
@@ -1058,6 +1087,7 @@ class MainActivity : AppCompatActivity() {
             mediaZoneBounds = r
         }
         updateWorkspaceWeights(profile)
+        motion.animateSceneZoneCards(listOf(leftZonePlaceholder, musicCompanionPanel, vehicleZoneCard), cockpitStore.state.motionMode)
         syncZoneFrames()
 
         if (launchApps) {
