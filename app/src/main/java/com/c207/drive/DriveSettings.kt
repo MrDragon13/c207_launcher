@@ -20,7 +20,8 @@ data class DriveSettings(
     val showSystemApps: Boolean = false,
     val activeProfileId: String = BuiltInProfiles.ID_CITY_70_30,
     val fullMusicInZone: Boolean = false,
-    val customPrimaryPercent: Int = 70
+    val customPrimaryPercent: Int = 70,
+    val hideStatusBar: Boolean = false
 )
 
 object DriveSettingsCodec {
@@ -36,7 +37,8 @@ object DriveSettingsCodec {
         append("\"showSystemApps\":").append(s.showSystemApps).append(',')
         append("\"activeProfileId\":\"").append(escape(s.activeProfileId)).append("\",")
         append("\"fullMusicInZone\":").append(s.fullMusicInZone).append(',')
-        append("\"customPrimaryPercent\":").append(s.customPrimaryPercent)
+        append("\"customPrimaryPercent\":").append(s.customPrimaryPercent).append(',')
+        append("\"hideStatusBar\":").append(s.hideStatusBar)
         append('}')
     }
 
@@ -54,7 +56,8 @@ object DriveSettingsCodec {
             showSystemApps = map["showSystemApps"]?.toBooleanStrictOrNull() ?: fallback.showSystemApps,
             activeProfileId = map["activeProfileId"]?.takeIf { it.isNotBlank() } ?: fallback.activeProfileId,
             fullMusicInZone = map["fullMusicInZone"]?.toBooleanStrictOrNull() ?: fallback.fullMusicInZone,
-            customPrimaryPercent = map["customPrimaryPercent"]?.toIntOrNull()?.coerceIn(50, 80) ?: fallback.customPrimaryPercent
+            customPrimaryPercent = map["customPrimaryPercent"]?.toIntOrNull()?.coerceIn(50, 80) ?: fallback.customPrimaryPercent,
+            hideStatusBar = map["hideStatusBar"]?.toBooleanStrictOrNull() ?: fallback.hideStatusBar
         )
     }
 

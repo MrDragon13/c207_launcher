@@ -173,6 +173,19 @@
             android:textSize="12sp" />
 
         <Button
+            android:id="@+id/btnToggleStatusBar"
+            android:layout_width="0dp"
+            android:layout_height="68px"
+            android:layout_marginStart="12px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="Верхний бар: Штатный"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <Button
             android:id="@+id/btnOpenCanLabFromQuick"
             android:layout_width="0dp"
             android:layout_height="68px"
@@ -180,7 +193,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_pill_amber"
             android:focusable="true"
-            android:text="Диагностика / CAN Lab"
+            android:text="CAN Lab"
             android:textAllCaps="false"
             android:textColor="@color/accent_amber"
             android:textSize="12sp" />

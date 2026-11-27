@@ -6,6 +6,27 @@
     android:background="@color/canvas"
     android:orientation="vertical">
 
+    <!-- Top Visor Transition Strip (integrates stock ZXW bar smoothly) -->
+    <FrameLayout
+        android:id="@+id/topVisorStrip"
+        android:layout_width="match_parent"
+        android:layout_height="8px"
+        android:background="@drawable/bg_top_visor">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1px"
+            android:layout_gravity="top"
+            android:background="@color/stroke_hairline" />
+
+        <View
+            android:id="@+id/vTopAccentBar"
+            android:layout_width="180px"
+            android:layout_height="2px"
+            android:layout_gravity="top|center_horizontal"
+            android:background="@color/accent_amber" />
+    </FrameLayout>
+
     <!-- Content Area above 104px Bottom Dock -->
     <FrameLayout
         android:id="@+id/contentAreaFrame"

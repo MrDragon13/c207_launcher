@@ -148,6 +148,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleStartup: Button
     private lateinit var btnToggleAccent: Button
     private lateinit var btnToggleSpeedSource: Button
+    private lateinit var btnToggleStatusBar: Button
+    private lateinit var topVisorStrip: View
+    private lateinit var vTopAccentBar: View
 
     // Workspace Studio Views
     private lateinit var previewZone1: View
@@ -188,6 +191,7 @@ class MainActivity : AppCompatActivity() {
         setupQuickControlsListeners()
         setupWorkspaceStudioListeners()
         setupBackHandler()
+        applyStatusBarMode()
         applyThemeAndLabels()
         loadCuratedApps()
 
@@ -280,6 +284,9 @@ class MainActivity : AppCompatActivity() {
         btnToggleStartup = findViewById(R.id.btnToggleStartup)
         btnToggleAccent = findViewById(R.id.btnToggleAccent)
         btnToggleSpeedSource = findViewById(R.id.btnToggleSpeedSource)
+        btnToggleStatusBar = findViewById(R.id.btnToggleStatusBar)
+        topVisorStrip = findViewById(R.id.topVisorStrip)
+        vTopAccentBar = findViewById(R.id.vTopAccentBar)
 
         previewZone1 = findViewById(R.id.previewZone1)
         previewZone2 = findViewById(R.id.previewZone2)
@@ -299,13 +306,16 @@ class MainActivity : AppCompatActivity() {
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sys = insets.getInsets(WindowInsets.Type.systemBars())
             root.setPadding(sys.left, sys.top, sys.right, sys.bottom)
+            val showVisor = sys.top > 0
+            topVisorStrip.visibility = if (showVisor) View.VISIBLE else View.GONE
+            val visorOffset = if (showVisor) 8 else 0
 
             val b = windowManager.currentWindowMetrics.bounds
             val contentArea = WorkspaceGeometryEngine.computeContentArea(
                 widthPx = b.width(),
                 heightPx = b.height(),
                 insetLeft = sys.left,
-                insetTop = sys.top,
+                insetTop = sys.top + visorOffset,
                 insetRight = sys.right,
                 insetBottom = sys.bottom,
                 dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
@@ -599,6 +609,12 @@ class MainActivity : AppCompatActivity() {
             applyThemeAndLabels()
         }
         findViewById<Button>(R.id.btnScreenOff).setOnClickListener { oemGate.triggerScreenOff() }
+        btnToggleStatusBar.setOnClickListener {
+            settings = settings.copy(hideStatusBar = !settings.hideStatusBar)
+            settingsStore.save(settings)
+            applyStatusBarMode()
+            applyThemeAndLabels()
+        }
         findViewById<Button>(R.id.btnOpenCanLabFromQuick).setOnClickListener {
             coordinator.openOverlay(ShellOverlay.VEHICLE_CENTER)
             syncOverlayViews()
@@ -923,10 +939,22 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.GPS_ONLY -> "Скорость: GPS"
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
+        btnToggleStatusBar.text = if (settings.hideStatusBar) "Верхний бар: Скрыт" else "Верхний бар: Штатный"
         val color = settings.accentTheme.hexColor
         tvDockEmblem.setTextColor(color)
+        vTopAccentBar.setBackgroundColor(color)
         seekTrack.progressTintList = android.content.res.ColorStateList.valueOf(color)
         seekTrack.thumbTintList = android.content.res.ColorStateList.valueOf(color)
+    }
+
+    private fun applyStatusBarMode() {
+        val controller = window.insetsController ?: return
+        if (settings.hideStatusBar) {
+            controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsets.Type.statusBars())
+        } else {
+            controller.show(WindowInsets.Type.statusBars())
+        }
     }
 
     private fun renderMedia(s: MediaUiState) {
