@@ -18,7 +18,7 @@
 | **M2 · Adaptive Dock & Panels** | **DONE** | Обновлён `view_shell_dock.xml`: неподвижные anchors (`C207`, `Приложения`, `Сцена`, `Автомобиль` \| `Context Slot` \| `Камера 360°`, `COMAND`, `Управление`). Реализована `AdaptiveSurfacePolicy` + `VisibilityHysteresis` (`220 ms`). Разделены панели L1 (`Приложения`, `Сцена`, `Автомобиль`, `Управление`, `AppTargetPicker`) и L2 (`Настройки`, `Редактор сцен`, `Диагностика / CAN Lab`). |
 | **M3 · Geometry & Transactions** | **DONE** | Введён единый `DisplayLayoutSnapshot` (удалены hardcoded `112 px` / `2400×896` в `applySceneV3` и `refreshStudioPreview`). Добавлена сцена `Фокус 100%` (`ID_FOCUS_100`). В `FreeformTaskController` добавлены `PlacementPhase.PENDING / VERIFIED` и `observePackageVisibility()`. |
 | **M4 · OEM+ Theme & Motion** | **DONE** | Токены палитры обновлены в `colors.xml`, добавлен 3 px фокусный контур для COMAND/DPAD (`bg_dock_item_v3.xml`), режимы анимаций `MotionMode` (`FULL`, `REDUCED`, `OFF`). |
-| **M5 · On-device v3 & In-car** | **PENDING APPROVAL** | Read-only ADB диагностика ГУ `192.168.1.104:5555` выполнена; установка `C207Drive-v3-rc-platform.apk` на устройство ожидает явного одобрения пользователя (`adb install -r`). |
+| **M5 · On-device v3 & In-car** | **VERIFIED (BENCH) / PENDING ON-CAR** | `C207Drive-v3-rc-platform.apk` установлен на ГУ `192.168.1.104:5555` (`Success`), сняты 14 live-скриншотов (`screenshots_v3/`), проверены `Город 70/30`, `Информация 50/25/25`, `Фокус 100%`, все L1/L2 панели, `AppTargetPicker`, `FreeformTaskController` (`mBounds=Rect(14, 126 - 1665, 778)` для Навигатора) и `logcat` (`0` крашей). Дорожный тест с живой CAN-шиной C207 — при подключении в автомобиле. |
 
 ---
 

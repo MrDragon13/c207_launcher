@@ -248,6 +248,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyStatusBarMode()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
@@ -355,8 +362,9 @@ class MainActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.rootLayout)
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sys = insets.getInsets(WindowInsets.Type.systemBars())
-            root.setPadding(sys.left, sys.top, sys.right, sys.bottom)
-            val showVisor = sys.top > 0
+            val effectiveSysTop = if (settings.hideStatusBar) 0 else sys.top
+            root.setPadding(sys.left, effectiveSysTop, sys.right, sys.bottom)
+            val showVisor = effectiveSysTop > 0
             topVisorStrip.visibility = if (showVisor) View.VISIBLE else View.GONE
             val visorOffset = if (showVisor) 8 else 0
 
@@ -365,11 +373,11 @@ class MainActivity : AppCompatActivity() {
                 widthPx = b.width(),
                 heightPx = b.height(),
                 insetLeft = sys.left,
-                insetTop = sys.top + visorOffset,
+                insetTop = effectiveSysTop + visorOffset,
                 insetRight = sys.right,
                 insetBottom = sys.bottom,
                 densityDpi = resources.configuration.densityDpi,
-                statusBarHidden = settings.hideStatusBar && sys.top == 0
+                statusBarHidden = settings.hideStatusBar
             )
             cockpitStore.dispatch(ShellEvent.LayoutSnapshotChanged(layoutSnapshot))
 
@@ -909,11 +917,12 @@ class MainActivity : AppCompatActivity() {
             settings = settings.copy(hideStatusBar = !settings.hideStatusBar)
             settingsStore.save(settings)
             applyStatusBarMode()
+            findViewById<View>(R.id.rootLayout).requestApplyInsets()
             applyThemeAndLabels()
         }
     }
 
-    private fun updateObservedMusicVisibility() {
+    private fun updateObservedMusicVisibility(immediate: Boolean = false) {
         val st = cockpitStore.state
         if (st.oemCameraActive) return
         val hasMediaZone = st.appliedSceneId != BuiltInProfiles.ID_FOCUS_100 && st.maximizedZoneId == null
@@ -925,7 +934,12 @@ class MainActivity : AppCompatActivity() {
             // Native Mini Media widget is directly visible on screen
             ObservedVisibility.VISIBLE
         }
-        val stable = musicVisibilityHysteresis.update(observed, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val stable = if (immediate) {
+            musicVisibilityHysteresis.forceImmediate(observed, now)
+        } else {
+            musicVisibilityHysteresis.update(observed, now)
+        }
         cockpitStore.dispatch(ShellEvent.MusicVisibilityObserved(stable))
     }
 
@@ -1060,7 +1074,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     )
                     syncZoneFrames()
-                    updateObservedMusicVisibility()
+                    updateObservedMusicVisibility(immediate = true)
                     updateDiagnosticsView()
                 }
             } else {
@@ -1077,7 +1091,7 @@ class MainActivity : AppCompatActivity() {
                 ShellEvent.TransactionUpdated(generation, TransactionPhase.COMMITTED, appliedSceneId = sceneId)
             )
             syncZoneFrames()
-            updateObservedMusicVisibility()
+            updateObservedMusicVisibility(immediate = true)
         }
     }
 
