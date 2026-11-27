@@ -39,6 +39,7 @@ import com.c207.drive.shell.ShellState
 import com.c207.drive.vehicle.OemActionGate
 import com.c207.drive.windowing.AppTaskController
 import com.c207.drive.windowing.FreeformTaskController
+import com.c207.drive.windowing.ZoneFrameOverlay
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -47,14 +48,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settings: DriveSettings
     private lateinit var coordinator: CockpitCoordinator
     private lateinit var taskController: AppTaskController
+    private lateinit var zoneFrameOverlay: ZoneFrameOverlay
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var eventBridge: EventCenterBridge
     private lateinit var telemetryController: TelemetryController
 
-    private var navZoneBounds = Rect(0, 112, 1680, 792)
-    private var mediaZoneBounds = Rect(1680, 112, 2400, 792)
-    private var fullContentBounds = Rect(0, 112, 2400, 792)
+    private var navZoneBounds = Rect(14, 126, 1665, 778)
+    private var mediaZoneBounds = Rect(1679, 126, 2386, 778)
+    private var fullContentBounds = Rect(14, 126, 2386, 778)
     private var dockBounds = Rect(0, 792, 2400, 896)
 
     private var draftProfileId = BuiltInProfiles.ID_CITY_70_30
@@ -153,6 +155,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
         taskController = FreeformTaskController()
+        zoneFrameOverlay = ZoneFrameOverlay(this)
         oemGate = OemActionGate(this)
 
         bindViews()
@@ -185,6 +188,7 @@ class MainActivity : AppCompatActivity() {
         mediaController.stop()
         eventBridge.stop()
         telemetryController.stop()
+        zoneFrameOverlay.release()
         taskController.release()
     }
 
@@ -309,6 +313,7 @@ class MainActivity : AppCompatActivity() {
 
             tvActiveZoneLabel.text = "Зона $primaryFraction% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
             (taskController as? FreeformTaskController)?.adoptAndResizeIfRunning("nav", settings.defaultNavPackage, navZoneBounds)
+            syncZoneFrames()
             updateDiagnosticsView()
             insets
         }
@@ -380,6 +385,7 @@ class MainActivity : AppCompatActivity() {
             if (taskController.activePackageForZone("nav") != null) {
                 taskController.toggleFullscreen("nav", fullContentBounds, navZoneBounds)
                 coordinator.setNavFullscreen(taskController.isFullscreen("nav"))
+                syncZoneFrames()
                 updateDiagnosticsView()
             } else {
                 launchAppInNavZone(settings.defaultNavPackage, null)
@@ -418,8 +424,14 @@ class MainActivity : AppCompatActivity() {
         btnDockPlayPause.setOnClickListener { mediaController.togglePlayPause() }
         findViewById<ImageButton>(R.id.btnDockNext).setOnClickListener { mediaController.next() }
 
-        findViewById<View>(R.id.dockCam360).setOnClickListener { oemGate.openCamera360() }
-        findViewById<View>(R.id.dockComand).setOnClickListener { oemGate.openComand() }
+        findViewById<View>(R.id.dockCam360).setOnClickListener {
+            zoneFrameOverlay.hideAll()
+            oemGate.openCamera360()
+        }
+        findViewById<View>(R.id.dockComand).setOnClickListener {
+            zoneFrameOverlay.hideAll()
+            oemGate.openComand()
+        }
     }
 
     private fun setupWorkspaceListeners() {
@@ -738,14 +750,38 @@ class MainActivity : AppCompatActivity() {
         if (ov == ShellOverlay.VEHICLE_CENTER) {
             updateDiagnosticsView()
         }
+        syncZoneFrames()
+    }
+
+    private fun syncZoneFrames() {
+        if (coordinator.state.oemCameraActive || coordinator.state.activeOverlay != ShellOverlay.NONE) {
+            zoneFrameOverlay.hideAll()
+            return
+        }
+        val navPkg = taskController.activePackageForZone("nav")
+        if (navPkg != null) {
+            val navTarget = if (taskController.isFullscreen("nav")) fullContentBounds else navZoneBounds
+            zoneFrameOverlay.showForZone("nav", navTarget, cornerRadiusPx = 26f)
+        } else {
+            zoneFrameOverlay.hideZone("nav")
+        }
+        val mediaPkg = taskController.activePackageForZone("media")
+        if (mediaPkg != null && mediaZoneBounds.width() >= 540) {
+            zoneFrameOverlay.showForZone("media", mediaZoneBounds, cornerRadiusPx = 26f)
+        } else {
+            zoneFrameOverlay.hideZone("media")
+        }
     }
 
     private fun openYandexMusicInZoneOrFull() {
         if (mediaZoneBounds.width() >= 540) {
             taskController.placeAppInZone(this, "media", "ru.yandex.music", null, mediaZoneBounds) {
+                syncZoneFrames()
                 updateDiagnosticsView()
             }
+            syncZoneFrames()
         } else {
+            zoneFrameOverlay.hideAll()
             oemGate.launchFullPackage("ru.yandex.music")
         }
     }
@@ -754,8 +790,10 @@ class MainActivity : AppCompatActivity() {
         coordinator.closeOverlay()
         syncOverlayViews()
         taskController.placeAppInZone(this, "nav", pkg, activityName, navZoneBounds) {
+            syncZoneFrames()
             updateDiagnosticsView()
         }
+        syncZoneFrames()
     }
 
     private fun cycleProfile() {
@@ -816,6 +854,7 @@ class MainActivity : AppCompatActivity() {
             if (settings.fullMusicInZone) {
                 taskController.ensureZoneGeometry("media", mediaZoneBounds)
             }
+            syncZoneFrames()
         }
     }
 
