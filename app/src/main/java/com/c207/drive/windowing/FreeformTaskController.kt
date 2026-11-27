@@ -178,6 +178,18 @@ class FreeformTaskController : AppTaskController {
         return resizeZone(zoneId, zoneBounds)
     }
 
+    fun adoptAndResizeIfRunning(zoneId: String, packageName: String, zoneBounds: Rect): TaskPlacementResult? {
+        if (oemPriorityActive) return null
+        val existing = bindings[zoneId]
+        if (existing != null) return ensureZoneGeometry(zoneId, zoneBounds)
+        val tid = resolveTaskId(queryTaskSnapshots(), packageName) ?: return null
+        val binding = ZoneBinding(zoneId = zoneId, packageName = packageName, taskId = tid, fullscreen = false)
+        bindings[zoneId] = binding
+        val res = applyAndVerifyBounds(zoneId, packageName, tid, zoneBounds)
+        lastResult = res
+        return res
+    }
+
     override fun setOemPriorityActive(active: Boolean) {
         oemPriorityActive = active
         if (active) {

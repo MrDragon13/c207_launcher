@@ -308,6 +308,7 @@ class MainActivity : AppCompatActivity() {
             dockBounds = Rect(dockArea.left, dockArea.top, dockArea.right, dockArea.bottom)
 
             tvActiveZoneLabel.text = "Зона $primaryFraction% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
+            (taskController as? FreeformTaskController)?.adoptAndResizeIfRunning("nav", settings.defaultNavPackage, navZoneBounds)
             updateDiagnosticsView()
             insets
         }
