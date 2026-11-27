@@ -29,9 +29,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.c207.drive.core.geometry.WorkspaceGeometryEngine
 import com.c207.drive.core.model.BuiltInProfiles
+import com.c207.drive.core.model.ContentSpec
 import com.c207.drive.core.model.ShellOverlay
 import com.c207.drive.core.model.SignalQuality
 import com.c207.drive.core.model.VehicleState
+import com.c207.drive.core.model.WorkspaceValidator
 import com.c207.drive.shell.CockpitCoordinator
 import com.c207.drive.shell.ShellState
 import com.c207.drive.vehicle.OemActionGate
@@ -51,8 +53,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var telemetryController: TelemetryController
 
     private var navZoneBounds = Rect(0, 112, 1680, 792)
+    private var mediaZoneBounds = Rect(1680, 112, 2400, 792)
     private var fullContentBounds = Rect(0, 112, 2400, 792)
     private var dockBounds = Rect(0, 792, 2400, 896)
+
+    private var draftProfileId = BuiltInProfiles.ID_CITY_70_30
+    private var draftPrimaryPercent = 70
+    private var draftFullMusic = false
 
     private var activeCategory = AppCategory.ALL
     private var searchQuery = ""
@@ -65,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var startMenuPanel: View
     private lateinit var vehicleCenterPanel: View
     private lateinit var quickControlsPanel: View
+    private lateinit var workspaceStudioPanel: View
 
     // Dock Views
     private lateinit var dockStart: View
@@ -119,6 +127,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleAccent: Button
     private lateinit var btnToggleSpeedSource: Button
 
+    // Workspace Studio Views
+    private lateinit var previewZone1: View
+    private lateinit var previewZone2: View
+    private lateinit var previewZone3: View
+    private lateinit var tvPreviewZone1Title: TextView
+    private lateinit var tvPreviewZone1Dims: TextView
+    private lateinit var tvPreviewZone2Title: TextView
+    private lateinit var tvPreviewZone2Dims: TextView
+    private lateinit var tvPreviewZone3Dims: TextView
+    private lateinit var seekZoneRatio: SeekBar
+    private lateinit var btnToggleZone2MusicMode: Button
+    private lateinit var tvStudioValidation: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -142,6 +163,7 @@ class MainActivity : AppCompatActivity() {
         setupStartMenuListeners()
         setupVehicleCenterListeners()
         setupQuickControlsListeners()
+        setupWorkspaceStudioListeners()
         setupBackHandler()
         applyThemeAndLabels()
         loadCuratedApps()
@@ -179,6 +201,7 @@ class MainActivity : AppCompatActivity() {
         startMenuPanel = findViewById(R.id.startMenuPanel)
         vehicleCenterPanel = findViewById(R.id.vehicleCenterPanel)
         quickControlsPanel = findViewById(R.id.quickControlsPanel)
+        workspaceStudioPanel = findViewById(R.id.workspaceStudioPanel)
 
         dockStart = findViewById(R.id.dockStart)
         dockMap = findViewById(R.id.dockMap)
@@ -227,6 +250,18 @@ class MainActivity : AppCompatActivity() {
         btnToggleStartup = findViewById(R.id.btnToggleStartup)
         btnToggleAccent = findViewById(R.id.btnToggleAccent)
         btnToggleSpeedSource = findViewById(R.id.btnToggleSpeedSource)
+
+        previewZone1 = findViewById(R.id.previewZone1)
+        previewZone2 = findViewById(R.id.previewZone2)
+        previewZone3 = findViewById(R.id.previewZone3)
+        tvPreviewZone1Title = findViewById(R.id.tvPreviewZone1Title)
+        tvPreviewZone1Dims = findViewById(R.id.tvPreviewZone1Dims)
+        tvPreviewZone2Title = findViewById(R.id.tvPreviewZone2Title)
+        tvPreviewZone2Dims = findViewById(R.id.tvPreviewZone2Dims)
+        tvPreviewZone3Dims = findViewById(R.id.tvPreviewZone3Dims)
+        seekZoneRatio = findViewById(R.id.seekZoneRatio)
+        btnToggleZone2MusicMode = findViewById(R.id.btnToggleZone2MusicMode)
+        tvStudioValidation = findViewById(R.id.tvStudioValidation)
     }
 
     private fun setupInsets() {
@@ -360,12 +395,18 @@ class MainActivity : AppCompatActivity() {
         dockMusic.setOnClickListener {
             coordinator.closeOverlay()
             syncOverlayViews()
-            oemGate.launchFullPackage("ru.yandex.music")
+            openYandexMusicInZoneOrFull()
         }
 
-        dockProfiles.setOnClickListener { cycleProfile() }
+        dockProfiles.setOnClickListener {
+            draftProfileId = settings.activeProfileId
+            draftPrimaryPercent = settings.customPrimaryPercent
+            draftFullMusic = settings.fullMusicInZone
+            refreshStudioPreview()
+            toggleOverlayWithFocus(ShellOverlay.WORKSPACE_STUDIO, dockProfiles)
+        }
         dockProfiles.setOnLongClickListener {
-            showProfilePickerDialog()
+            cycleProfile()
             true
         }
 
@@ -383,7 +424,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.cardNavi2Gis).setOnClickListener { launchAppInNavZone("ru.dublgis.dgismobile", null) }
         findViewById<Button>(R.id.cardNaviGoogle).setOnClickListener { launchAppInNavZone("com.google.android.apps.maps", null) }
 
-        findViewById<Button>(R.id.btnOpenMusicApp).setOnClickListener { oemGate.launchFullPackage("ru.yandex.music") }
+        findViewById<Button>(R.id.btnOpenMusicApp).setOnClickListener { openYandexMusicInZoneOrFull() }
         findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { mediaController.prev() }
         btnPlayPause.setOnClickListener { mediaController.togglePlayPause() }
         findViewById<ImageButton>(R.id.btnNext).setOnClickListener { mediaController.next() }
@@ -525,6 +566,132 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupWorkspaceStudioListeners() {
+        findViewById<ImageButton>(R.id.btnCloseWorkspaceStudio).setOnClickListener { closeOverlayWithFocusReturn() }
+        findViewById<Button>(R.id.btnStudioCancel).setOnClickListener { closeOverlayWithFocusReturn() }
+
+        findViewById<Button>(R.id.btnPreset7030).setOnClickListener {
+            draftProfileId = BuiltInProfiles.ID_CITY_70_30
+            draftPrimaryPercent = 70
+            refreshStudioPreview()
+        }
+        findViewById<Button>(R.id.btnPreset8020).setOnClickListener {
+            draftProfileId = BuiltInProfiles.ID_DRIVE_80_20
+            draftPrimaryPercent = 80
+            draftFullMusic = false
+            refreshStudioPreview()
+        }
+        findViewById<Button>(R.id.btnPreset502525).setOnClickListener {
+            draftProfileId = BuiltInProfiles.ID_INFO_50_25_25
+            draftPrimaryPercent = 50
+            refreshStudioPreview()
+        }
+        findViewById<Button>(R.id.btnPresetCustom).setOnClickListener {
+            draftProfileId = BuiltInProfiles.ID_CUSTOM
+            refreshStudioPreview()
+        }
+
+        findViewById<Button>(R.id.btnRatioMinus).setOnClickListener {
+            draftProfileId = BuiltInProfiles.ID_CUSTOM
+            draftPrimaryPercent = (draftPrimaryPercent - 5).coerceIn(50, 80)
+            refreshStudioPreview()
+        }
+        findViewById<Button>(R.id.btnRatioPlus).setOnClickListener {
+            draftProfileId = BuiltInProfiles.ID_CUSTOM
+            draftPrimaryPercent = (draftPrimaryPercent + 5).coerceIn(50, 80)
+            refreshStudioPreview()
+        }
+
+        seekZoneRatio.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    draftProfileId = BuiltInProfiles.ID_CUSTOM
+                    draftPrimaryPercent = (50 + progress).coerceIn(50, 80)
+                    refreshStudioPreview()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+        })
+
+        btnToggleZone2MusicMode.setOnClickListener {
+            draftFullMusic = !draftFullMusic
+            refreshStudioPreview()
+        }
+
+        findViewById<Button>(R.id.btnStudioReset).setOnClickListener {
+            draftProfileId = BuiltInProfiles.ID_CITY_70_30
+            draftPrimaryPercent = 70
+            draftFullMusic = false
+            refreshStudioPreview()
+        }
+
+        findViewById<Button>(R.id.btnStudioApply).setOnClickListener {
+            settings = settings.copy(
+                activeProfileId = draftProfileId,
+                customPrimaryPercent = draftPrimaryPercent,
+                fullMusicInZone = draftFullMusic
+            )
+            settingsStore.save(settings)
+            coordinator.closeOverlay()
+            syncOverlayViews()
+            applyProfile(draftProfileId, launchApps = true)
+        }
+    }
+
+    private fun refreshStudioPreview() {
+        val profile = BuiltInProfiles.byId(draftProfileId, settings.defaultNavPackage, draftFullMusic, draftPrimaryPercent)
+        val contentArea = WorkspaceGeometryEngine.computeContentArea(2400, 896, 0, 112, 0, 0, 104)
+        val fractions = profile.zones.map { it.fractionPercent }
+        val zoneIds = profile.zones.map { it.id }
+        val rects = WorkspaceGeometryEngine.computeZoneRects(contentArea, fractions, zoneIds, 300)
+        val validation = WorkspaceValidator.validate(profile.zones, rects)
+
+        seekZoneRatio.progress = (fractions.firstOrNull()?.minus(50) ?: 20).coerceIn(0, 30)
+        btnToggleZone2MusicMode.text = if (draftFullMusic) {
+            "Зона 2: Полная Яндекс Музыка"
+        } else {
+            "Зона 2: Mini Media (Виджет)"
+        }
+
+        val z1 = rects.getOrNull(0)
+        val z2 = rects.getOrNull(1)
+        val z3 = rects.getOrNull(2)
+
+        if (z1 != null) {
+            (previewZone1.layoutParams as LinearLayout.LayoutParams).weight = fractions[0].toFloat()
+            tvPreviewZone1Title.text = "Зона 1 · Навигатор"
+            tvPreviewZone1Dims.text = "${fractions[0]}% · ${z1.widthPx}×${z1.heightPx} px (${z1.widthDp.toInt()} dp)"
+        }
+        if (z2 != null) {
+            (previewZone2.layoutParams as LinearLayout.LayoutParams).weight = fractions[1].toFloat()
+            tvPreviewZone2Title.text = if (draftFullMusic && profile.zones[1].content is ContentSpec.AndroidApp) {
+                "Зона 2 · Я.Музыка App"
+            } else {
+                "Зона 2 · Mini Media"
+            }
+            tvPreviewZone2Dims.text = "${fractions[1]}% · ${z2.widthPx}×${z2.heightPx} px (${z2.widthDp.toInt()} dp)"
+        }
+        if (z3 != null) {
+            previewZone3.visibility = View.VISIBLE
+            (previewZone3.layoutParams as LinearLayout.LayoutParams).weight = fractions[2].toFloat()
+            tvPreviewZone3Dims.text = "${fractions[2]}% · ${z3.widthPx}×${z3.heightPx} px (${z3.widthDp.toInt()} dp)"
+        } else {
+            previewZone3.visibility = View.GONE
+        }
+        previewZone1.requestLayout()
+        previewZone2.requestLayout()
+        previewZone3.requestLayout()
+
+        if (validation.valid) {
+            tvStudioValidation.text = "Геометрия проверена · minWidthDp соблюдён"
+            tvStudioValidation.setTextColor(getColor(R.color.positive))
+        } else {
+            tvStudioValidation.text = "Предупреждение: ${validation.reason} (рекомендуется Mini Media)"
+            tvStudioValidation.setTextColor(getColor(R.color.warning))
+        }
+    }
+
     private fun toggleOverlayWithFocus(target: ShellOverlay, anchor: View) {
         if (coordinator.state.activeOverlay == ShellOverlay.NONE) {
             lastFocusedBeforeOverlay = currentFocus ?: anchor
@@ -558,13 +725,25 @@ class MainActivity : AppCompatActivity() {
         startMenuPanel.visibility = if (ov == ShellOverlay.START_MENU) View.VISIBLE else View.GONE
         vehicleCenterPanel.visibility = if (ov == ShellOverlay.VEHICLE_CENTER) View.VISIBLE else View.GONE
         quickControlsPanel.visibility = if (ov == ShellOverlay.QUICK_CONTROLS) View.VISIBLE else View.GONE
+        workspaceStudioPanel.visibility = if (ov == ShellOverlay.WORKSPACE_STUDIO) View.VISIBLE else View.GONE
 
         dockStart.isSelected = ov == ShellOverlay.START_MENU
+        dockProfiles.isSelected = ov == ShellOverlay.WORKSPACE_STUDIO
         dockVehicle.isSelected = ov == ShellOverlay.VEHICLE_CENTER
         dockQuickControls.isSelected = ov == ShellOverlay.QUICK_CONTROLS
 
         if (ov == ShellOverlay.VEHICLE_CENTER) {
             updateDiagnosticsView()
+        }
+    }
+
+    private fun openYandexMusicInZoneOrFull() {
+        if (mediaZoneBounds.width() >= 540) {
+            taskController.placeAppInZone(this, "media", "ru.yandex.music", null, mediaZoneBounds) {
+                updateDiagnosticsView()
+            }
+        } else {
+            oemGate.launchFullPackage("ru.yandex.music")
         }
     }
 
@@ -577,27 +756,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun cycleProfile() {
-        val profiles = BuiltInProfiles.all(settings.defaultNavPackage)
+        val profiles = BuiltInProfiles.all(settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
         val idx = profiles.indexOfFirst { it.id == settings.activeProfileId }
         val next = profiles[(idx + 1) % profiles.size]
-        applyProfile(next.id)
+        applyProfile(next.id, launchApps = false)
     }
 
-    private fun showProfilePickerDialog() {
-        val profiles = BuiltInProfiles.all(settings.defaultNavPackage)
-        val titles = profiles.map { it.title }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Профиль рабочего пространства")
-            .setItems(titles) { _, which -> applyProfile(profiles[which].id) }
-            .show()
-    }
-
-    private fun applyProfile(profileId: String) {
+    private fun applyProfile(profileId: String, launchApps: Boolean = false) {
         settings = settings.copy(activeProfileId = profileId)
         settingsStore.save(settings)
         coordinator.selectProfile(profileId)
         applyThemeAndLabels()
-        // Recompute bounds for active profile and resize nav task if present
+
         val b = windowManager.currentWindowMetrics.bounds
         val contentArea = WorkspaceGeometryEngine.computeContentArea(
             widthPx = b.width(),
@@ -608,18 +778,39 @@ class MainActivity : AppCompatActivity() {
             insetBottom = 0,
             dockHeightPx = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX
         )
-        val profile = BuiltInProfiles.byId(profileId, settings.defaultNavPackage)
-        val primaryFraction = profile.zones.firstOrNull()?.fractionPercent ?: 70
+        val profile = BuiltInProfiles.byId(profileId, settings.defaultNavPackage, settings.fullMusicInZone, settings.customPrimaryPercent)
+        val fractions = profile.zones.map { it.fractionPercent }
+        val zoneIds = profile.zones.map { it.id }
         val zones = WorkspaceGeometryEngine.computeZoneRects(
             contentArea = contentArea,
-            fractions = listOf(primaryFraction, 100 - primaryFraction),
-            zoneIds = listOf("nav", "companion"),
+            fractions = fractions,
+            zoneIds = zoneIds,
             densityDpi = resources.configuration.densityDpi
         )
-        zones.firstOrNull()?.let { z ->
-            navZoneBounds = Rect(z.left, z.top, z.right, z.bottom)
-            tvActiveZoneLabel.text = "Зона $primaryFraction% · Rect(${navZoneBounds.left}, ${navZoneBounds.top}, ${navZoneBounds.right}, ${navZoneBounds.bottom})"
+        val zoneRectMap = zones.associate { it.zoneId to Rect(it.left, it.top, it.right, it.bottom) }
+        zoneRectMap["nav"]?.let { r ->
+            navZoneBounds = r
+            tvActiveZoneLabel.text = "Зона ${fractions.firstOrNull() ?: 70}% · Rect(${r.left}, ${r.top}, ${r.right}, ${r.bottom})"
+        }
+        zoneRectMap["media"]?.let { r ->
+            mediaZoneBounds = r
+        }
+
+        if (launchApps) {
+            val appZones = profile.zones.mapNotNull { z ->
+                val app = z.content as? ContentSpec.AndroidApp ?: return@mapNotNull null
+                z.id to app
+            }
+            if (appZones.isNotEmpty()) {
+                taskController.reconcileZones(this, appZones, zoneRectMap) {
+                    updateDiagnosticsView()
+                }
+            }
+        } else {
             taskController.ensureZoneGeometry("nav", navZoneBounds)
+            if (settings.fullMusicInZone) {
+                taskController.ensureZoneGeometry("media", mediaZoneBounds)
+            }
         }
     }
 

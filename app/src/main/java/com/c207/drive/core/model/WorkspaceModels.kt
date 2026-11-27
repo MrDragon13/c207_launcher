@@ -1,11 +1,13 @@
 package com.c207.drive.core.model
 
+import com.c207.drive.core.geometry.ResolvedZoneRect
+
 enum class ShellOverlay {
     NONE,
     START_MENU,
     VEHICLE_CENTER,
     QUICK_CONTROLS,
-    WORKSPACE_PREVIEW
+    WORKSPACE_STUDIO
 }
 
 sealed class ContentSpec {
@@ -26,44 +28,98 @@ data class ZoneSpec(
 data class WorkspaceProfile(
     val id: String,
     val title: String,
-    val version: Int = 1,
+    val version: Int = 2,
     val zones: List<ZoneSpec>,
     val dockHeightPx: Int = 104
 )
+
+data class WorkspaceValidationResult(
+    val valid: Boolean,
+    val reason: String? = null
+)
+
+object WorkspaceValidator {
+    fun validate(zones: List<ZoneSpec>, rects: List<ResolvedZoneRect>): WorkspaceValidationResult {
+        if (zones.isEmpty()) return WorkspaceValidationResult(false, "empty_zones")
+        if (zones.sumOf { it.fractionPercent } != 100) {
+            return WorkspaceValidationResult(false, "fraction_sum_must_be_100")
+        }
+        val rectById = rects.associateBy { it.zoneId }
+        for (z in zones) {
+            val r = rectById[z.id] ?: return WorkspaceValidationResult(false, "missing_rect:${z.id}")
+            if (r.widthDp < z.minWidthDp) {
+                return WorkspaceValidationResult(
+                    false,
+                    "zone_${z.id}_too_narrow:${r.widthDp.toInt()}dp<${z.minWidthDp}dp"
+                )
+            }
+        }
+        return WorkspaceValidationResult(true)
+    }
+}
 
 object BuiltInProfiles {
     const val ID_CITY_70_30 = "city_70_30"
     const val ID_DRIVE_80_20 = "drive_80_20"
     const val ID_INFO_50_25_25 = "info_50_25_25"
+    const val ID_CUSTOM = "custom_split"
 
-    fun all(defaultNavPackage: String = "ru.yandex.yandexnavi"): List<WorkspaceProfile> = listOf(
-        WorkspaceProfile(
-            id = ID_CITY_70_30,
-            title = "Город 70/30",
-            zones = listOf(
-                ZoneSpec("nav", 70, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
-                ZoneSpec("media", 30, ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 280)
-            )
-        ),
-        WorkspaceProfile(
-            id = ID_DRIVE_80_20,
-            title = "Поездка 80/20",
-            zones = listOf(
-                ZoneSpec("nav", 80, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
-                ZoneSpec("media", 20, ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 220)
-            )
-        ),
-        WorkspaceProfile(
-            id = ID_INFO_50_25_25,
-            title = "Инфо 50/25/25",
-            zones = listOf(
-                ZoneSpec("nav", 50, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 360),
-                ZoneSpec("media", 25, ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 240),
-                ZoneSpec("vehicle", 25, ContentSpec.VehicleWidget("c207_summary"), minWidthDp = 240)
+    fun all(
+        defaultNavPackage: String = "ru.yandex.yandexnavi",
+        fullMusicInZone: Boolean = false,
+        customPrimaryPercent: Int = 70
+    ): List<WorkspaceProfile> {
+        val media30Content: ContentSpec = if (fullMusicInZone) {
+            ContentSpec.AndroidApp("ru.yandex.music")
+        } else {
+            ContentSpec.MiniMedia("ru.yandex.music")
+        }
+        val customNav = customPrimaryPercent.coerceIn(50, 80)
+        val customMedia = 100 - customNav
+
+        return listOf(
+            WorkspaceProfile(
+                id = ID_CITY_70_30,
+                title = "Город 70/30",
+                zones = listOf(
+                    ZoneSpec("nav", 70, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
+                    ZoneSpec("media", 30, media30Content, minWidthDp = if (fullMusicInZone) 320 else 220)
+                )
+            ),
+            WorkspaceProfile(
+                id = ID_DRIVE_80_20,
+                title = "Поездка 80/20",
+                zones = listOf(
+                    ZoneSpec("nav", 80, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 420),
+                    ZoneSpec("media", 20, ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 220)
+                )
+            ),
+            WorkspaceProfile(
+                id = ID_INFO_50_25_25,
+                title = "Инфо 50/25/25",
+                zones = listOf(
+                    ZoneSpec("nav", 50, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 360),
+                    ZoneSpec("media", 25, if (fullMusicInZone) ContentSpec.AndroidApp("ru.yandex.music") else ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 240),
+                    ZoneSpec("vehicle", 25, ContentSpec.VehicleWidget("c207_summary"), minWidthDp = 220)
+                )
+            ),
+            WorkspaceProfile(
+                id = ID_CUSTOM,
+                title = "Свой $customNav/$customMedia",
+                zones = listOf(
+                    ZoneSpec("nav", customNav, ContentSpec.AndroidApp(defaultNavPackage), minWidthDp = 360),
+                    ZoneSpec("media", customMedia, if (fullMusicInZone && customMedia >= 25) ContentSpec.AndroidApp("ru.yandex.music") else ContentSpec.MiniMedia("ru.yandex.music"), minWidthDp = 220)
+                )
             )
         )
-    )
+    }
 
-    fun byId(id: String, defaultNavPackage: String = "ru.yandex.yandexnavi"): WorkspaceProfile =
-        all(defaultNavPackage).firstOrNull { it.id == id } ?: all(defaultNavPackage).first()
+    fun byId(
+        id: String,
+        defaultNavPackage: String = "ru.yandex.yandexnavi",
+        fullMusicInZone: Boolean = false,
+        customPrimaryPercent: Int = 70
+    ): WorkspaceProfile =
+        all(defaultNavPackage, fullMusicInZone, customPrimaryPercent).firstOrNull { it.id == id }
+            ?: all(defaultNavPackage, fullMusicInZone, customPrimaryPercent).first()
 }

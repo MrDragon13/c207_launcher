@@ -174,7 +174,8 @@
 
                     <LinearLayout
                         android:layout_width="0dp"
-                        android:layout_height="120px"
+                        android:layout_height="wrap_content"
+                        android:minHeight="138px"
                         android:layout_weight="1"
                         android:background="@drawable/bg_tile_oem"
                         android:orientation="vertical"
@@ -209,7 +210,8 @@
 
                     <LinearLayout
                         android:layout_width="0dp"
-                        android:layout_height="120px"
+                        android:layout_height="wrap_content"
+                        android:minHeight="138px"
                         android:layout_marginStart="12px"
                         android:layout_weight="1"
                         android:background="@drawable/bg_tile_oem"
@@ -252,7 +254,8 @@
 
                     <LinearLayout
                         android:layout_width="0dp"
-                        android:layout_height="120px"
+                        android:layout_height="wrap_content"
+                        android:minHeight="138px"
                         android:layout_weight="1"
                         android:background="@drawable/bg_tile_oem"
                         android:orientation="vertical"
@@ -287,7 +290,8 @@
 
                     <LinearLayout
                         android:layout_width="0dp"
-                        android:layout_height="120px"
+                        android:layout_height="wrap_content"
+                        android:minHeight="138px"
                         android:layout_marginStart="12px"
                         android:layout_weight="1"
                         android:background="@drawable/bg_tile_oem"

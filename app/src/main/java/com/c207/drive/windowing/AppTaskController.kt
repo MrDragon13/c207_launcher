@@ -33,6 +33,12 @@ interface AppTaskController {
     ): TaskPlacementResult
 
     fun resizeZone(zoneId: String, bounds: Rect): TaskPlacementResult
+    fun reconcileZones(
+        context: Context,
+        zoneApps: List<Pair<String, com.c207.drive.core.model.ContentSpec.AndroidApp>>,
+        zoneRects: Map<String, Rect>,
+        onResult: ((List<TaskPlacementResult>) -> Unit)? = null
+    ): List<TaskPlacementResult>
     fun toggleFullscreen(zoneId: String, fullBounds: Rect, zoneBounds: Rect): TaskPlacementResult
     fun ensureZoneGeometry(zoneId: String, zoneBounds: Rect): TaskPlacementResult?
     fun setOemPriorityActive(active: Boolean)

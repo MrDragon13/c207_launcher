@@ -132,6 +132,34 @@ class FreeformTaskController : AppTaskController {
         return result
     }
 
+    override fun reconcileZones(
+        context: Context,
+        zoneApps: List<Pair<String, com.c207.drive.core.model.ContentSpec.AndroidApp>>,
+        zoneRects: Map<String, Rect>,
+        onResult: ((List<TaskPlacementResult>) -> Unit)?
+    ): List<TaskPlacementResult> {
+        if (oemPriorityActive) return emptyList()
+        val results = mutableListOf<TaskPlacementResult>()
+        for ((index, pair) in zoneApps.withIndex()) {
+            val (zoneId, appSpec) = pair
+            val rect = zoneRects[zoneId] ?: continue
+            val delayMs = index * 220L
+            if (delayMs == 0L) {
+                results.add(placeAppInZone(context, zoneId, appSpec.packageName, appSpec.activityName, rect))
+            } else {
+                handler.postDelayed({
+                    if (!oemPriorityActive) {
+                        val res = placeAppInZone(context, zoneId, appSpec.packageName, appSpec.activityName, rect)
+                        results.add(res)
+                        if (index == zoneApps.lastIndex) onResult?.invoke(results)
+                    }
+                }, delayMs)
+            }
+        }
+        if (zoneApps.size <= 1) onResult?.invoke(results)
+        return results
+    }
+
     override fun toggleFullscreen(zoneId: String, fullBounds: Rect, zoneBounds: Rect): TaskPlacementResult {
         val binding = bindings[zoneId]
             ?: return TaskPlacementResult(zoneId, "", null, Rect(zoneBounds), null, null, false, "zone_unbound")
@@ -174,7 +202,7 @@ class FreeformTaskController : AppTaskController {
         bounds: Rect,
         onResult: ((TaskPlacementResult) -> Unit)?
     ) {
-        handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacksAndMessages(binding.zoneId)
         val delays = longArrayOf(140L, 380L, 800L)
         for ((idx, delay) in delays.withIndex()) {
             handler.postDelayed({
@@ -202,7 +230,7 @@ class FreeformTaskController : AppTaskController {
                     lastResult = miss
                     onResult?.invoke(miss)
                 }
-            }, delay)
+            }, binding.zoneId, delay)
         }
     }
 

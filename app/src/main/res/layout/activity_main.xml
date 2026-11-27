@@ -416,6 +416,8 @@
             <include layout="@layout/overlay_vehicle_center" />
 
             <include layout="@layout/overlay_quick_controls" />
+
+            <include layout="@layout/overlay_workspace_studio" />
         </FrameLayout>
     </FrameLayout>
 
