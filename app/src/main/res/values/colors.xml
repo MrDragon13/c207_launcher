@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_root">#0C0F14</color>
+    <color name="bg_music_panel">#13171E</color>
+    <color name="bg_card">#161B22</color>
+    <color name="btn_surface">#1D232C</color>
+    <color name="border_metallic">#2C3440</color>
+    <color name="text_primary">#E1E6ED</color>
+    <color name="text_secondary">#9AA4B2</color>
+    <color name="accent">#F5A642</color>
+    <color name="accent_ice">#86B4FF</color>
+    <color name="accent_red">#E04848</color>
+</resources>

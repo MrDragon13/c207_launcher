@@ -1,0 +1,173 @@
+package com.c207.drive
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+
+data class MediaUiState(
+    val activePackage: String? = null,
+    val title: String = "Нет активного трека",
+    val subtitle: String = "Яндекс Музыка не активна",
+    val cover: Bitmap? = null,
+    val isPlaying: Boolean = false,
+    val progressPermille: Int = 0,
+    val elapsedLabel: String = "00:00",
+    val durationLabel: String = "00:00",
+    val durationMs: Long = 0L,
+    val hasLike: Boolean = false,
+    val hasDislike: Boolean = false,
+    val missingListenerPermission: Boolean = false
+)
+
+class MediaSessionController(
+    context: Context,
+    private val onStateChanged: (MediaUiState) -> Unit
+) {
+    private val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+    private val listenerComponent = ComponentName(context, MusicNotificationListener::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var activeController: MediaController? = null
+    private var likeAction: PlaybackState.CustomAction? = null
+    private var dislikeAction: PlaybackState.CustomAction? = null
+    private var listenerGranted = false
+
+    private val progressRunnable = object : Runnable {
+        override fun run() {
+            emitState()
+            if (activeController?.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
+        bindBestController(list)
+    }
+
+    private val callback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) = emitState()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = emitState()
+        override fun onSessionDestroyed() {
+            detachController()
+            onStateChanged(MediaUiState(subtitle = "Сессия завершена"))
+        }
+    }
+
+    fun start() {
+        try {
+            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent)
+            listenerGranted = true
+            bindBestController(sessionManager.getActiveSessions(listenerComponent))
+        } catch (_: SecurityException) {
+            listenerGranted = false
+            onStateChanged(MediaUiState(subtitle = "Включите доступ к уведомлениям", missingListenerPermission = true))
+        }
+    }
+
+    fun stop() {
+        mainHandler.removeCallbacks(progressRunnable)
+        runCatching { sessionManager.removeOnActiveSessionsChangedListener(sessionsListener) }
+        detachController()
+    }
+
+    fun isListenerGranted(): Boolean = listenerGranted
+    fun activePackage(): String? = activeController?.packageName
+
+    fun togglePlayPause() {
+        val c = activeController ?: return
+        if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+        else c.transportControls.play()
+    }
+
+    fun next() { activeController?.transportControls?.skipToNext() }
+    fun prev() { activeController?.transportControls?.skipToPrevious() }
+    fun sendLike() { likeAction?.let { activeController?.transportControls?.sendCustomAction(it, null) } }
+    fun sendDislike() { dislikeAction?.let { activeController?.transportControls?.sendCustomAction(it, null) } }
+
+    fun seekToPermille(permille: Int) {
+        val c = activeController ?: return
+        val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        if (dur > 0L) {
+            val pos = (dur * permille.coerceIn(0, 1000)) / 1000L
+            c.transportControls.seekTo(pos)
+        }
+    }
+
+    private fun bindBestController(controllers: List<MediaController>?) {
+        val list = controllers.orEmpty()
+        val chosenPkg = MediaSessionMapper.selectPreferredPackage(list.map { it.packageName })
+        val target = chosenPkg?.let { pkg -> list.firstOrNull { it.packageName == pkg } }
+        if (target == null) {
+            detachController()
+            onStateChanged(MediaUiState())
+            return
+        }
+        if (activeController?.sessionToken == target.sessionToken) {
+            emitState()
+            return
+        }
+        detachController()
+        activeController = target
+        target.registerCallback(callback, mainHandler)
+        emitState()
+    }
+
+    private fun detachController() {
+        mainHandler.removeCallbacks(progressRunnable)
+        activeController?.unregisterCallback(callback)
+        activeController = null
+        likeAction = null
+        dislikeAction = null
+    }
+
+    private fun emitState() {
+        val ctrl = activeController ?: return
+        val meta = ctrl.metadata
+        val st = ctrl.playbackState
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: "Без названия"
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: ""
+        val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val dur = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        var pos = st?.position ?: 0L
+        val playing = st?.state == PlaybackState.STATE_PLAYING
+        if (playing && st != null && st.lastPositionUpdateTime > 0L) {
+            pos += ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
+        }
+
+        val customs = st?.customActions.orEmpty()
+        likeAction = customs.firstOrNull { it.action.contains("like", true) && !it.action.contains("dislike", true) }
+        dislikeAction = customs.firstOrNull { it.action.contains("dislike", true) }
+
+        onStateChanged(
+            MediaUiState(
+                activePackage = ctrl.packageName,
+                title = title,
+                subtitle = artist,
+                cover = art,
+                isPlaying = playing,
+                progressPermille = MediaSessionMapper.calculatePermille(pos, dur),
+                elapsedLabel = MediaSessionMapper.formatTime(pos),
+                durationLabel = MediaSessionMapper.formatTime(dur),
+                durationMs = dur,
+                hasLike = likeAction != null,
+                hasDislike = dislikeAction != null,
+                missingListenerPermission = false
+            )
+        )
+        mainHandler.removeCallbacks(progressRunnable)
+        if (playing) mainHandler.postDelayed(progressRunnable, 1000L)
+    }
+}
