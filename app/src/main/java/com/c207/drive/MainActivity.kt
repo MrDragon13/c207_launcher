@@ -49,6 +49,7 @@ import com.c207.drive.shell.v3.ShellEvent
 import com.c207.drive.shell.v3.ShellOverlayWindowHost
 import com.c207.drive.shell.v3.ShellPanel
 import com.c207.drive.shell.v3.ShellStateV3
+import com.c207.drive.shell.v3.TopStatusBarOverlay
 import com.c207.drive.shell.v3.TransactionPhase
 import com.c207.drive.shell.v3.VisibilityHysteresis
 import com.c207.drive.vehicle.OemActionGate
@@ -68,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var zoneFrameOverlay: ZoneFrameOverlay
     private lateinit var veilOverlay: ZoneTransitionVeilOverlay
     private lateinit var overlayHost: ShellOverlayWindowHost
+    private lateinit var topBarOverlay: TopStatusBarOverlay
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var eventBridge: EventCenterBridge
@@ -222,6 +224,7 @@ class MainActivity : AppCompatActivity() {
         zoneFrameOverlay = ZoneFrameOverlay(this)
         veilOverlay = ZoneTransitionVeilOverlay(this)
         overlayHost = ShellOverlayWindowHost(this) { cockpitStore.onBackPressed() }
+        topBarOverlay = TopStatusBarOverlay(this) { commandRouter.dispatch(CockpitCommand.ReturnToCockpit) }
         oemGate = OemActionGate(this)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
@@ -268,6 +271,7 @@ class MainActivity : AppCompatActivity() {
             dockHeight = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
             topInset = layoutSnapshot.effectiveInsetTop
         )
+        topBarOverlay.attach(112)
         setupBackHandler()
         cockpitStore.addListener { state, slot ->
             syncOverlayViews(state)
@@ -293,6 +297,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        topBarOverlay.setHostStopped(false)
         if (!cockpitStore.state.oemCameraActive) {
             overlayHost.setDockVisible(true)
         }
@@ -300,6 +305,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        topBarOverlay.setHostStopped(true)
         overlayHost.setDockVisible(false)
     }
 
@@ -309,6 +315,7 @@ class MainActivity : AppCompatActivity() {
         mediaController.stop()
         eventBridge.stop()
         telemetryController.stop()
+        topBarOverlay.release()
         overlayHost.release()
         veilOverlay.hideAllImmediate()
         zoneFrameOverlay.release()
@@ -474,6 +481,7 @@ class MainActivity : AppCompatActivity() {
             onCameraStarted = {
                 motion.cancelAll()
                 veilOverlay.hideAllImmediate()
+                topBarOverlay.setOemSuspended(true)
                 taskController.setOemPriorityActive(true)
                 telemetryController.onCamera360Changed(true)
                 cockpitStore.dispatch(ShellEvent.OemCameraChanged(true))
@@ -485,6 +493,7 @@ class MainActivity : AppCompatActivity() {
                 telemetryController.onCamera360Changed(false)
                 val wasActive = cockpitStore.state.oemCameraActive
                 cockpitStore.dispatch(ShellEvent.OemCameraChanged(false))
+                topBarOverlay.setOemSuspended(false)
                 overlayHost.setDockVisible(true)
                 if (wasActive && settings.autoRestoreAfter360) {
                     taskController.ensureZoneGeometry("nav", navZoneBounds)
@@ -1011,11 +1020,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun toggleStatusBar() {
-            vTopAccentBar.visibility = if (vTopAccentBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            btnToggleStatusBar.text = if (vTopAccentBar.visibility == View.VISIBLE) {
-                "Верхний бар: Штатный + Визор"
+            val next = !topBarOverlay.isEnabled()
+            topBarOverlay.setEnabled(next)
+            btnToggleStatusBar.text = if (next) {
+                "Верхний бар: C207 Bar (112 px)"
             } else {
-                "Верхний бар: Штатный (строгий)"
+                "Верхний бар: Штатный ZXW"
             }
         }
     }
@@ -1319,7 +1329,11 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.GPS_ONLY -> "Скорость: GPS"
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
-        btnToggleStatusBar.text = "Верхний бар: Штатный (112 px)"
+        btnToggleStatusBar.text = if (topBarOverlay.isEnabled()) {
+            "Верхний бар: C207 Bar (112 px)"
+        } else {
+            "Верхний бар: Штатный ZXW"
+        }
         btnToggleMotionMode.text = when (cockpitStore.state.motionMode) {
             MotionMode.FULL -> "Анимации: Полные"
             MotionMode.REDUCED -> "Анимации: Сниженные"
@@ -1328,6 +1342,8 @@ class MainActivity : AppCompatActivity() {
         val color = settings.accentTheme.hexColor
         tvDockEmblem.setTextColor(color)
         vTopAccentBar.setBackgroundColor(color)
+        topBarOverlay.updateSceneTitle(profile.title)
+        topBarOverlay.updateAccentColor(color)
         seekTrack.progressTintList = android.content.res.ColorStateList.valueOf(color)
         seekTrack.thumbTintList = android.content.res.ColorStateList.valueOf(color)
     }
@@ -1369,6 +1385,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderVehicleState(vs: VehicleState) {
+        topBarOverlay.updateVehicleState(vs)
         val spdText = if (vs.speedKmh.value != null && vs.speedKmh.quality != SignalQuality.UNAVAILABLE) {
             "${vs.speedKmh.value} км/ч"
         } else {
