@@ -1117,14 +1117,25 @@ class MainActivity : AppCompatActivity() {
         motion.animateSceneZoneCards(listOf(leftZonePlaceholder, musicCompanionPanel, vehicleZoneCard), cockpitStore.state.motionMode)
         syncZoneFrames()
 
+        val allowedZones = profile.zones.map { it.id }.toSet()
         if (launchApps) {
-            val appZones = profile.zones.mapNotNull { z ->
+            // Resize any already-running zone apps (both nav and user-opened media) without relaunching
+            if (allowedZones.contains("nav") && taskController.activePackageForZone("nav") != null) {
+                taskController.ensureZoneGeometry("nav", navZoneBounds)
+            }
+            if (allowedZones.contains("media") && taskController.activePackageForZone("media") != null) {
+                val targetMedia = if (sceneId == BuiltInProfiles.ID_MEDIA_100) fullContentBounds else mediaZoneBounds
+                taskController.ensureZoneGeometry("media", targetMedia)
+            }
+
+            val missingAppZones = profile.zones.mapNotNull { z ->
                 val app = z.content as? ContentSpec.AndroidApp ?: return@mapNotNull null
+                if (taskController.activePackageForZone(z.id) != null) return@mapNotNull null
                 z.id to app
             }
-            if (appZones.isNotEmpty()) {
+            if (missingAppZones.isNotEmpty()) {
                 cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.VERIFYING))
-                taskController.reconcileZones(this, appZones, zoneRectMap) { results ->
+                taskController.reconcileZones(this, missingAppZones, zoneRectMap) { results ->
                     val allOk = results.isNotEmpty() && results.all { it.success }
                     cockpitStore.dispatch(
                         ShellEvent.TransactionUpdated(
@@ -1134,11 +1145,12 @@ class MainActivity : AppCompatActivity() {
                             detail = if (allOk) "verified" else "partial_degraded"
                         )
                     )
+                    (taskController as? FreeformTaskController)?.bringZonesToFront(this, allowedZones)
                     syncZoneFrames()
                     updateObservedMusicVisibility(immediate = true)
                     updateDiagnosticsView()
                 }
-            } else {
+            } else if (allowedZones.none { taskController.activePackageForZone(it) != null }) {
                 // e.g. Музыка 100% with native Mini Media: bring MainActivity in front of any old freeform nav
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 cockpitStore.dispatch(
@@ -1146,15 +1158,27 @@ class MainActivity : AppCompatActivity() {
                 )
                 syncZoneFrames()
                 updateObservedMusicVisibility(immediate = true)
+            } else {
+                snapBackHandler.postDelayed({
+                    if (cockpitStore.state.activePanel == ShellPanel.NONE && !cockpitStore.state.oemCameraActive) {
+                        (taskController as? FreeformTaskController)?.bringZonesToFront(this, allowedZones)
+                        syncZoneFrames()
+                    }
+                }, 220L)
+                cockpitStore.dispatch(
+                    ShellEvent.TransactionUpdated(generation, TransactionPhase.COMMITTED, appliedSceneId = sceneId)
+                )
+                syncZoneFrames()
+                updateObservedMusicVisibility(immediate = true)
             }
         } else {
-            if (profile.zones.any { it.id == "nav" }) {
+            if (allowedZones.contains("nav")) {
                 taskController.ensureZoneGeometry("nav", navZoneBounds)
             }
-            if (settings.fullMusicInZone && profile.zones.any { it.id == "media" }) {
-                taskController.ensureZoneGeometry("media", mediaZoneBounds)
+            if (allowedZones.contains("media") && taskController.activePackageForZone("media") != null) {
+                val targetMedia = if (sceneId == BuiltInProfiles.ID_MEDIA_100) fullContentBounds else mediaZoneBounds
+                taskController.ensureZoneGeometry("media", targetMedia)
             }
-            val allowedZones = profile.zones.map { it.id }.toSet()
             (taskController as? FreeformTaskController)?.bringZonesToFront(this, allowedZones)
             cockpitStore.dispatch(
                 ShellEvent.TransactionUpdated(generation, TransactionPhase.COMMITTED, appliedSceneId = sceneId)
