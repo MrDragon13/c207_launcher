@@ -223,12 +223,6 @@ class MainActivity : AppCompatActivity() {
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
         bindViews()
-        overlayHost.attach(
-            dock = findViewById(R.id.shellDock),
-            scrim = overlayScrim,
-            dockHeight = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
-            topInset = layoutSnapshot.effectiveInsetTop
-        )
         setupInsets()
         setupCoreControllers()
         setupDockListeners()
@@ -240,6 +234,12 @@ class MainActivity : AppCompatActivity() {
         setupSettingsV3Listeners()
         setupWorkspaceStudioListeners()
         setupAppTargetPickerListeners()
+        overlayHost.attach(
+            dock = findViewById(R.id.shellDock),
+            scrim = overlayScrim,
+            dockHeight = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
+            topInset = layoutSnapshot.effectiveInsetTop
+        )
         setupBackHandler()
         cockpitStore.addListener { state, slot ->
             syncOverlayViews(state)
