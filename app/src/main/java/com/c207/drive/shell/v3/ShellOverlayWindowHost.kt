@@ -10,9 +10,9 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 
 /**
- * Hosts the Bottom Dock and L1/L2 Overlay Scrim in TYPE_APPLICATION_OVERLAY windows
- * so tapping dock anchors or opening menus NEVER brings the fullscreen MainActivity
- * above active freeform navigation/music windows.
+ * Hosts the unified 2400x112px Top Command Bar (dock) above the stock StatusBar
+ * and the L1/L2 Overlay Scrim below it (112..896), freeing the entire bottom 104px
+ * for navigation and media windows.
  */
 class ShellOverlayWindowHost(
     private val context: Context,
@@ -25,19 +25,14 @@ class ShellOverlayWindowHost(
     private var dockAttached = false
     private var scrimAttached = false
 
-    private var dockHeightPx = 104
-    private var scrimTopPx = 112
-    private var scrimBottomMarginPx = 104
+    private var topBarHeightPx = 112
 
-    fun attach(dock: View, scrim: View, dockHeight: Int, topInset: Int) {
-        dockHeightPx = dockHeight
-        scrimTopPx = topInset
-        scrimBottomMarginPx = dockHeight
+    fun attach(dock: View, scrim: View, dockHeight: Int = 0, topInset: Int = 112) {
+        topBarHeightPx = topInset.coerceAtLeast(112)
 
-        detachDockWithSpacer(dock)
+        detachViewFromParent(dock)
         detachViewFromParent(scrim)
 
-        // Wrap scrim in a FrameLayout that intercepts KEYCODE_BACK when visible
         val scrimWrapper = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
@@ -57,23 +52,33 @@ class ShellOverlayWindowHost(
 
         val dockLp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            dockHeightPx,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            topBarHeightPx,
+            2024, // TYPE_NAVIGATION_BAR_PANEL: covers stock 112px StatusBar cleanly
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.START
-            title = "C207ShellDock"
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            title = "C207TopCommandBar"
         }
 
         val scrimLp = createScrimLayoutParams()
 
-        runCatching {
+        val dockOk = runCatching {
             wm.addView(dock, dockLp)
-            dockAttached = true
+            true
+        }.getOrElse {
+            dockLp.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            runCatching {
+                wm.addView(dock, dockLp)
+                true
+            }.getOrDefault(false)
         }
+        dockAttached = dockOk
+
         runCatching {
             wm.addView(scrimWrapper, scrimLp)
             scrimAttached = true
@@ -82,7 +87,7 @@ class ShellOverlayWindowHost(
 
     private fun createScrimLayoutParams(): WindowManager.LayoutParams {
         val dm = context.resources.displayMetrics
-        val h = (dm.heightPixels - scrimTopPx - scrimBottomMarginPx).coerceAtLeast(200)
+        val h = (dm.heightPixels - topBarHeightPx).coerceAtLeast(200)
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             h,
@@ -92,17 +97,16 @@ class ShellOverlayWindowHost(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            y = scrimTopPx
+            y = topBarHeightPx
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
             title = "C207ShellPanels"
         }
     }
 
-    fun updateInsets(topInset: Int, dockHeight: Int) {
-        if (scrimTopPx == topInset && dockHeightPx == dockHeight) return
-        scrimTopPx = topInset
-        dockHeightPx = dockHeight
-        scrimBottomMarginPx = dockHeight
+    fun updateInsets(topInset: Int, dockHeight: Int = 0) {
+        val safeTop = topInset.coerceAtLeast(112)
+        if (topBarHeightPx == safeTop) return
+        topBarHeightPx = safeTop
         val sv = scrimView
         if (sv != null && scrimAttached) {
             runCatching { wm.updateViewLayout(sv, createScrimLayoutParams()) }
@@ -135,15 +139,6 @@ class ShellOverlayWindowHost(
         }
         dockView = null
         scrimView = null
-    }
-
-    private fun detachDockWithSpacer(dock: View) {
-        val parent = dock.parent as? ViewGroup ?: return
-        val index = parent.indexOfChild(dock)
-        val lp = dock.layoutParams
-        parent.removeView(dock)
-        val spacer = View(context).apply { layoutParams = lp }
-        parent.addView(spacer, index)
     }
 
     private fun detachViewFromParent(view: View) {

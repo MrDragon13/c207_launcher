@@ -39,11 +39,11 @@ class MotionChoreographer {
         trackedViews.add(dock)
         dock.animate().cancel()
         dock.alpha = 0f
-        dock.translationY = if (mode == MotionMode.FULL) 28f else 0f
+        dock.translationY = if (mode == MotionMode.FULL) -24f else 0f
         dock.animate()
             .alpha(1f)
             .translationY(0f)
-            .setStartDelay(50L)
+            .setStartDelay(40L)
             .setDuration(dur)
             .setInterpolator(fastOutSlowIn)
             .start()
@@ -85,11 +85,11 @@ class MotionChoreographer {
         if (mode == MotionMode.FULL) {
             panel.post {
                 panel.pivotX = panel.width * pivotXFraction
-                panel.pivotY = panel.height.toFloat()
+                panel.pivotY = 0f
             }
             panel.scaleX = 0.94f
             panel.scaleY = 0.94f
-            panel.translationY = 22f
+            panel.translationY = -18f
             panel.animate()
                 .alpha(1f)
                 .scaleX(1f)

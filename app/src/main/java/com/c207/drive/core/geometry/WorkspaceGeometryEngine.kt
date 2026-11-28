@@ -21,7 +21,7 @@ data class ResolvedZoneRect(
 }
 
 object WorkspaceGeometryEngine {
-    const val DEFAULT_DOCK_HEIGHT_PX = 104
+    const val DEFAULT_DOCK_HEIGHT_PX = 0
     const val DEFAULT_OUTER_PADDING_PX = 14
     const val DEFAULT_ZONE_GAP_PX = 14
 

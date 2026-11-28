@@ -62,11 +62,12 @@ data class DisplayLayoutSnapshot(
             widthPx = 2400,
             heightPx = 896,
             insetLeft = 0,
-            insetTop = 120,
+            insetTop = 112,
             insetRight = 0,
             insetBottom = 0,
             densityDpi = 300,
-            statusBarHidden = false
+            statusBarHidden = false,
+            dockHeightPx = 0
         )
     }
 }

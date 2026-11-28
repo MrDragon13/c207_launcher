@@ -28,9 +28,9 @@ data class ZoneSpec(
 data class WorkspaceProfile(
     val id: String,
     val title: String,
-    val version: Int = 2,
+    val version: Int = 3,
     val zones: List<ZoneSpec>,
-    val dockHeightPx: Int = 104
+    val dockHeightPx: Int = 0
 )
 
 data class WorkspaceValidationResult(

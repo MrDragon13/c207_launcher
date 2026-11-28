@@ -3,7 +3,7 @@
     android:id="@+id/quickControlsPanel"
     android:layout_width="680px"
     android:layout_height="wrap_content"
-    android:layout_gravity="end|bottom"
+    android:layout_gravity="end|top"
     android:layout_margin="18px"
     android:background="@drawable/bg_panel_oem"
     android:clickable="true"

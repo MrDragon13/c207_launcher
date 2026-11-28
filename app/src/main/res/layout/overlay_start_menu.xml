@@ -3,7 +3,7 @@
     android:id="@+id/startMenuPanel"
     android:layout_width="980px"
     android:layout_height="match_parent"
-    android:layout_gravity="start|bottom"
+    android:layout_gravity="start|top"
     android:layout_margin="18px"
     android:background="@drawable/bg_panel_oem"
     android:clickable="true"
