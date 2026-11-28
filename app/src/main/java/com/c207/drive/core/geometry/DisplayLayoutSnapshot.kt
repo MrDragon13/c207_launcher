@@ -62,7 +62,7 @@ data class DisplayLayoutSnapshot(
             widthPx = 2400,
             heightPx = 896,
             insetLeft = 0,
-            insetTop = 112,
+            insetTop = 120,
             insetRight = 0,
             insetBottom = 0,
             densityDpi = 300,

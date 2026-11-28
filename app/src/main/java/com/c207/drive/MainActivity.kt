@@ -77,9 +77,9 @@ class MainActivity : AppCompatActivity() {
     private val musicVisibilityHysteresis = VisibilityHysteresis(holdMs = 220L, initial = ObservedVisibility.VISIBLE)
     private val motion = MotionChoreographer()
 
-    private var navZoneBounds = Rect(14, 126, 1665, 778)
-    private var mediaZoneBounds = Rect(1679, 126, 2386, 778)
-    private var fullContentBounds = Rect(14, 126, 2386, 778)
+    private var navZoneBounds = Rect(14, 134, 1665, 778)
+    private var mediaZoneBounds = Rect(1679, 134, 2386, 778)
+    private var fullContentBounds = Rect(14, 134, 2386, 778)
     private var dockBounds = Rect(0, 792, 2400, 896)
 
     private var draftProfileId = BuiltInProfiles.ID_CITY_70_30
