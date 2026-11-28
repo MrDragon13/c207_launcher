@@ -55,6 +55,7 @@ import com.c207.drive.vehicle.OemActionGate
 import com.c207.drive.windowing.AppTaskController
 import com.c207.drive.windowing.FreeformTaskController
 import com.c207.drive.windowing.ZoneFrameOverlay
+import com.c207.drive.windowing.ZoneTransitionVeilOverlay
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -65,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var commandRouter: CommandRouter
     private lateinit var taskController: AppTaskController
     private lateinit var zoneFrameOverlay: ZoneFrameOverlay
+    private lateinit var veilOverlay: ZoneTransitionVeilOverlay
     private lateinit var overlayHost: ShellOverlayWindowHost
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
@@ -218,6 +220,7 @@ class MainActivity : AppCompatActivity() {
         )
         taskController = FreeformTaskController()
         zoneFrameOverlay = ZoneFrameOverlay(this)
+        veilOverlay = ZoneTransitionVeilOverlay(this)
         overlayHost = ShellOverlayWindowHost(this) { cockpitStore.onBackPressed() }
         oemGate = OemActionGate(this)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
@@ -282,6 +285,7 @@ class MainActivity : AppCompatActivity() {
         eventBridge.stop()
         telemetryController.stop()
         overlayHost.release()
+        veilOverlay.hideAllImmediate()
         zoneFrameOverlay.release()
         taskController.release()
     }
@@ -444,6 +448,7 @@ class MainActivity : AppCompatActivity() {
             },
             onCameraStarted = {
                 motion.cancelAll()
+                veilOverlay.hideAllImmediate()
                 taskController.setOemPriorityActive(true)
                 telemetryController.onCamera360Changed(true)
                 cockpitStore.dispatch(ShellEvent.OemCameraChanged(true))
@@ -904,16 +909,26 @@ class MainActivity : AppCompatActivity() {
                 settings.customPrimaryPercent
             )
             val allowedZones = profile.zones.map { it.id }.toSet()
+            val appLabel = when (packageName) {
+                "ru.yandex.yandexnavi" -> "Яндекс Навигатор"
+                "ru.yandex.music" -> "Яндекс Музыка"
+                "ru.dublgis.dgismobile" -> "2ГИС"
+                "com.google.android.apps.maps" -> "Google Карты"
+                else -> curatedApps.firstOrNull { it.packageName == packageName }?.displayLabel ?: packageName
+            }
+            veilOverlay.showVeil(zoneId, targetBounds, label = appLabel, mode = cockpitStore.state.motionMode)
             val res = taskController.placeAppInZone(this@MainActivity, zoneId, packageName, null, targetBounds) {
                 (taskController as? FreeformTaskController)?.bringZonesToFront(this@MainActivity, allowedZones, focusZoneId = zoneId)
                 syncZoneFrames()
+                veilOverlay.dismissVeil(zoneId, cockpitStore.state.motionMode)
                 updateObservedMusicVisibility()
                 updateDiagnosticsView()
             }
             snapBackHandler.postDelayed({
                 (taskController as? FreeformTaskController)?.bringZonesToFront(this@MainActivity, allowedZones, focusZoneId = zoneId)
                 syncZoneFrames()
-            }, 320L)
+                veilOverlay.dismissVeil(zoneId, cockpitStore.state.motionMode)
+            }, 420L)
             syncZoneFrames()
             return if (res.success) CommandProgress.EXECUTING else CommandProgress.FAILED
         }
@@ -1178,6 +1193,10 @@ class MainActivity : AppCompatActivity() {
             }
             if (missingAppZones.isNotEmpty()) {
                 cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.VERIFYING))
+                for ((zid, app) in missingAppZones) {
+                    val r = zoneRectMap[zid] ?: continue
+                    veilOverlay.showVeil(zid, r, label = app.packageName, mode = cockpitStore.state.motionMode)
+                }
                 taskController.reconcileZones(this, missingAppZones, zoneRectMap) { results ->
                     val allOk = results.isNotEmpty() && results.all { it.success }
                     cockpitStore.dispatch(
@@ -1190,6 +1209,9 @@ class MainActivity : AppCompatActivity() {
                     )
                     (taskController as? FreeformTaskController)?.bringZonesToFront(this, allowedZones)
                     syncZoneFrames()
+                    for ((zid, _) in missingAppZones) {
+                        veilOverlay.dismissVeil(zid, cockpitStore.state.motionMode)
+                    }
                     updateObservedMusicVisibility(immediate = true)
                     updateDiagnosticsView()
                 }
