@@ -67,7 +67,7 @@ class TopStatusBarOverlay(
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             heightPx,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            2024, // TYPE_NAVIGATION_BAR_PANEL: sits above TYPE_STATUS_BAR for system UID 1000
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -82,7 +82,13 @@ class TopStatusBarOverlay(
         val ok = runCatching {
             wm.addView(view, lp)
             true
-        }.getOrDefault(false)
+        }.getOrElse {
+            lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            runCatching {
+                wm.addView(view, lp)
+                true
+            }.getOrDefault(false)
+        }
 
         if (ok) {
             rootView = view
