@@ -204,7 +204,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         settingsStore = DriveSettingsStore(this)
-        settings = settingsStore.load()
+        settings = settingsStore.load().let { loaded ->
+            if (loaded.hideStatusBar) loaded.copy(hideStatusBar = false).also { settingsStore.save(it) } else loaded
+        }
         cockpitStore = CockpitStore(
             ShellStateV3(
                 selectedSceneId = settings.activeProfileId,
@@ -359,7 +361,7 @@ class MainActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.rootLayout)
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sys = insets.getInsets(WindowInsets.Type.systemBars())
-            val effectiveSysTop = if (settings.hideStatusBar) 0 else sys.top
+            val effectiveSysTop = sys.top
             root.setPadding(sys.left, effectiveSysTop, sys.right, sys.bottom)
             val showVisor = effectiveSysTop > 0
             topVisorStrip.visibility = if (showVisor) View.VISIBLE else View.GONE
@@ -374,7 +376,7 @@ class MainActivity : AppCompatActivity() {
                 insetRight = sys.right,
                 insetBottom = sys.bottom,
                 densityDpi = resources.configuration.densityDpi,
-                statusBarHidden = settings.hideStatusBar
+                statusBarHidden = false
             )
             cockpitStore.dispatch(ShellEvent.LayoutSnapshotChanged(layoutSnapshot))
 
@@ -941,11 +943,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun toggleStatusBar() {
-            settings = settings.copy(hideStatusBar = !settings.hideStatusBar)
-            settingsStore.save(settings)
-            applyStatusBarMode()
-            findViewById<View>(R.id.rootLayout).requestApplyInsets()
-            applyThemeAndLabels()
+            vTopAccentBar.visibility = if (vTopAccentBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            btnToggleStatusBar.text = if (vTopAccentBar.visibility == View.VISIBLE) {
+                "Верхний бар: Штатный + Визор"
+            } else {
+                "Верхний бар: Штатный (строгий)"
+            }
         }
     }
 
@@ -1238,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.GPS_ONLY -> "Скорость: GPS"
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
-        btnToggleStatusBar.text = if (settings.hideStatusBar) "Системная панель: Скрыта" else "Системная панель: Показана"
+        btnToggleStatusBar.text = "Верхний бар: Штатный (112 px)"
         btnToggleMotionMode.text = when (cockpitStore.state.motionMode) {
             MotionMode.FULL -> "Анимации: Полные"
             MotionMode.REDUCED -> "Анимации: Сниженные"
@@ -1253,12 +1256,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyStatusBarMode() {
         val controller = window.insetsController ?: return
-        if (settings.hideStatusBar) {
-            controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsets.Type.statusBars())
-        } else {
-            controller.show(WindowInsets.Type.statusBars())
-        }
+        // Always keep system status bar visible on ZXW Android 14 so freeform child tasks
+        // never cause 0 <-> 112px inset oscillation on focus switch.
+        controller.show(WindowInsets.Type.statusBars())
     }
 
     private fun renderMedia(s: MediaUiState) {
