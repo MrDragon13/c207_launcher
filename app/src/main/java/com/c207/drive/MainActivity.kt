@@ -46,6 +46,7 @@ import com.c207.drive.shell.v3.MotionChoreographer
 import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.shell.v3.ObservedVisibility
 import com.c207.drive.shell.v3.ShellEvent
+import com.c207.drive.shell.v3.ShellOverlayWindowHost
 import com.c207.drive.shell.v3.ShellPanel
 import com.c207.drive.shell.v3.ShellStateV3
 import com.c207.drive.shell.v3.TransactionPhase
@@ -64,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var commandRouter: CommandRouter
     private lateinit var taskController: AppTaskController
     private lateinit var zoneFrameOverlay: ZoneFrameOverlay
+    private lateinit var overlayHost: ShellOverlayWindowHost
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var eventBridge: EventCenterBridge
@@ -216,10 +218,17 @@ class MainActivity : AppCompatActivity() {
         )
         taskController = FreeformTaskController()
         zoneFrameOverlay = ZoneFrameOverlay(this)
+        overlayHost = ShellOverlayWindowHost(this) { cockpitStore.onBackPressed() }
         oemGate = OemActionGate(this)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
         bindViews()
+        overlayHost.attach(
+            dock = findViewById(R.id.shellDock),
+            scrim = overlayScrim,
+            dockHeight = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
+            topInset = layoutSnapshot.effectiveInsetTop
+        )
         setupInsets()
         setupCoreControllers()
         setupDockListeners()
@@ -254,12 +263,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!cockpitStore.state.oemCameraActive) {
+            overlayHost.setDockVisible(true)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        overlayHost.setDockVisible(false)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
         mediaController.stop()
         eventBridge.stop()
         telemetryController.stop()
+        overlayHost.release()
         zoneFrameOverlay.release()
         taskController.release()
     }
@@ -379,6 +401,7 @@ class MainActivity : AppCompatActivity() {
                 statusBarHidden = false
             )
             cockpitStore.dispatch(ShellEvent.LayoutSnapshotChanged(layoutSnapshot))
+            overlayHost.updateInsets(layoutSnapshot.effectiveInsetTop, layoutSnapshot.dockHeightPx)
 
             val prevNavBounds = Rect(navZoneBounds)
             val contentArea = layoutSnapshot.contentArea()
@@ -424,6 +447,7 @@ class MainActivity : AppCompatActivity() {
                 taskController.setOemPriorityActive(true)
                 telemetryController.onCamera360Changed(true)
                 cockpitStore.dispatch(ShellEvent.OemCameraChanged(true))
+                overlayHost.setDockVisible(false)
                 zoneFrameOverlay.hideAll()
             },
             onCameraClosed = {
@@ -431,6 +455,7 @@ class MainActivity : AppCompatActivity() {
                 telemetryController.onCamera360Changed(false)
                 val wasActive = cockpitStore.state.oemCameraActive
                 cockpitStore.dispatch(ShellEvent.OemCameraChanged(false))
+                overlayHost.setDockVisible(true)
                 if (wasActive && settings.autoRestoreAfter360) {
                     taskController.ensureZoneGeometry("nav", navZoneBounds)
                 }
@@ -1030,7 +1055,22 @@ class MainActivity : AppCompatActivity() {
 
         if (targetView == null) {
             motion.hideAllPanels(allPanels, overlayScrim, state.motionMode)
+            val hideDelay = when (state.motionMode) {
+                MotionMode.FULL -> 195L
+                MotionMode.REDUCED -> 100L
+                MotionMode.OFF -> 0L
+            }
+            if (hideDelay == 0L) {
+                overlayHost.setPanelsVisible(false)
+            } else {
+                snapBackHandler.postDelayed({
+                    if (cockpitStore.state.activePanel == ShellPanel.NONE) {
+                        overlayHost.setPanelsVisible(false)
+                    }
+                }, hideDelay)
+            }
         } else {
+            overlayHost.setPanelsVisible(true)
             for (panel in allPanels) {
                 if (panel !== targetView && panel.visibility == View.VISIBLE) {
                     panel.animate().cancel()
