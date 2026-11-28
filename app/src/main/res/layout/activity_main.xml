@@ -6,12 +6,13 @@
     android:background="@color/canvas"
     android:orientation="vertical">
 
-    <!-- Top Visor Transition Strip (integrates stock ZXW bar smoothly) -->
+    <!-- Top Visor Transition Strip (disabled when unified 112px Top Command Bar is active) -->
     <FrameLayout
         android:id="@+id/topVisorStrip"
         android:layout_width="match_parent"
         android:layout_height="8px"
-        android:background="@drawable/bg_top_visor">
+        android:background="@drawable/bg_top_visor"
+        android:visibility="gone">
 
         <View
             android:layout_width="match_parent"

@@ -420,6 +420,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupInsets() {
         val root = findViewById<View>(R.id.rootLayout)
+        topVisorStrip.visibility = View.GONE
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sys = insets.getInsets(WindowInsets.Type.systemBars())
             val effectiveSysTop = sys.top.coerceAtLeast(112)
