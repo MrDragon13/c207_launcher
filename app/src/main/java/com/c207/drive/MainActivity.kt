@@ -237,24 +237,10 @@ class MainActivity : AppCompatActivity() {
         setupSettingsV3Listeners()
         setupWorkspaceStudioListeners()
         setupAppTargetPickerListeners()
-        overlayHost.attach(
-            dock = findViewById(R.id.shellDock),
-            scrim = overlayScrim,
-            dockHeight = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
-            topInset = layoutSnapshot.effectiveInsetTop
-        )
-        setupBackHandler()
-        cockpitStore.addListener { state, slot ->
-            syncOverlayViews(state)
-            renderDockContextSlot(slot)
-            applyThemeAndLabels()
-        }
-        applyStatusBarMode()
-        applyThemeAndLabels()
-        loadCuratedApps()
+        val shellDockView = findViewById<View>(R.id.shellDock)
         motion.animateCockpitEntrance(
             listOf(leftZonePlaceholder, musicCompanionPanel),
-            findViewById(R.id.shellDock),
+            shellDockView,
             cockpitStore.state.motionMode
         )
         motion.attachTactilePress(
@@ -276,6 +262,21 @@ class MainActivity : AppCompatActivity() {
                 findViewById(R.id.btnOpenAllSettings)
             )
         ) { cockpitStore.state.motionMode }
+        overlayHost.attach(
+            dock = shellDockView,
+            scrim = overlayScrim,
+            dockHeight = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
+            topInset = layoutSnapshot.effectiveInsetTop
+        )
+        setupBackHandler()
+        cockpitStore.addListener { state, slot ->
+            syncOverlayViews(state)
+            renderDockContextSlot(slot)
+            applyThemeAndLabels()
+        }
+        applyStatusBarMode()
+        applyThemeAndLabels()
+        loadCuratedApps()
 
         // Start persistent car & media listeners across foreground/background transitions
         mediaController.start()
