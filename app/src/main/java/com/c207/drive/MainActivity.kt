@@ -252,6 +252,30 @@ class MainActivity : AppCompatActivity() {
         applyStatusBarMode()
         applyThemeAndLabels()
         loadCuratedApps()
+        motion.animateCockpitEntrance(
+            listOf(leftZonePlaceholder, musicCompanionPanel),
+            findViewById(R.id.shellDock),
+            cockpitStore.state.motionMode
+        )
+        motion.attachTactilePress(
+            listOf(
+                findViewById(R.id.cardNaviYandex),
+                findViewById(R.id.cardNavi2Gis),
+                findViewById(R.id.cardNaviGoogle),
+                findViewById(R.id.btnOpenMusicApp),
+                findViewById(R.id.btnPlayPause),
+                findViewById(R.id.btnSceneCity),
+                findViewById(R.id.btnScene5050),
+                findViewById(R.id.btnSceneInfo),
+                findViewById(R.id.btnSceneFocus),
+                findViewById(R.id.btnSceneMedia),
+                findViewById(R.id.btnOpenSceneEditorFromPicker),
+                btnToggleAccent,
+                findViewById(R.id.btnQuickScreenOff),
+                btnToggleMotionMode,
+                findViewById(R.id.btnOpenAllSettings)
+            )
+        ) { cockpitStore.state.motionMode }
 
         // Start persistent car & media listeners across foreground/background transitions
         mediaController.start()
@@ -649,8 +673,11 @@ class MainActivity : AppCompatActivity() {
 
         btnToggleCanLab.setOnClickListener {
             val showLab = canLabScroll.visibility != View.VISIBLE
-            canLabScroll.visibility = if (showLab) View.VISIBLE else View.GONE
-            vehicleSignalsGroup.visibility = if (showLab) View.GONE else View.VISIBLE
+            if (showLab) {
+                motion.crossFadeViews(vehicleSignalsGroup, canLabScroll, cockpitStore.state.motionMode)
+            } else {
+                motion.crossFadeViews(canLabScroll, vehicleSignalsGroup, cockpitStore.state.motionMode)
+            }
             btnToggleCanLab.text = if (showLab) "ВЕРНУТЬСЯ К СИГНАЛАМ" else "ОТКРЫТЬ CAN LAB И ДИАГНОСТИКУ"
             if (showLab) {
                 updateDiagnosticsView()
@@ -1069,28 +1096,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (targetView == null) {
-            motion.hideAllPanels(allPanels, overlayScrim, state.motionMode)
-            val hideDelay = when (state.motionMode) {
-                MotionMode.FULL -> 195L
-                MotionMode.REDUCED -> 100L
-                MotionMode.OFF -> 0L
-            }
-            if (hideDelay == 0L) {
-                overlayHost.setPanelsVisible(false)
-            } else {
-                snapBackHandler.postDelayed({
-                    if (cockpitStore.state.activePanel == ShellPanel.NONE) {
-                        overlayHost.setPanelsVisible(false)
-                    }
-                }, hideDelay)
+            motion.hideAllPanels(allPanels, overlayScrim, state.motionMode) {
+                if (cockpitStore.state.activePanel == ShellPanel.NONE) {
+                    overlayHost.setPanelsVisible(false)
+                }
             }
         } else {
             overlayHost.setPanelsVisible(true)
             for (panel in allPanels) {
                 if (panel !== targetView && panel.visibility == View.VISIBLE) {
-                    panel.animate().cancel()
-                    panel.visibility = View.GONE
-                    panel.alpha = 1f
+                    motion.transitionOutPanel(panel, state.motionMode)
                 }
             }
             motion.showPanel(targetView, overlayScrim, state.motionMode, pivotX)
@@ -1327,6 +1342,9 @@ class MainActivity : AppCompatActivity() {
         tvTitle.text = s.title
         tvArtist.text = s.subtitle
         if (s.cover != null) {
+            if (tvTitle.text != s.title) {
+                motion.animateMediaArtFade(ivCover, cockpitStore.state.motionMode)
+            }
             ivCover.setImageBitmap(s.cover)
             ivDockCover.setImageBitmap(s.cover)
         } else {
@@ -1341,8 +1359,8 @@ class MainActivity : AppCompatActivity() {
         btnPlayPause.setImageResource(playIcon)
         btnDockPlayPause.setImageResource(playIcon)
 
-        btnLike.visibility = if (s.hasLike) View.VISIBLE else View.GONE
-        btnDislike.visibility = if (s.hasDislike) View.VISIBLE else View.GONE
+        motion.animateVisibility(btnLike, s.hasLike, cockpitStore.state.motionMode)
+        motion.animateVisibility(btnDislike, s.hasDislike, cockpitStore.state.motionMode)
 
         tvDockTrack.text = s.title
         tvDockArtist.text = s.subtitle

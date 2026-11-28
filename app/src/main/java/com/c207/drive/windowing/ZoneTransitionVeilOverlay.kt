@@ -90,8 +90,18 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
         if (!added) return
         activeVeils[zoneId] = container
 
-        val fadeInMs = if (mode == MotionMode.FULL) 110L else 60L
-        container.animate().alpha(1f).setDuration(fadeInMs).setInterpolator(interpolator).start()
+        val fadeInMs = if (mode == MotionMode.FULL) 130L else 60L
+        if (mode == MotionMode.FULL) {
+            container.scaleX = 0.97f
+            container.scaleY = 0.97f
+        }
+        container.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(fadeInMs)
+            .setInterpolator(interpolator)
+            .start()
 
         handler.postDelayed({ dismissVeil(zoneId, mode) }, maxDurationMs)
     }
@@ -101,7 +111,7 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
         handler.removeCallbacksAndMessages(view)
         view.animate().cancel()
         val fadeOutMs = when (mode) {
-            MotionMode.FULL -> 220L
+            MotionMode.FULL -> 240L
             MotionMode.REDUCED -> 100L
             MotionMode.OFF -> 0L
         }
@@ -111,6 +121,8 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
         }
         view.animate()
             .alpha(0f)
+            .scaleX(if (mode == MotionMode.FULL) 1.015f else 1f)
+            .scaleY(if (mode == MotionMode.FULL) 1.015f else 1f)
             .setDuration(fadeOutMs)
             .setInterpolator(interpolator)
             .withEndAction { hideVeilImmediate(zoneId) }
