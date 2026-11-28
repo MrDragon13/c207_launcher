@@ -244,7 +244,7 @@ class MainActivity : AppCompatActivity() {
             cockpitStore.state.motionMode
         )
         motion.attachTactilePress(
-            listOf(
+            listOf<View>(
                 findViewById(R.id.cardNaviYandex),
                 findViewById(R.id.cardNavi2Gis),
                 findViewById(R.id.cardNaviGoogle),
