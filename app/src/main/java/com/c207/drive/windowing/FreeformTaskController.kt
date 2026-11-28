@@ -251,6 +251,40 @@ class FreeformTaskController : AppTaskController {
         }
     }
 
+    /**
+     * When the host activity is stopped by a fullscreen app (for example after the user maximizes
+     * a freeform window via Android's native caption), any remaining visible freeform zone tasks
+     * would otherwise float on top of the fullscreen app. Demote them out of freeform mode in the
+     * background (`toTop = false`) so playback/state stays alive without occluding the foreground app.
+     */
+    fun demoteOrphanedFreeformZones() {
+        val snapshots = queryTaskSnapshots()
+        val hasFullscreenForeground = snapshots.any { snap ->
+            snap.isVisible == true &&
+                snap.windowingMode != null &&
+                snap.windowingMode != WINDOWING_MODE_FREEFORM &&
+                snap.basePackage != "com.c207.drive"
+        }
+        if (!hasFullscreenForeground) return
+        runCatching {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null) ?: return
+            val setMode = service.javaClass.getMethod(
+                "setTaskWindowingMode",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType
+            )
+            for (binding in bindings.values) {
+                val tid = resolveTaskId(snapshots, binding.packageName) ?: binding.taskId ?: continue
+                val snap = snapshots.firstOrNull { it.taskId == tid } ?: continue
+                if (snap.isVisible == true && snap.windowingMode == WINDOWING_MODE_FREEFORM) {
+                    setMode.invoke(service, tid, 1 /* WINDOWING_MODE_FULLSCREEN */, false)
+                }
+            }
+        }
+    }
+
     private fun scheduleResizeVerification(
         binding: ZoneBinding,
         bounds: Rect,

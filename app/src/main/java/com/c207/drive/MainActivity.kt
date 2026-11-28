@@ -302,11 +302,15 @@ class MainActivity : AppCompatActivity() {
             overlayHost.setDockVisible(true)
         }
         updateTopClockAndConn()
+        syncZoneFrames()
     }
 
     override fun onStop() {
         super.onStop()
         overlayHost.setDockVisible(false)
+        zoneFrameOverlay.hideAll()
+        veilOverlay.hideAllImmediate()
+        (taskController as? FreeformTaskController)?.demoteOrphanedFreeformZones()
     }
 
     override fun onDestroy() {
