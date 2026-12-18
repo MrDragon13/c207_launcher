@@ -15,46 +15,24 @@
         android:paddingStart="18px"
         android:paddingEnd="18px">
 
-        <!-- Vehicle status -->
-        <LinearLayout android:tag="cockpit:dockBrand|"
-            android:id="@+id/dockVehicle"
+        <!-- Anchor 1: Back arrow (no label; targets active zone or closes panel) -->
+        <LinearLayout android:tag="cockpit:dockAction|"
+            android:id="@+id/dockBack"
             android:layout_width="@dimen/dock_button_width"
-            android:contentDescription="@string/dock_vehicle_status"
             android:layout_height="@dimen/dock_button_height"
             android:background="@drawable/bg_dock_item_v3"
             android:clickable="true"
+            android:contentDescription="Назад"
             android:focusable="true"
             android:gravity="center"
             android:orientation="vertical">
 
-            <FrameLayout
-                android:layout_width="@dimen/dock_icon_slot"
-                android:layout_height="@dimen/dock_icon_slot">
-
-                <TextView android:tag="cockpit:|accent"
-                    android:id="@+id/tvDockEmblem"
-                    android:layout_width="24px"
-                    android:layout_height="24px"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no"
-                    android:background="@drawable/bg_badge_circle"
-                    android:gravity="center"
-                    android:text="E"
-                    android:textColor="@color/accent_amber"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </FrameLayout>
-
-            <TextView android:tag="cockpit:|accent"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4px"
-                android:text="@string/cockpit_wordmark"
-                android:textColor="@color/text_primary"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+            <ImageView android:tag="cockpit:|icon"
+                android:layout_width="34px"
+                android:layout_height="34px"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_dock_back" />
         </LinearLayout>
-
         <!-- Anchor 2: Приложения -->
         <LinearLayout android:tag="cockpit:dockAction|"
             android:id="@+id/dockApps"
@@ -373,6 +351,46 @@
                 android:textSize="10sp" />
         </LinearLayout>
 
+        <!-- Vehicle status -->
+        <LinearLayout android:tag="cockpit:dockBrand|"
+            android:id="@+id/dockVehicle"
+            android:layout_width="@dimen/dock_button_width"
+            android:contentDescription="@string/dock_vehicle_status"
+            android:layout_height="@dimen/dock_button_height"
+            android:background="@drawable/bg_dock_item_v3"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="@dimen/dock_icon_slot"
+                android:layout_height="@dimen/dock_icon_slot">
+
+                <TextView android:tag="cockpit:|accent"
+                    android:id="@+id/tvDockEmblem"
+                    android:layout_width="24px"
+                    android:layout_height="24px"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:background="@drawable/bg_badge_circle"
+                    android:gravity="center"
+                    android:text="E"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <TextView android:tag="cockpit:|accent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4px"
+                android:text="@string/cockpit_wordmark"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <LinearLayout android:tag="cockpit:dockSide|"
             android:id="@+id/dockSystemShade"
             android:layout_width="@dimen/dock_button_width"
@@ -383,7 +401,7 @@
             android:contentDescription="@string/open_system_shade"
             android:focusable="true"
             android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="vertical" android:visibility="gone">
 
             <ImageView android:tag="cockpit:|icon"
                 android:id="@+id/dockSystemShadeIcon"

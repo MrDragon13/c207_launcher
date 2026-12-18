@@ -19,6 +19,19 @@
             android:textColor="@color/text_primary"
             android:textSize="18sp"
             android:textStyle="bold" />
+        <Button
+            android:id="@+id/btnOpenVdLab"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="20px"
+            android:paddingEnd="20px"
+            android:text="VD Lab"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_amber"
+            android:textSize="12sp"
+            android:textStyle="bold" />
         <ImageButton android:tag="cockpit:catalogClose|icon"
             android:id="@+id/btnCloseDiagnostics"
             android:layout_width="56px"

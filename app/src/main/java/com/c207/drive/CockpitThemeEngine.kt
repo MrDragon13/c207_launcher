@@ -121,7 +121,7 @@ class CockpitThemeEngine(root: View) {
                 view, roles[0], roles[1], view.background, (view as? TextView)?.textColors,
                 intArrayOf(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom),
                 (view as? ImageView)?.imageTintList, (view as? TextView)?.typeface, view.foreground,
-                if (view is LinearLayout && roles[0] in setOf("dockBrand", "dockAction", "dockComand", "dockSide")) {
+                if (view is LinearLayout && roles[0] in setOf("dockBrand", "dockAction", "dockComand", "dockSide") && view.childCount >= 2 && view.getChildAt(1) is TextView) {
                     DockActionLayout(view)
                 } else null, view.layoutParams?.height ?: 0, view.layoutParams?.width ?: 0
             )

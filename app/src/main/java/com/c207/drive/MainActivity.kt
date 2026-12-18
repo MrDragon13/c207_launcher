@@ -940,6 +940,33 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<View>(R.id.dockBack).setOnClickListener { view ->
+            overlayHost.setDockKeyFocus(false)
+            motion.pulseAnchorTap(view, motionFrames.modeFor(cockpitStore.state.motionMode))
+            if (!cockpitStore.onBackPressed()) {
+                sendBackToActiveZone()
+            }
+        }
+        val shadeSwipeDetector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val dy = if (e1 != null) e2.y - e1.y else 0f
+                val dx = if (e1 != null) e2.x - e1.x else 0f
+                if (dy > 28f && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f) {
+                    expandSystemShade()
+                    return true
+                }
+                return false
+            }
+        })
+        val shadeTouch = View.OnTouchListener { _, ev -> shadeSwipeDetector.onTouchEvent(ev) }
+        findViewById<View>(R.id.shellDock).setOnTouchListener(shadeTouch)
+        dockIdleClockBar.setOnTouchListener(shadeTouch)
+        findViewById<View>(R.id.btnOpenVdLab)?.setOnClickListener {
+            cockpitStore.dispatch(ShellEvent.ClosePanels)
+            runCatching {
+                startActivity(Intent(this, com.c207.drive.vdlab.VirtualDisplayLabActivity::class.java))
+            }
+        }
         findViewById<View>(R.id.dockComand).setOnClickListener {
             overlayHost.setDockKeyFocus(false)
             commandRouter.dispatch(CockpitCommand.OpenOemComand)
@@ -2888,6 +2915,27 @@ class MainActivity : AppCompatActivity() {
         dockSystemShadeIcon.imageAlpha = if (caps == null) 128 else 255
         dockSystemShadeLabel.setText(label)
         dockSystemShade.contentDescription = getString(R.string.open_system_shade_with_network, getString(label))
+    }
+
+    private fun sendBackToActiveZone() {
+        val activeZone = cockpitStore.state.activeZoneId
+        val activePkg = taskController.activePackageForZone(activeZone)
+        if (activePkg != null) {
+            freeformTasks.bringZonesToFront(this, setOf(activeZone), activeZone)
+        }
+        runCatching {
+            val im = getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager
+            val inject = im.javaClass.getMethod(
+                "injectInputEvent",
+                android.view.InputEvent::class.java,
+                Int::class.javaPrimitiveType
+            )
+            val now = android.os.SystemClock.uptimeMillis()
+            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0)
+            val up = KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0)
+            inject.invoke(im, down, 0)
+            inject.invoke(im, up, 0)
+        }
     }
 
     private fun expandSystemShade() {
