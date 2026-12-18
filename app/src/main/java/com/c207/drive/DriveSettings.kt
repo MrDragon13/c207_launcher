@@ -35,7 +35,8 @@ data class DriveSettings(
     val musicArtworkBackground: Boolean = true,
     val musicArtworkBlur: Boolean? = null,
     val musicArtworkCenter: Boolean? = null,
-    val musicBackgroundTexture: Boolean = false
+    val musicBackgroundTexture: Boolean = false,
+    val activeZoneApps: Set<String> = emptySet()
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
     val showCenteredMusicArtwork: Boolean get() = musicArtworkCenter ?: false
@@ -96,6 +97,7 @@ object DriveSettingsCodec {
         s.musicArtworkBlur?.let { append(",\"musicArtworkBlur\":").append(it) }
         s.musicArtworkCenter?.let { append(",\"musicArtworkCenter\":").append(it) }
         append(",\"musicBackgroundTexture\":").append(s.musicBackgroundTexture)
+        append(",\"activeZoneApps\":\"").append(escape(s.activeZoneApps.sorted().joinToString(","))).append('"')
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
                 .append(escape(content.navPackage)).append('"')
@@ -164,7 +166,13 @@ object DriveSettingsCodec {
             musicArtworkBackground = map["musicArtworkBackground"]?.toBooleanStrictOrNull() ?: fallback.musicArtworkBackground,
             musicArtworkBlur = map["musicArtworkBlur"]?.toBooleanStrictOrNull() ?: fallback.musicArtworkBlur,
             musicArtworkCenter = map["musicArtworkCenter"]?.toBooleanStrictOrNull() ?: fallback.musicArtworkCenter,
-            musicBackgroundTexture = map["musicBackgroundTexture"]?.toBooleanStrictOrNull() ?: fallback.musicBackgroundTexture
+            musicBackgroundTexture = map["musicBackgroundTexture"]?.toBooleanStrictOrNull() ?: fallback.musicBackgroundTexture,
+            activeZoneApps = map["activeZoneApps"]
+                ?.split(',')
+                ?.map(String::trim)
+                ?.filter(String::isNotBlank)
+                ?.toSet()
+                ?: fallback.activeZoneApps
         )
     }
 

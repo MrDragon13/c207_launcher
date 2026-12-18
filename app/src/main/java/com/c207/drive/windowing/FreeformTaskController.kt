@@ -235,7 +235,9 @@ class FreeformTaskController : AppTaskController {
 
     fun isSceneVisible(hostTaskId: Int, expected: Map<String, Pair<String, Rect>>, excluded: Set<Int>): Boolean {
         val snapshots = queryTaskSnapshots()
-        val verified = snapshots.any { it.taskId == hostTaskId && it.isVisible == true } &&
+        if (snapshots.isEmpty()) return expected.isEmpty()
+        val hostVisibleOk = expected.isNotEmpty() || snapshots.any { it.taskId == hostTaskId && it.isVisible == true }
+        val verified = hostVisibleOk &&
             snapshots.none { it.taskId in excluded && it.isVisible != false } &&
             areZonesVisible(expected, snapshots)
         val pending = lastResult
@@ -400,7 +402,17 @@ class FreeformTaskController : AppTaskController {
     private fun isZoneVisible(zoneId: String, placement: Pair<String, Rect>, snapshots: List<TaskSnapshot>): Boolean {
         val (packageName, bounds) = placement
         val task = findZoneTask(snapshots, zoneId, packageName)
-        return task?.isVisible == true && task.bounds == bounds && task.windowingMode == WINDOWING_MODE_FREEFORM
+        return task?.isVisible == true &&
+            boundsNearlyEqual(task.bounds, bounds, tolerancePx = 6) &&
+            task.windowingMode == WINDOWING_MODE_FREEFORM
+    }
+
+    private fun boundsNearlyEqual(actual: Rect?, expected: Rect, tolerancePx: Int): Boolean {
+        if (actual == null) return false
+        return kotlin.math.abs(actual.left - expected.left) <= tolerancePx &&
+            kotlin.math.abs(actual.top - expected.top) <= tolerancePx &&
+            kotlin.math.abs(actual.right - expected.right) <= tolerancePx &&
+            kotlin.math.abs(actual.bottom - expected.bottom) <= tolerancePx
     }
 
     private fun findZoneTask(snapshots: List<TaskSnapshot>, zoneId: String, packageName: String): TaskSnapshot? {

@@ -15,6 +15,14 @@ object BroadcastSanitizer {
     const val ACTION_CAN_RPM = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_ROTATING_SPEED_EVT"
     const val ACTION_CAN_SEATBELT = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_SEATBELT_EVT"
     const val ACTION_KNOB_MOVE = "com.choiceway.eventcenter.EventUtils.ZXW_ORIGINAL_MCU_KEY_FOCUS_MOVE_EVT"
+    const val ACTION_CAN_KEY = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_KEY_EVT"
+    const val EXTRA_CAN_KEY = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_KEY_EVT_EXTRA"
+    const val ACTION_CAN_KEY_NEXT = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_KEY_EVT_NEXT"
+    const val ACTION_CAN_KEY_PREV = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_KEY_EVT_PREV"
+    const val ACTION_CAN_KEY_PLAY_PAUSE = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_KEY_EVT_PLAY_PAUSE"
+    const val ACTION_CAN_WHEEL_TRACK = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_WHEEL_TRACK_EVT"
+    const val ACTION_CAN_SHOW_AIR_INFO = "com.choiceway.eventcenter.CanUtils.CAN_SHOW_AIR_INFO_EVT"
+    const val ACTION_CMD_CAR_AIR = "com.choiceway.eventcenter.EventUtils.CMD_CAR_AIR"
     const val ACTION_WYD_CAR_INFO = "com.szchoiceway.eventcenter.ACTION_WYD_WIDGETS_CAR_INFOR_EVT"
 
     val ALLOWED_INCOMING_ACTIONS = setOf(
@@ -28,6 +36,13 @@ object BroadcastSanitizer {
         ACTION_CAN_RPM,
         ACTION_CAN_SEATBELT,
         ACTION_KNOB_MOVE,
+        ACTION_CAN_KEY,
+        ACTION_CAN_KEY_NEXT,
+        ACTION_CAN_KEY_PREV,
+        ACTION_CAN_KEY_PLAY_PAUSE,
+        ACTION_CAN_WHEEL_TRACK,
+        ACTION_CAN_SHOW_AIR_INFO,
+        ACTION_CMD_CAR_AIR,
         ACTION_WYD_CAR_INFO
     )
 

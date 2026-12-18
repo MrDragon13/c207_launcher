@@ -587,7 +587,7 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         if (state.isSceneTransitionActive) {
             freeformTasks.cancelPendingPlacements()
-            cockpitStore.dispatch(ShellEvent.TransactionUpdated(state.transactionGeneration, TransactionPhase.FAILED, detail = "cockpit_background"))
+            cockpitStore.dispatch(ShellEvent.TransactionUpdated(state.transactionGeneration, TransactionPhase.IDLE, detail = null))
         }
         pendingForegroundRestore?.let(snapBackHandler::removeCallbacks)
         pendingForegroundRestore = null
@@ -613,8 +613,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && cockpitStore.onBackPressed()) {
-            return true
+        when (keyCode) {
+            KeyEvent.KEYCODE_BACK -> if (cockpitStore.onBackPressed()) return true
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                commandRouter.dispatch(CockpitCommand.MediaNext)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                commandRouter.dispatch(CockpitCommand.MediaPrev)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                commandRouter.dispatch(CockpitCommand.MediaPlayPause)
+                return true
+            }
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -814,7 +826,10 @@ class MainActivity : AppCompatActivity() {
             },
             onCanLogEvent = {
                 if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) renderDiagnosticEvents()
-            }
+            },
+            onMediaNext = { commandRouter.dispatch(CockpitCommand.MediaNext) },
+            onMediaPrev = { commandRouter.dispatch(CockpitCommand.MediaPrev) },
+            onMediaPlayPause = { commandRouter.dispatch(CockpitCommand.MediaPlayPause) }
         )
     }
 
@@ -1977,7 +1992,7 @@ class MainActivity : AppCompatActivity() {
             freeformTasks.restoreRunningZones(this, expected, cockpitStore.state.activeZoneId)
         }
         cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.VERIFYING))
-        awaitSceneWindows(generation, timeoutMs = 850L, check = { freeformTasks.areZonesVisible(expected) }) { visible ->
+        awaitSceneWindows(generation, timeoutMs = 1800L, check = { freeformTasks.areZonesVisible(expected) }) { visible ->
             if (visible) updateSceneLayout(profile)
             cockpitStore.dispatch(
                 ShellEvent.TransactionUpdated(
@@ -2202,10 +2217,23 @@ class MainActivity : AppCompatActivity() {
         val previousWindows = expectedSceneWindows(previousProfile)
         val configuredWindows = expectedSceneWindows(profile)
         val directZone = openingZoneInPlace?.takeIf { it in configuredWindows }
-        val previous = if (directZone != null) freeformTasks.visibleSceneWindows(previousWindows) else previousWindows
-        val expected = if (directZone != null) {
-            configuredWindows.filterKeys { it == directZone || it in previous }
-        } else configuredWindows
+        val explicitTargetZone = when (origin) {
+            is CockpitCommand.OpenApp -> (origin.destination as? Destination.Zone)?.zoneId
+            is CockpitCommand.ReturnToMusic -> "media"
+            is CockpitCommand.MaximizeZone -> origin.zoneId
+            else -> null
+        }
+        val previousVisible = freeformTasks.visibleSceneWindows(previousWindows)
+        val previous = if (directZone != null) previousVisible else previousWindows
+        val expected = when {
+            directZone != null -> configuredWindows.filterKeys { it == directZone || it in previous }
+            explicitTargetZone != null -> configuredWindows.filterKeys {
+                it == explicitTargetZone || it in previousVisible || it in settings.activeZoneApps
+            }
+            else -> configuredWindows.filterKeys {
+                it in previousVisible || it in settings.activeZoneApps
+            }
+        }
         val focusZone = directZone ?: cockpitStore.state.activeZoneId.takeIf { it in expected }
             ?: expected.keys.firstOrNull().orEmpty()
         cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.APPLYING))
@@ -2275,7 +2303,8 @@ class MainActivity : AppCompatActivity() {
                         activeProfileId = profile.id,
                         lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
                         customPrimaryPercent = draft?.primaryPercent?.takeIf { profile.id == BuiltInProfiles.ID_CUSTOM }
-                            ?: settings.customPrimaryPercent
+                            ?: settings.customPrimaryPercent,
+                        activeZoneApps = expected.keys.toSet()
                     )
                     settingsStore.save(settings)
                 }
@@ -2320,15 +2349,15 @@ class MainActivity : AppCompatActivity() {
             updateDiagnosticsView()
         }
         if (batched == null) {
-            awaitSceneWindows(generation, timeoutMs = 1600L, check, finish)
+            awaitSceneWindows(generation, timeoutMs = 3200L, check, finish)
         } else {
-            awaitSceneWindows(generation, timeoutMs = 420L, check) { verified ->
+            awaitSceneWindows(generation, timeoutMs = 1200L, check) { verified ->
                 if (verified || requestedLayout != layoutSnapshot) {
                     finish(verified)
                 } else {
                     freeformTasks.disableSceneBatching()
                     traceScene("C207.scene.batchFallback") { applySequentially() }
-                    awaitSceneWindows(generation, timeoutMs = 1600L, check, finish)
+                    awaitSceneWindows(generation, timeoutMs = 3200L, check, finish)
                 }
             }
         }

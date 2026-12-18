@@ -20,7 +20,10 @@ class EventCenterBridge(
     private val onCameraStarted: () -> Unit = {},
     private val onCameraClosed: () -> Unit,
     private val onKnobRotate: (direction: Int) -> Unit,
-    private val onCanLogEvent: (String) -> Unit
+    private val onCanLogEvent: (String) -> Unit,
+    private val onMediaNext: () -> Unit = {},
+    private val onMediaPrev: () -> Unit = {},
+    private val onMediaPlayPause: () -> Unit = {}
 ) {
     companion object {
         const val ACTION_SWITCH_ORIGINACAR = BroadcastSanitizer.ACTION_SWITCH_ORIGINACAR
@@ -121,6 +124,40 @@ class EventCenterBridge(
                     val dir = BroadcastSanitizer.sanitizeKnobDirection(rawDir)
                     if (dir != 0) onKnobRotate(dir)
                 }
+                BroadcastSanitizer.ACTION_CAN_KEY_NEXT -> onMediaNext()
+                BroadcastSanitizer.ACTION_CAN_KEY_PREV -> onMediaPrev()
+                BroadcastSanitizer.ACTION_CAN_KEY_PLAY_PAUSE -> onMediaPlayPause()
+                BroadcastSanitizer.ACTION_CAN_KEY -> {
+                    val extras = intent.extras
+                    val rawStr = extras?.getString(BroadcastSanitizer.EXTRA_CAN_KEY).orEmpty().uppercase()
+                    val rawInt = runCatching { intent.getIntExtra(BroadcastSanitizer.EXTRA_CAN_KEY, -1) }.getOrDefault(-1)
+                    when {
+                        rawStr.contains("NEXT") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> onMediaNext()
+                        rawStr.contains("PREV") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onMediaPrev()
+                        rawStr.contains("PLAY") || rawStr.contains("PAUSE") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> onMediaPlayPause()
+                    }
+                }
+                BroadcastSanitizer.ACTION_WYD_CAR_INFO -> {
+                    // Best-effort numeric extraction for ZXW widget car info broadcasts (also logged in Diagnostics)
+                    val extras = intent.extras
+                    if (extras != null) {
+                        for (k in extras.keySet()) {
+                            val kl = k.lowercase()
+                            val v = runCatching { extras.get(k) }.getOrNull()
+                            val num = (v as? Number)?.toInt()
+                            if (num != null) {
+                                when {
+                                    kl.contains("speed") && !kl.contains("rotat") -> {
+                                        BroadcastSanitizer.sanitizeSpeed(num)?.let { onCanUpdated(CanReading.Speed(it)) }
+                                    }
+                                    kl.contains("rotat") || kl.contains("rpm") -> {
+                                        BroadcastSanitizer.sanitizeRpm(num)?.let { onCanUpdated(CanReading.Rpm(it)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -131,7 +168,7 @@ class EventCenterBridge(
             BroadcastSanitizer.ALLOWED_INCOMING_ACTIONS.forEach { addAction(it) }
         }
         context.registerReceiver(
-            receiver, filter, "android.permission.INTERNAL_SYSTEM_WINDOW", null, Context.RECEIVER_EXPORTED
+            receiver, filter, Context.RECEIVER_EXPORTED
         )
         registered = true
         if (audioManager != null) {
