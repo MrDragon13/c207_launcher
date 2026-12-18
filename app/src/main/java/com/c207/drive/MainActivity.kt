@@ -246,6 +246,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvZone3CanStatus: TextView
     private lateinit var tvDiagnosticEvents: TextView
     private lateinit var tvDiagnosticsInfo: TextView
+    private var lastDiagReport: java.io.File? = null
 
     // Quick Controls Views
     private lateinit var btnToggleStartup: Button
@@ -987,6 +988,8 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, com.c207.drive.vdlab.VirtualDisplayLabActivity::class.java))
             }
         }
+        findViewById<View>(R.id.btnSaveDiagLog)?.setOnClickListener { exportDiagnostics(shareAfter = false) }
+        findViewById<View>(R.id.btnShareDiagLog)?.setOnClickListener { exportDiagnostics(shareAfter = true) }
         findViewById<View>(R.id.dockComand).setOnClickListener {
             overlayHost.setDockKeyFocus(false)
             commandRouter.dispatch(CockpitCommand.OpenOemComand)
@@ -3060,6 +3063,46 @@ class MainActivity : AppCompatActivity() {
             val up = KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0)
             inject.invoke(im, down, 0)
             inject.invoke(im, up, 0)
+        }
+    }
+
+    private fun exportDiagnostics(shareAfter: Boolean) {
+        val existing = lastDiagReport?.takeIf { shareAfter && it.exists() }
+        if (existing != null) {
+            shareDiagFile(existing)
+            return
+        }
+        updateDiagnosticsView()
+        val summary = tvDiagnosticsInfo.text?.toString().orEmpty()
+        val events = tvDiagnosticEvents.text?.toString().orEmpty()
+        val vdSummary = if (useVirtualDisplay) vdHost.diagnosticsSummary() else "FREEFORM"
+        Toast.makeText(this, "Сбор диагностики...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val result = runCatching {
+                DiagnosticsExporter.collectAndSave(this, summary, events, vdSummary)
+            }
+            runOnUiThread {
+                result.onSuccess { rep ->
+                    lastDiagReport = rep.shareFile
+                    val kb = (rep.sizeBytes / 1024L).coerceAtLeast(1L)
+                    val where = if (rep.downloadsPath != null) "Download/${rep.shareFile.name}" else rep.shareFile.name
+                    val ksuShort = if (rep.ksuUidOutput.contains("uid=0")) "ksu: root OK" else "ksu: ${rep.ksuUidOutput.take(28)}"
+                    Toast.makeText(this, "Лог ${kb} КБ → $where ($ksuShort)", Toast.LENGTH_LONG).show()
+                    if (shareAfter) shareDiagFile(rep.shareFile)
+                }.onFailure { err ->
+                    Toast.makeText(this, "Ошибка сбора лога: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun shareDiagFile(file: java.io.File) {
+        runCatching {
+            val intent = DiagnosticsExporter.buildShareIntent(this, file)
+            cockpitStore.dispatch(ShellEvent.ClosePanels)
+            startActivity(Intent.createChooser(intent, "Отправить лог диагностики"))
+        }.onFailure { err ->
+            Toast.makeText(this, "Не удалось открыть отправку: ${err.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
