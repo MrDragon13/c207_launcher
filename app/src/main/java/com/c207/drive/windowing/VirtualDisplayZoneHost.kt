@@ -1,0 +1,505 @@
+package com.c207.drive.windowing
+
+import android.app.ActivityOptions
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.hardware.input.InputManager
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.InputEvent
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+
+/**
+ * Hosts real Android apps inside rounded SurfaceViews backed by trusted VirtualDisplays.
+ * Requires android.uid.system (UID 1000). Eliminates Freeform caption bars, drag handles,
+ * C207ZoneFrames overlays, and cross-window z-order/focus glitches.
+ */
+class VirtualDisplayZoneHost(
+    private val context: Context,
+    private val parentContainer: FrameLayout,
+    private val onZoneTouched: (zoneId: String) -> Unit,
+    private val onZoneClosed: (zoneId: String) -> Unit = {}
+) {
+    companion object {
+        private const val FLAG_PUBLIC = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+        private const val FLAG_OWN_CONTENT_ONLY = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        private const val FLAG_SUPPORTS_TOUCH = 1 shl 6
+        private const val FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
+        private const val FLAG_TRUSTED = 1 shl 10
+        private const val FLAG_OWN_FOCUS = 1 shl 14
+        private const val INJECT_INPUT_EVENT_MODE_ASYNC = 0
+        private const val DEFAULT_CORNER_RADIUS_PX = 26f
+    }
+
+    private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    private val inputManager = context.getSystemService(Context.INPUT_SERVICE) as InputManager
+    private val densityDpi = context.resources.displayMetrics.densityDpi
+
+    private val setDisplayIdMethod by lazy {
+        runCatching {
+            InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+        }.getOrNull()
+    }
+
+    private val injectInputEventMethod by lazy {
+        runCatching {
+            inputManager.javaClass.getMethod(
+                "injectInputEvent",
+                InputEvent::class.java,
+                Int::class.javaPrimitiveType
+            )
+        }.getOrNull()
+    }
+
+    private var cornerRadiusPx = DEFAULT_CORNER_RADIUS_PX
+    private var borderColor = Color.argb(96, 196, 167, 122)
+    private var borderStrokePx = 2
+    private val zones = LinkedHashMap<String, ZoneHolder>()
+
+    private inner class ZoneHolder(val zoneId: String) {
+        val borderDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setColor(Color.TRANSPARENT)
+            setStroke(borderStrokePx, borderColor)
+        }
+
+        val container = FrameLayout(context).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#0B0F14"))
+            foreground = borderDrawable
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+                }
+            }
+            clipToOutline = true
+        }
+
+        val surfaceView = SurfaceView(context).apply {
+            setZOrderOnTop(false)
+            setOnTouchListener { _, event -> forwardTouch(this@ZoneHolder, event) }
+        }
+
+        var virtualDisplay: VirtualDisplay? = null
+        var displayId: Int = -1
+        var surfaceW = 0
+        var surfaceH = 0
+        var activePackage: String? = null
+        var activeActivity: String? = null
+        var lastBounds: Rect? = null
+        var pendingLaunch = false
+        var lastError: String? = null
+
+        init {
+            container.addView(
+                surfaceView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    val w = surfaceView.width.coerceAtLeast(1)
+                    val h = surfaceView.height.coerceAtLeast(1)
+                    surfaceW = w
+                    surfaceH = h
+                    ensureVirtualDisplay(this@ZoneHolder, holder, w, h)
+                    if (pendingLaunch) {
+                        val pkg = activePackage
+                        val act = activeActivity
+                        pendingLaunch = false
+                        if (pkg != null) launchOnDisplay(this@ZoneHolder, pkg, act)
+                    }
+                }
+
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    if (width <= 0 || height <= 0) return
+                    val changed = width != surfaceW || height != surfaceH
+                    surfaceW = width
+                    surfaceH = height
+                    val vd = virtualDisplay
+                    if (vd == null) {
+                        ensureVirtualDisplay(this@ZoneHolder, holder, width, height)
+                    } else {
+                        runCatching { vd.setSurface(holder.surface) }
+                        if (changed) {
+                            runCatching { vd.resize(width, height, densityDpi) }
+                                .onFailure { lastError = "resize:${it.javaClass.simpleName}" }
+                        }
+                    }
+                    if (pendingLaunch) {
+                        val pkg = activePackage
+                        val act = activeActivity
+                        pendingLaunch = false
+                        if (pkg != null) launchOnDisplay(this@ZoneHolder, pkg, act)
+                    }
+                }
+
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    runCatching { virtualDisplay?.setSurface(null) }
+                }
+            })
+            parentContainer.addView(
+                container,
+                FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START)
+            )
+        }
+    }
+
+    private fun getOrCreateZone(zoneId: String): ZoneHolder =
+        zones.getOrPut(zoneId) { ZoneHolder(zoneId) }
+
+    fun setBorderStyle(color: Int, radiusPx: Float = DEFAULT_CORNER_RADIUS_PX, strokePx: Int = 2) {
+        borderColor = color
+        cornerRadiusPx = radiusPx
+        borderStrokePx = strokePx
+        for (holder in zones.values) {
+            holder.borderDrawable.cornerRadius = radiusPx
+            holder.borderDrawable.setStroke(strokePx, color)
+            holder.container.invalidateOutline()
+        }
+    }
+
+    fun applyZones(
+        expected: Map<String, Pair<String, Rect>>,
+        activities: Map<String, String?> = emptyMap(),
+        forceRelaunchZones: Set<String> = emptySet()
+    ): Map<String, TaskPlacementResult> {
+        val parentLoc = IntArray(2)
+        parentContainer.getLocationOnScreen(parentLoc)
+        val offsetX = parentLoc[0]
+        val offsetY = parentLoc[1]
+        val results = LinkedHashMap<String, TaskPlacementResult>()
+
+        // Hide zones not in expected (keep VD alive for instant resume).
+        for ((zoneId, holder) in zones) {
+            if (zoneId !in expected) {
+                holder.container.visibility = View.GONE
+            }
+        }
+
+        for ((zoneId, spec) in expected) {
+            val (pkg, bounds) = spec
+            val holder = getOrCreateZone(zoneId)
+            val activityName = activities[zoneId]
+            val localLeft = (bounds.left - offsetX).coerceAtLeast(0)
+            val localTop = (bounds.top - offsetY).coerceAtLeast(0)
+            val targetW = bounds.width().coerceAtLeast(1)
+            val targetH = bounds.height().coerceAtLeast(1)
+
+            val lp = holder.container.layoutParams as FrameLayout.LayoutParams
+            if (lp.width != targetW || lp.height != targetH || lp.leftMargin != localLeft || lp.topMargin != localTop) {
+                lp.width = targetW
+                lp.height = targetH
+                lp.leftMargin = localLeft
+                lp.topMargin = localTop
+                holder.container.layoutParams = lp
+            }
+            val needsLaunch = holder.activePackage != pkg ||
+                zoneId in forceRelaunchZones ||
+                (holder.displayId <= 0)
+            holder.activePackage = pkg
+            holder.activeActivity = activityName
+            holder.lastBounds = Rect(bounds)
+
+            val wasGone = holder.container.visibility != View.VISIBLE
+            if (wasGone) holder.container.visibility = View.VISIBLE
+
+            val ok = if (holder.virtualDisplay != null && holder.displayId > 0) {
+                if (holder.surfaceW != targetW || holder.surfaceH != targetH) {
+                    runCatching { holder.virtualDisplay?.resize(targetW, targetH, densityDpi) }
+                }
+                if (needsLaunch || wasGone) {
+                    launchOnDisplay(holder, pkg, activityName)
+                } else {
+                    true
+                }
+            } else {
+                holder.pendingLaunch = true
+                true
+            }
+
+            results[zoneId] = TaskPlacementResult(
+                zoneId = zoneId,
+                packageName = pkg,
+                taskId = holder.displayId.takeIf { it > 0 },
+                requested = Rect(bounds),
+                observed = Rect(bounds),
+                observedWindowingMode = 1,
+                success = ok,
+                error = holder.lastError,
+                phase = if (ok) PlacementPhase.VERIFIED else PlacementPhase.FAILED
+            )
+        }
+        return results
+    }
+
+    fun hideZone(zoneId: String) {
+        zones[zoneId]?.container?.visibility = View.GONE
+    }
+
+    fun hideAll() {
+        for (holder in zones.values) {
+            holder.container.visibility = View.GONE
+        }
+    }
+
+    fun setContainersVisible(visible: Boolean, activeZones: Set<String>) {
+        for ((zoneId, holder) in zones) {
+            holder.container.visibility = if (visible && zoneId in activeZones) View.VISIBLE else View.GONE
+        }
+    }
+
+    fun activePackageForZone(zoneId: String): String? =
+        zones[zoneId]?.takeIf { it.container.visibility == View.VISIBLE }?.activePackage
+
+    fun displayIdForZone(zoneId: String): Int =
+        zones[zoneId]?.displayId ?: -1
+
+    fun isZoneVisible(zoneId: String, packageName: String): Boolean {
+        val holder = zones[zoneId] ?: return false
+        return holder.container.visibility == View.VISIBLE && holder.activePackage == packageName
+    }
+
+    fun visibleZones(expected: Map<String, Pair<String, Rect>>): Set<String> =
+        expected.keys.filterTo(LinkedHashSet()) { zoneId ->
+            val pkg = expected.getValue(zoneId).first
+            isZoneVisible(zoneId, pkg)
+        }
+
+    fun sendKey(zoneId: String, keyCode: Int): Boolean {
+        val holder = zones[zoneId] ?: return false
+        val vdId = holder.displayId
+        if (vdId <= 0) return false
+        val setter = setDisplayIdMethod ?: return false
+        val injector = injectInputEventMethod ?: return false
+        return runCatching {
+            val now = SystemClock.uptimeMillis()
+            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+            val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+            setter.invoke(down, vdId)
+            setter.invoke(up, vdId)
+            injector.invoke(inputManager, down, INJECT_INPUT_EVENT_MODE_ASYNC)
+            injector.invoke(inputManager, up, INJECT_INPUT_EVENT_MODE_ASYNC)
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                parentContainer.postDelayed({ hideIfEmpty(zoneId) }, 450L)
+            }
+            true
+        }.onFailure {
+            holder.lastError = "key:${it.javaClass.simpleName}"
+        }.getOrDefault(false)
+    }
+
+    /** Hides any visible zone container whose VirtualDisplay no longer hosts an Activity task. */
+    fun hideEmptyZones(): Set<String> {
+        val closed = LinkedHashSet<String>()
+        for (zoneId in zones.keys.toList()) {
+            if (hideIfEmpty(zoneId)) closed += zoneId
+        }
+        return closed
+    }
+
+    private fun hideIfEmpty(zoneId: String): Boolean {
+        val holder = zones[zoneId] ?: return false
+        val vdId = holder.displayId
+        if (holder.container.visibility != View.VISIBLE || vdId <= 0) return false
+        if (hasTaskOnDisplay(vdId)) return false
+        holder.container.visibility = View.GONE
+        holder.activePackage = null
+        onZoneClosed(zoneId)
+        return true
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun hasTaskOnDisplay(displayId: Int): Boolean {
+        val result = runCatching {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null) ?: return@runCatching true
+            val getTasks = service.javaClass.getMethod(
+                "getTasks",
+                Int::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            )
+            val rawTasks = getTasks.invoke(service, 40, false, false, displayId) as? List<*> ?: return@runCatching true
+            rawTasks.any { info ->
+                if (info == null) return@any false
+                runCatching { info.javaClass.getField("displayId").getInt(info) == displayId }.getOrDefault(true)
+            }
+        }
+        return result.getOrDefault(true)
+    }
+
+    fun diagnosticsSummary(): String {
+        if (zones.isEmpty()) return "VD: none"
+        return zones.values.joinToString(" | ") { h ->
+            val vis = if (h.container.visibility == View.VISIBLE) "VIS" else "HIDE"
+            "${h.zoneId}:VD#${h.displayId}($vis,${h.activePackage ?: "-"},${h.surfaceW}x${h.surfaceH})"
+        }
+    }
+
+    fun lastPlacementResult(zoneId: String? = null): TaskPlacementResult? {
+        val holder = (zoneId?.let { zones[it] } ?: zones.values.firstOrNull { it.activePackage != null })
+            ?: return null
+        val pkg = holder.activePackage ?: return null
+        val bounds = holder.lastBounds ?: Rect()
+        return TaskPlacementResult(
+            zoneId = holder.zoneId,
+            packageName = pkg,
+            taskId = holder.displayId.takeIf { it > 0 },
+            requested = bounds,
+            observed = bounds,
+            observedWindowingMode = 1,
+            success = holder.lastError == null,
+            error = holder.lastError,
+            phase = if (holder.lastError == null) PlacementPhase.VERIFIED else PlacementPhase.DEGRADED
+        )
+    }
+
+    fun release() {
+        for (holder in zones.values) {
+            runCatching { holder.virtualDisplay?.release() }
+            holder.virtualDisplay = null
+            holder.displayId = -1
+            holder.activePackage = null
+            holder.pendingLaunch = false
+            runCatching { parentContainer.removeView(holder.container) }
+        }
+        zones.clear()
+    }
+
+    private fun ensureVirtualDisplay(holder: ZoneHolder, surfaceHolder: SurfaceHolder, w: Int, h: Int) {
+        if (holder.virtualDisplay != null) return
+        val fullFlags = FLAG_PUBLIC or FLAG_OWN_CONTENT_ONLY or FLAG_SUPPORTS_TOUCH or
+            FLAG_DESTROY_CONTENT_ON_REMOVAL or FLAG_TRUSTED or FLAG_OWN_FOCUS
+        val fallbackFlags = FLAG_PUBLIC or FLAG_OWN_CONTENT_ONLY or FLAG_SUPPORTS_TOUCH or
+            FLAG_DESTROY_CONTENT_ON_REMOVAL or FLAG_TRUSTED
+
+        val vd = runCatching {
+            displayManager.createVirtualDisplay(
+                "C207_${holder.zoneId}", w, h, densityDpi, surfaceHolder.surface, fullFlags
+            )
+        }.getOrElse {
+            runCatching {
+                displayManager.createVirtualDisplay(
+                    "C207_${holder.zoneId}", w, h, densityDpi, surfaceHolder.surface, fallbackFlags
+                )
+            }.onFailure { err ->
+                holder.lastError = "createVD:${err.javaClass.simpleName}"
+            }.getOrNull()
+        }
+        if (vd != null) {
+            holder.virtualDisplay = vd
+            holder.displayId = vd.display.displayId
+            holder.lastError = null
+        }
+    }
+
+    private fun launchOnDisplay(holder: ZoneHolder, packageName: String, activityName: String?): Boolean {
+        val vdId = holder.displayId
+        if (vdId <= 0) {
+            holder.pendingLaunch = true
+            return true
+        }
+        val intent = if (!activityName.isNullOrBlank()) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setClassName(packageName, activityName)
+            }
+        } else {
+            context.packageManager.getLaunchIntentForPackage(packageName)
+                ?: run {
+                    holder.lastError = "noLaunchIntent:$packageName"
+                    return false
+                }
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+
+        // If the app already has a task on display 0 or another display, attempt to move it first
+        // so singleTask/singleTop apps appear cleanly on this VirtualDisplay.
+        tryMoveExistingTaskToDisplay(packageName, vdId)
+
+        val options = ActivityOptions.makeBasic()
+        options.launchDisplayId = vdId
+        return runCatching {
+            context.startActivity(intent, options.toBundle())
+            holder.lastError = null
+            true
+        }.onFailure {
+            holder.lastError = "launch:${it.javaClass.simpleName}"
+        }.getOrDefault(false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun tryMoveExistingTaskToDisplay(packageName: String, targetDisplayId: Int) {
+        runCatching {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null) ?: return
+            val getTasks = runCatching {
+                service.javaClass.getMethod(
+                    "getTasks",
+                    Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )
+            }.getOrNull() ?: return
+            val rawTasks = getTasks.invoke(service, 40, false, false, -1) as? List<*> ?: return
+            val moveMethod = service.javaClass.getMethod(
+                "moveRootTaskToDisplay",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            )
+            for (info in rawTasks) {
+                if (info == null) continue
+                val basePkg = runCatching {
+                    (info.javaClass.getField("baseActivity").get(info) as? android.content.ComponentName)?.packageName
+                }.getOrNull()
+                if (basePkg != packageName) continue
+                val tid = info.javaClass.getField("taskId").getInt(info)
+                val curDisplay = runCatching { info.javaClass.getField("displayId").getInt(info) }.getOrDefault(-1)
+                if (curDisplay != targetDisplayId) {
+                    runCatching { moveMethod.invoke(service, tid, targetDisplayId) }
+                }
+                break
+            }
+        }
+    }
+
+    private fun forwardTouch(holder: ZoneHolder, event: MotionEvent): Boolean {
+        val vdId = holder.displayId
+        if (vdId <= 0) return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            onZoneTouched(holder.zoneId)
+        }
+        val setter = setDisplayIdMethod ?: return false
+        val injector = injectInputEventMethod ?: return false
+        val copy = MotionEvent.obtain(event)
+        return try {
+            setter.invoke(copy, vdId)
+            injector.invoke(inputManager, copy, INJECT_INPUT_EVENT_MODE_ASYNC)
+            true
+        } catch (err: Throwable) {
+            holder.lastError = "touch:${err.javaClass.simpleName}"
+            false
+        } finally {
+            copy.recycle()
+        }
+    }
+}

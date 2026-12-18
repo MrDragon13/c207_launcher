@@ -13,6 +13,7 @@ enum class AccentTheme(val hexColor: Int) {
     POLAR_WHITE(0xFFEDF1F3.toInt())
 }
 enum class SpeedSource { AUTO_CAN_GPS, GPS_ONLY, HIDDEN }
+enum class WindowHostMode { VIRTUAL_DISPLAY, FREEFORM }
 
 data class DriveSettings(
     val startupMode: StartupMode = StartupMode.DASHBOARD,
@@ -36,7 +37,8 @@ data class DriveSettings(
     val musicArtworkBlur: Boolean? = null,
     val musicArtworkCenter: Boolean? = null,
     val musicBackgroundTexture: Boolean = false,
-    val activeZoneApps: Set<String> = emptySet()
+    val activeZoneApps: Set<String> = emptySet(),
+    val windowHostMode: WindowHostMode = WindowHostMode.VIRTUAL_DISPLAY
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
     val showCenteredMusicArtwork: Boolean get() = musicArtworkCenter ?: false
@@ -98,6 +100,7 @@ object DriveSettingsCodec {
         s.musicArtworkCenter?.let { append(",\"musicArtworkCenter\":").append(it) }
         append(",\"musicBackgroundTexture\":").append(s.musicBackgroundTexture)
         append(",\"activeZoneApps\":\"").append(escape(s.activeZoneApps.sorted().joinToString(","))).append('"')
+        append(",\"windowHostMode\":\"").append(s.windowHostMode.name).append('"')
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
                 .append(escape(content.navPackage)).append('"')
@@ -172,7 +175,8 @@ object DriveSettingsCodec {
                 ?.map(String::trim)
                 ?.filter(String::isNotBlank)
                 ?.toSet()
-                ?: fallback.activeZoneApps
+                ?: fallback.activeZoneApps,
+            windowHostMode = parseEnum(map["windowHostMode"], fallback.windowHostMode)
         )
     }
 

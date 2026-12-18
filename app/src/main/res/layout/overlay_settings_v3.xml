@@ -366,6 +366,19 @@
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnToggleWindowHost"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Окна: VirtualDisplay"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <TextView android:tag="cockpit:|secondary"
