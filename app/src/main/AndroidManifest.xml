@@ -21,6 +21,13 @@
         android:theme="@style/Theme.AppCompat.NoActionBar">
 
         <activity
+            android:name=".vdlab.VirtualDisplayLabActivity"
+            android:exported="true"
+            android:label="VD Lab"
+            android:screenOrientation="landscape"
+            android:resizeableActivity="false" />
+
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true"
