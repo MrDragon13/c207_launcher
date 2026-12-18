@@ -184,9 +184,8 @@ class CockpitThemeEngine(root: View) {
                 }
                 view.setModernArtwork(artwork.takeIf { modern })
                 if (binding.surface == "carWidget") {
-                    view.layoutParams = view.layoutParams.apply {
-                        height = if (modern) 260 else binding.viewHeight
-                    }
+                    // Preserve layout_weight/height so car floor reflection aligns with carStage light pool.
+                    view.requestLayout()
                 }
             } else if (binding.surface.isNotEmpty()) {
                 // The root padding follows display insets independently of the theme.

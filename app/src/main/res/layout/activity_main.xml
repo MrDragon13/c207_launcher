@@ -45,71 +45,265 @@
 
             <include layout="@layout/view_media_companion" />
 
-            <!-- Zone 3 (25% in 50/25/25): Compact C207 Vehicle Widget -->
+            <!-- Zone 3 (25% in 50/25/25): Unified C207 Telemetry + Climate + Floor-Aligned Car -->
             <LinearLayout android:tag="cockpit:widget|"
                 android:id="@+id/vehicleZoneCard"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:background="@drawable/bg_zone_card"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="vertical"
-                android:padding="22px"
+                android:paddingStart="20px"
+                android:paddingTop="18px"
+                android:paddingEnd="20px"
+                android:paddingBottom="16px"
                 android:visibility="gone">
 
-                <TextView android:tag="cockpit:|accent"
-                    android:layout_width="wrap_content"
+                <!-- Header: E Coupé + Gear Badge -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.08"
-                    android:text="АВТОМОБИЛЬ"
-                    android:textColor="@color/accent_amber"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <TextView android:tag="cockpit:|primary"
-                    android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView android:tag="cockpit:|accent"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.08"
+                            android:text="АВТОМОБИЛЬ"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <TextView android:tag="cockpit:|primary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_name"
+                            android:textColor="@color/text_primary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView android:tag="cockpit:vehicleStatus|accent"
+                        android:id="@+id/tvZone3Gear"
+                        android:layout_width="56px"
+                        android:layout_height="44px"
+                        android:gravity="center"
+                        android:text="—"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- 2x2 Telemetry Grid -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4px"
-                    android:text="@string/app_name"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="12px"
+                    android:orientation="horizontal">
 
+                    <LinearLayout android:tag="cockpit:vehicleStatus|"
+                        android:layout_width="0dp"
+                        android:layout_height="76px"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingStart="14px"
+                        android:paddingEnd="10px">
+                        <TextView android:tag="cockpit:|secondary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Скорость"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="9sp" />
+                        <TextView android:tag="cockpit:|primary"
+                            android:id="@+id/tvZone3Speed"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:textColor="@color/text_primary"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:tag="cockpit:vehicleStatus|"
+                        android:layout_width="0dp"
+                        android:layout_height="76px"
+                        android:layout_marginStart="8px"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingStart="14px"
+                        android:paddingEnd="10px">
+                        <TextView android:tag="cockpit:|secondary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Обороты"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="9sp" />
+                        <TextView android:tag="cockpit:|primary"
+                            android:id="@+id/tvZone3Rpm"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:textColor="@color/text_primary"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8px"
+                    android:orientation="horizontal">
+
+                    <LinearLayout android:tag="cockpit:vehicleStatus|"
+                        android:layout_width="0dp"
+                        android:layout_height="70px"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingStart="14px"
+                        android:paddingEnd="10px">
+                        <TextView android:tag="cockpit:|secondary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ОЖ / Улица"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="9sp" />
+                        <TextView android:tag="cockpit:|primary"
+                            android:id="@+id/tvZone3Temps"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="— / —"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:tag="cockpit:vehicleStatus|"
+                        android:layout_width="0dp"
+                        android:layout_height="70px"
+                        android:layout_marginStart="8px"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingStart="14px"
+                        android:paddingEnd="10px">
+                        <TextView android:tag="cockpit:|secondary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="АКБ / Бак"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="9sp" />
+                        <TextView android:tag="cockpit:|primary"
+                            android:id="@+id/tvZone3Power"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="— / —"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Compact Climate Control Strip -->
+                <LinearLayout android:tag="cockpit:vehicleStatus|"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8px"
+                    android:orientation="vertical"
+                    android:paddingStart="14px"
+                    android:paddingTop="10px"
+                    android:paddingEnd="14px"
+                    android:paddingBottom="10px">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView android:tag="cockpit:|primary"
+                            android:id="@+id/tvZone3ClimL"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—°"
+                            android:textColor="@color/text_primary"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12px"
+                            android:layout_marginEnd="12px"
+                            android:layout_weight="1"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical">
+
+                            <TextView android:tag="cockpit:|secondary"
+                                android:id="@+id/tvZone3ClimStatus"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Климат: ожидание CAN"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="9sp" />
+
+                            <ProgressBar
+                                android:id="@+id/pbZone3ClimFan"
+                                style="?android:attr/progressBarStyleHorizontal"
+                                android:layout_width="match_parent"
+                                android:layout_height="6px"
+                                android:layout_marginTop="5px"
+                                android:max="12"
+                                android:progress="0" />
+                        </LinearLayout>
+
+                        <TextView android:tag="cockpit:|primary"
+                            android:id="@+id/tvZone3ClimR"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—°"
+                            android:textColor="@color/text_primary"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Car positioned in the lower zone so its floor reflection meets the carStage light pool -->
                 <com.c207.drive.CarRenderView android:tag="cockpit:carWidget|"
                     android:layout_width="match_parent"
-                    android:layout_height="185px"
-                    android:layout_marginTop="20px"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="12px"
+                    android:layout_weight="1"
                     android:importantForAccessibility="no"
                     android:scaleType="fitCenter"
+                    android:translationY="42px"
                     android:src="@drawable/navigation_e_coupe" />
 
-                <TextView android:tag="cockpit:vehicleStatus|secondary"
+                <!-- Subtle bottom status line below the floor light pool -->
+                <TextView android:tag="cockpit:|secondary"
                     android:id="@+id/tvZone3CanStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16px"
+                    android:layout_marginTop="4px"
+                    android:ellipsize="end"
                     android:gravity="center"
-                    android:paddingStart="16px"
-                    android:paddingEnd="16px"
-                    android:paddingTop="10px"
-                    android:paddingBottom="10px"
-                    android:text="@string/vehicle_no_data"
+                    android:maxLines="1"
+                    android:text="Ручник: —  •  Двери: ожидание CAN"
                     android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1" />
-
-                <Button android:tag="cockpit:catalogFooter|primary"
-                    android:id="@+id/btnZone3VehicleCenter"
-                    android:layout_width="match_parent"
-                    android:layout_height="88px"
-                    android:background="@drawable/bg_tile_oem"
-                    android:focusable="true"
-                    android:text="Открыть автомобиль"
-                    android:textAllCaps="false"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                    android:textSize="10sp" />
             </LinearLayout>
         </FrameLayout>
 

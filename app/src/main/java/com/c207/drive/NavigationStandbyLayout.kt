@@ -42,7 +42,8 @@ class NavigationStandbyLayout(context: Context, attrs: AttributeSet?) : LinearLa
         place(title, paddingLeft, paddingTop)
         place(artwork, paddingLeft, paddingTop + title.measuredHeight)
         val contentWidth = width - paddingLeft - paddingRight
-        val controlsLeft = if (contentWidth >= 1300) width - paddingRight - controls.measuredWidth
+        // Only offset controls to the right on full-width Focus 100%; center cleanly in 70/30 & 50/25/25.
+        val controlsLeft = if (contentWidth >= 1800) width - paddingRight - controls.measuredWidth
             else paddingLeft + (contentWidth - controls.measuredWidth) / 2
         place(controls, controlsLeft, height - paddingBottom - controls.measuredHeight)
     }

@@ -258,6 +258,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var diagnosticsPanel: View
     private lateinit var tvVehicleStatus: TextView
     private lateinit var tvZone3CanStatus: TextView
+    private lateinit var tvZone3Gear: TextView
+    private lateinit var tvZone3Speed: TextView
+    private lateinit var tvZone3Rpm: TextView
+    private lateinit var tvZone3Temps: TextView
+    private lateinit var tvZone3Power: TextView
+    private lateinit var tvZone3ClimL: TextView
+    private lateinit var tvZone3ClimR: TextView
+    private lateinit var tvZone3ClimStatus: TextView
+    private lateinit var pbZone3ClimFan: android.widget.ProgressBar
     private lateinit var tvDiagnosticEvents: TextView
     private lateinit var tvDiagnosticsInfo: TextView
     private var lastDiagReport: java.io.File? = null
@@ -786,6 +795,15 @@ class MainActivity : AppCompatActivity() {
         diagnosticsPanel = findViewById(R.id.diagnosticsPanel)
         tvVehicleStatus = findViewById(R.id.tvVehicleStatus)
         tvZone3CanStatus = findViewById(R.id.tvZone3CanStatus)
+        tvZone3Gear = findViewById(R.id.tvZone3Gear)
+        tvZone3Speed = findViewById(R.id.tvZone3Speed)
+        tvZone3Rpm = findViewById(R.id.tvZone3Rpm)
+        tvZone3Temps = findViewById(R.id.tvZone3Temps)
+        tvZone3Power = findViewById(R.id.tvZone3Power)
+        tvZone3ClimL = findViewById(R.id.tvZone3ClimL)
+        tvZone3ClimR = findViewById(R.id.tvZone3ClimR)
+        tvZone3ClimStatus = findViewById(R.id.tvZone3ClimStatus)
+        pbZone3ClimFan = findViewById(R.id.pbZone3ClimFan)
         tvDiagnosticEvents = findViewById(R.id.tvDiagnosticEvents)
         tvDiagnosticsInfo = findViewById(R.id.tvDiagnosticsInfo)
 
@@ -1105,12 +1123,28 @@ class MainActivity : AppCompatActivity() {
                 sendBackToActiveZone()
             }
         }
+        var shadeTriggered = false
+        var clockShadeTriggered = false
         val shadeSwipeDetector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDown(e: MotionEvent): Boolean {
+                shadeTriggered = false
+                return true
+            }
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                val totalY = if (e1 != null) e2.y - e1.y else 0f
+                val totalX = if (e1 != null) e2.x - e1.x else 0f
+                if (!shadeTriggered && totalY > 30f && abs(totalY) > abs(totalX) * 1.15f) {
+                    shadeTriggered = true
+                    expandSystemShade()
+                    return true
+                }
+                return false
+            }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                val dy = if (e1 != null) e2.y - e1.y else 0f
-                val dx = if (e1 != null) e2.x - e1.x else 0f
-                if (dy > 28f && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f) {
+                val totalY = if (e1 != null) e2.y - e1.y else 0f
+                val totalX = if (e1 != null) e2.x - e1.x else 0f
+                if (!shadeTriggered && totalY > 24f && abs(totalY) > abs(totalX) * 1.15f) {
+                    shadeTriggered = true
                     expandSystemShade()
                     return true
                 }
@@ -1118,17 +1152,32 @@ class MainActivity : AppCompatActivity() {
             }
         })
         val clockTapDetector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDown(e: MotionEvent): Boolean {
+                clockShadeTriggered = false
+                return true
+            }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (clockShadeTriggered) return false
                 settings = settings.copy(clockShowsSpeed = !settings.clockShowsSpeed)
                 settingsStore.save(settings)
                 updateTopClockAndConn()
                 return true
             }
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                val totalY = if (e1 != null) e2.y - e1.y else 0f
+                val totalX = if (e1 != null) e2.x - e1.x else 0f
+                if (!clockShadeTriggered && totalY > 30f && abs(totalY) > abs(totalX) * 1.15f) {
+                    clockShadeTriggered = true
+                    expandSystemShade()
+                    return true
+                }
+                return false
+            }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                val dy = if (e1 != null) e2.y - e1.y else 0f
-                val dx = if (e1 != null) e2.x - e1.x else 0f
-                if (dy > 28f && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f) {
+                val totalY = if (e1 != null) e2.y - e1.y else 0f
+                val totalX = if (e1 != null) e2.x - e1.x else 0f
+                if (!clockShadeTriggered && totalY > 24f && abs(totalY) > abs(totalX) * 1.15f) {
+                    clockShadeTriggered = true
                     expandSystemShade()
                     return true
                 }
@@ -1204,7 +1253,7 @@ class MainActivity : AppCompatActivity() {
                 openingMusicFrameGeneration = null
             }
         }
-        findViewById<Button>(R.id.btnZone3VehicleCenter).setOnClickListener {
+        vehicleZoneCard.setOnClickListener {
             commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
         }
         findViewById<View>(R.id.workspaceLayer).setOnTouchListener { _, ev ->
@@ -1908,6 +1957,15 @@ class MainActivity : AppCompatActivity() {
 
         override fun launchAppFullscreen(packageName: String): CommandProgress {
             val isOem = AppDrawerCatalog.isOemApp(packageName)
+            if (useVirtualDisplay && !isOem) {
+                for (zoneId in listOf("nav", "media")) {
+                    if (vdHost.activePackageForZone(zoneId) == packageName) {
+                        vdHost.hideZone(zoneId)
+                        settings = settings.copy(activeZoneApps = settings.activeZoneApps - zoneId)
+                        settingsStore.save(settings)
+                    }
+                }
+            }
             val started = if (isOem) oemGate.launchFullPackage(packageName).success
                 else freeformTasks.openFullscreen(this@MainActivity, packageName)
             if (!started) {
@@ -2931,6 +2989,8 @@ class MainActivity : AppCompatActivity() {
         val accentTint = android.content.res.ColorStateList.valueOf(color)
         seekQuickBrightness.progressTintList = accentTint
         seekQuickBrightness.thumbTintList = accentTint
+        pbClimateFan.progressTintList = accentTint
+        pbZone3ClimFan.progressTintList = accentTint
         val isLight = settings.cockpitAppearance == CockpitAppearance.DAY
         sportCockpitGauge.setPalette(
             track = if (isLight) 0x26000000 else 0x3CFFFFFF,
@@ -3063,15 +3123,36 @@ class MainActivity : AppCompatActivity() {
         val summary = listOfNotNull(speed, rpm, outsideStr, voltStr).joinToString("   /   ").ifEmpty { noData }
         val vehicleText = if (status.hasCarReadings || shownSpeed == null) summary else "$noData\n$speed"
         if (tvVehicleStatus.text != vehicleText) tvVehicleStatus.text = vehicleText
-        val zone3Text = buildString {
-            append(shownSpeed?.let { "$it км/ч${if (status.speedStale) "*" else ""}" } ?: "— км/ч")
-            append("  •  ")
-            append(status.rpm?.let { "$it об/м" } ?: "— об/м")
-            if (outsideStr != null || voltStr != null) {
-                append('\n')
-                append(listOfNotNull(outsideStr, voltStr).joinToString("  •  "))
-            }
+        val gearTxtShort = status.gearLabel ?: "—"
+        val brakeTxtShort = when (status.parkGear) { true -> "вкл"; false -> "выкл"; null -> "—" }
+        tvZone3Gear.text = gearTxtShort
+        tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""} км/ч" } ?: "—"
+        tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
+        tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "—"
+        val coolantShort = status.coolantTempC?.let { "$it°" } ?: "—"
+        val outShort = status.outsideTempC?.let { "%.0f°".format(it) } ?: "—"
+        tvZone3Temps.text = "$coolantShort / $outShort"
+        val voltShort = status.batteryVoltage?.let { "%.1fВ".format(it) } ?: "—"
+        val fuelShort = status.fuelPercent?.let { "$it%" } ?: "—"
+        tvZone3Power.text = "$voltShort / $fuelShort"
+        val z3Clim = status.climate
+        if (z3Clim != null && z3Clim.hasAnyReading()) {
+            tvZone3ClimL.text = z3Clim.leftTempC?.let { "%.0f°".format(it) } ?: "—°"
+            tvZone3ClimR.text = z3Clim.rightTempC?.let { "%.0f°".format(it) } ?: "—°"
+            val flags = listOfNotNull(
+                "AC".takeIf { z3Clim.acOn == true },
+                "AUTO".takeIf { z3Clim.autoOn == true },
+                "DUAL".takeIf { z3Clim.dualOn == true }
+            ).joinToString(" · ").ifEmpty { "Вент.: ${z3Clim.fanLevel ?: "—"}" }
+            tvZone3ClimStatus.text = flags
+            pbZone3ClimFan.progress = (z3Clim.fanLevel ?: 0).coerceIn(0, 12)
+        } else {
+            tvZone3ClimL.text = "—°"
+            tvZone3ClimR.text = "—°"
+            tvZone3ClimStatus.text = "Климат: ожидание CAN"
+            pbZone3ClimFan.progress = 0
         }
+        val zone3Text = "Ручник: $brakeTxtShort  •  Двери: ожидание CAN"
         if (tvZone3CanStatus.text != zone3Text) tvZone3CanStatus.text = zone3Text
 
         tvMetricSpeed.text = shownSpeed?.let { "$it км/ч" } ?: "—"

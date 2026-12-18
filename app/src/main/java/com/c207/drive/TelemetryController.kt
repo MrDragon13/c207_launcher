@@ -32,8 +32,10 @@ class TelemetryController(
     private val expireReadings = Runnable(::emitState)
 
     private val gpsListener = LocationListener { loc: Location ->
-        // P0 fix: if Location.hasSpeed() is false, speed is unknown (null), never 0
-        val speed = if (loc.hasSpeed()) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else null
+        // P0 fix: if Location.hasSpeed() is false, speed is unknown (null), never 0.
+        // In urban canyons ignore coarse GPS fixes (>50m accuracy) so they don't overwrite speed with bogus 0.
+        val accurate = !loc.hasAccuracy() || loc.accuracy <= 50f
+        val speed = if (loc.hasSpeed() && accurate) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else null
         vehicleRepo.onGpsSpeed(speed)
         maybeFetchWeather(loc.latitude, loc.longitude)
         emitState()
