@@ -204,10 +204,10 @@ class CockpitThemeEngine(root: View) {
                 } else binding.foreground
                 view.elevation = if (modern) 14f else 0f
             }
-            if (binding.surface == "media" || binding.surface == "widget") {
+            if (binding.surface == "media" || binding.surface == "widget" || binding.surface == "widgetGlass") {
                 view.foreground = when {
                     !modern -> binding.foreground
-                    binding.surface == "media" -> MediaGlassTrim(activeAccent, 24f, frame = true)
+                    binding.surface == "media" || binding.surface == "widgetGlass" -> MediaGlassTrim(activeAccent, 24f, frame = true)
                     else -> rim(24f, palette.border)
                 }
             }
@@ -308,7 +308,7 @@ class CockpitThemeEngine(root: View) {
         "dockComand" -> dockControl(p, accent, android.view.Gravity.LEFT)
         "dockSide" -> dockControl(p, accent, android.view.Gravity.LEFT, opacity = 57)
         "media" -> gradient(rgb(0x202124), rgb(0x090A0C), 24f, 0)
-        "widget" -> if (lastDay) gradient(p.canvas, p.surface, 24f, 0)
+        "widget", "widgetGlass" -> if (lastDay) gradient(p.canvas, p.surface, 24f, 0)
             else CockpitMaterial(carStage, 24f, p.border)
         "catalogDivider" -> catalogDivider(p)
         "catalogRow" -> quietControl(p, accent, 12f)

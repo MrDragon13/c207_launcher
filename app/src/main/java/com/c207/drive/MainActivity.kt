@@ -3131,10 +3131,10 @@ class MainActivity : AppCompatActivity() {
         tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "—"
         val coolantShort = status.coolantTempC?.let { "$it°" } ?: "—"
         val outShort = status.outsideTempC?.let { "%.0f°".format(it) } ?: "—"
-        tvZone3Temps.text = "$coolantShort / $outShort"
+        tvZone3Temps.text = "ОЖ $coolantShort  ·  Улица $outShort"
         val voltShort = status.batteryVoltage?.let { "%.1fВ".format(it) } ?: "—"
         val fuelShort = status.fuelPercent?.let { "$it%" } ?: "—"
-        tvZone3Power.text = "$voltShort / $fuelShort"
+        tvZone3Power.text = "АКБ $voltShort  ·  Бак $fuelShort"
         val z3Clim = status.climate
         if (z3Clim != null && z3Clim.hasAnyReading()) {
             tvZone3ClimL.text = z3Clim.leftTempC?.let { "%.0f°".format(it) } ?: "—°"
