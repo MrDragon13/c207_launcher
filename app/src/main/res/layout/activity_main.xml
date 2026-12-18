@@ -86,6 +86,11 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16px"
+                    android:gravity="center"
+                    android:paddingStart="16px"
+                    android:paddingEnd="16px"
+                    android:paddingTop="10px"
+                    android:paddingBottom="10px"
                     android:text="@string/vehicle_no_data"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
@@ -141,6 +146,10 @@
             <include layout="@layout/overlay_workspace_studio" />
 
             <include layout="@layout/overlay_app_target_picker" />
+
+            <include layout="@layout/overlay_sport_cockpit" />
+
+            <include layout="@layout/overlay_night_drive" />
         </FrameLayout>
     </FrameLayout>
 

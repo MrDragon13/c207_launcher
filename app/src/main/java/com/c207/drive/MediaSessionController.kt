@@ -82,6 +82,10 @@ class MediaSessionController(
     fun isListenerGranted(): Boolean = listenerGranted
     fun activePackage(): String? = activeController?.packageName
 
+    fun pause() {
+        activeController?.transportControls?.pause()
+    }
+
     fun togglePlayPause() {
         val c = activeController ?: return
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()

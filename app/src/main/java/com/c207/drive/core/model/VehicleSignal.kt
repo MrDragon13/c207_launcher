@@ -1,5 +1,7 @@
 package com.c207.drive.core.model
 
+import com.c207.drive.vehicle.ClimateState
+
 enum class SignalQuality {
     VALID,
     STALE,
@@ -39,6 +41,11 @@ data class VehicleState(
     val hood: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_hood_decoder"),
     val lights: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_lights_decoder"),
     val fuelPercent: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_fuel_decoder"),
+    val coolantTempC: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_coolant_decoder"),
+    val outsideTempC: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_outside_temp_decoder"),
+    val batteryVoltage: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_voltage_decoder"),
+    val gearLabel: VehicleSignal<String> = VehicleSignal.unavailable("no_can_gear_decoder"),
+    val climate: VehicleSignal<ClimateState> = VehicleSignal.unavailable("no_air_data_decoder"),
     val camera360Active: VehicleSignal<Boolean> = VehicleSignal.unavailable("zxw_360_cam"),
     val rawCanHex: VehicleSignal<String> = VehicleSignal.unavailable("zxw_mcu_can"),
     val weatherTempC: Int? = null,

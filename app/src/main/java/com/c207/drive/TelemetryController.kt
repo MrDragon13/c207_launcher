@@ -75,6 +75,46 @@ class TelemetryController(
         emitState()
     }
 
+    fun onCoolantTemp(tempC: Int) {
+        vehicleRepo.onCoolantTemp(tempC)
+        emitState()
+    }
+
+    fun onOutsideTemp(tempC: Float) {
+        vehicleRepo.onOutsideTemp(tempC)
+        emitState()
+    }
+
+    fun onBatteryVoltage(volts: Float) {
+        vehicleRepo.onBatteryVoltage(volts)
+        emitState()
+    }
+
+    fun onGearLabel(gear: String?) {
+        vehicleRepo.onGearLabel(gear)
+        emitState()
+    }
+
+    fun onParkBrake(engaged: Boolean) {
+        vehicleRepo.onParkBrake(engaged)
+        emitState()
+    }
+
+    fun onClimate(climate: com.c207.drive.vehicle.ClimateState) {
+        vehicleRepo.onClimate(climate)
+        emitState()
+    }
+
+    fun onCanSpeed(kmh: Int) {
+        vehicleRepo.onCanSpeed(kmh)
+        emitState()
+    }
+
+    fun onCanRpm(rpm: Int) {
+        vehicleRepo.onCanRpm(rpm)
+        emitState()
+    }
+
     fun currentVehicleState(): VehicleState = vehicleRepo.currentState()
 
     private fun emitState() {

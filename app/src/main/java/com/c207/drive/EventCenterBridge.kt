@@ -37,12 +37,23 @@ class EventCenterBridge(
         const val ACTION_KNOB_MOVE = BroadcastSanitizer.ACTION_KNOB_MOVE
         const val ACTION_WYD_CAR_INFO = BroadcastSanitizer.ACTION_WYD_CAR_INFO
 
+        const val ACTION_ENTER_THIRD_MEDIA = "com.szchoiceway.eventcenter.EventUtils.ZXW_ACTION_ENTER_THIRD_MEDIA"
+        const val EXTRA_ENTER_THIRD_MEDIA = "com.szchoiceway.eventcenter.EventUtils.ZXW_ACTION_ENTER_THIRD_MEDIA_EXTRA"
+
         fun switchToComand(context: Context) {
             runCatching { context.sendBroadcast(Intent(ACTION_SWITCH_ORIGINACAR)) }
         }
 
         fun triggerScreenOff(context: Context) {
             runCatching { context.sendBroadcast(Intent(ACTION_SHOW_BLACK_SCREEN)) }
+        }
+
+        fun notifyThirdPartyMediaActive(context: Context, active: Boolean) {
+            runCatching {
+                context.sendBroadcast(
+                    Intent(ACTION_ENTER_THIRD_MEDIA).putExtra(EXTRA_ENTER_THIRD_MEDIA, if (active) 1 else 0)
+                )
+            }
         }
     }
 
@@ -203,6 +214,10 @@ class EventCenterBridge(
     @Suppress("DEPRECATION")
     private fun readStatus(intent: Intent): Boolean? =
         runCatching { intent.extras?.get("status") as? Boolean }.getOrNull()
+
+    fun notifyThirdPartyMediaActive(active: Boolean) {
+        Companion.notifyThirdPartyMediaActive(context, active)
+    }
 
     fun getRecentLogs(): List<String> = recentLogs.toList()
 

@@ -19,6 +19,7 @@ class VehicleStateRepository(
     companion object {
         const val SPEED_TTL_MS = 2500L
         const val RPM_TTL_MS = 2500L
+        const val TELEMETRY_TTL_MS = 15000L
         const val CAMERA_TTL_MS = 30000L
     }
 
@@ -42,6 +43,9 @@ class VehicleStateRepository(
         expiry(canSpeed, SPEED_TTL_MS),
         expiry(gpsSpeed, SPEED_TTL_MS),
         expiry(state.rpm, RPM_TTL_MS),
+        expiry(state.coolantTempC, TELEMETRY_TTL_MS),
+        expiry(state.outsideTempC, TELEMETRY_TTL_MS),
+        expiry(state.batteryVoltage, TELEMETRY_TTL_MS),
         expiry(state.camera360Active, CAMERA_TTL_MS)
     ).minOrNull()
 
@@ -64,6 +68,9 @@ class VehicleStateRepository(
         val now = clockMs()
         gpsSpeed = if (speedKmh != null && speedKmh >= 0) {
             VehicleSignal.valid(speedKmh, "gps", now)
+        } else if (gpsSpeed.quality == SignalQuality.VALID || gpsSpeed.quality == SignalQuality.STALE) {
+            // City GPS dropout: preserve last reading as STALE instead of blanking/resetting to 0.
+            gpsSpeed.copy(quality = SignalQuality.STALE)
         } else {
             VehicleSignal.unavailable("gps")
         }
@@ -98,6 +105,54 @@ class VehicleStateRepository(
         return state
     }
 
+    fun onCoolantTemp(rawTempC: Int): VehicleState {
+        val valid = Ntg45TelemetrySanitizer.sanitizeCoolantTempC(rawTempC) ?: return currentState()
+        state = state.copy(coolantTempC = VehicleSignal.valid(valid, "zxw_can_coolant", clockMs(), "ntg45_v1"))
+        return state
+    }
+
+    fun onOutsideTemp(rawTempC: Float): VehicleState {
+        val valid = Ntg45TelemetrySanitizer.sanitizeOutsideTempC(rawTempC) ?: return currentState()
+        state = state.copy(outsideTempC = VehicleSignal.valid(valid, "zxw_can_outside_temp", clockMs(), "ntg45_v1"))
+        return state
+    }
+
+    fun onBatteryVoltage(rawVolts: Float): VehicleState {
+        val valid = Ntg45TelemetrySanitizer.sanitizeBatteryVoltage(rawVolts) ?: return currentState()
+        state = state.copy(batteryVoltage = VehicleSignal.valid(valid, "zxw_can_voltage", clockMs(), "ntg45_v1"))
+        return state
+    }
+
+    fun onGearLabel(rawGear: String?): VehicleState {
+        val valid = Ntg45TelemetrySanitizer.sanitizeGearLabel(rawGear) ?: return currentState()
+        state = state.copy(gearLabel = VehicleSignal.valid(valid, "zxw_can_gear", clockMs(), "ntg45_v1"))
+        return state
+    }
+
+    fun onParkBrake(engaged: Boolean): VehicleState {
+        state = state.copy(parkGear = VehicleSignal.valid(engaged, "zxw_event_park", clockMs(), "ntg45_v1"))
+        return state
+    }
+
+    fun onClimate(climate: ClimateState): VehicleState {
+        val sanitized = climate.copy(
+            leftTempC = Ntg45TelemetrySanitizer.sanitizeClimateTempC(climate.leftTempC),
+            rightTempC = Ntg45TelemetrySanitizer.sanitizeClimateTempC(climate.rightTempC),
+            fanLevel = Ntg45TelemetrySanitizer.sanitizeFanLevel(climate.fanLevel)
+        )
+        val quality = if (sanitized.hasAnyReading()) SignalQuality.VALID else SignalQuality.UNVERIFIED
+        state = state.copy(
+            climate = VehicleSignal(
+                value = sanitized,
+                quality = quality,
+                source = "zxw_air_data",
+                observedAtElapsedMs = clockMs(),
+                decoderVersion = "ntg45_v1"
+            )
+        )
+        return state
+    }
+
     fun onCamera360Changed(active: Boolean): VehicleState {
         val now = clockMs()
         state = state.copy(
@@ -114,8 +169,13 @@ class VehicleStateRepository(
     fun refreshStaleness(nowElapsedMs: Long = clockMs()): VehicleState {
         canSpeed = applyTtl(canSpeed, nowElapsedMs, SPEED_TTL_MS)
         gpsSpeed = applyTtl(gpsSpeed, nowElapsedMs, SPEED_TTL_MS)
-        val nextRpm = applyTtl(state.rpm, nowElapsedMs, RPM_TTL_MS)
-        state = state.copy(rpm = nextRpm, camera360Active = applyTtl(state.camera360Active, nowElapsedMs, CAMERA_TTL_MS))
+        state = state.copy(
+            rpm = applyTtl(state.rpm, nowElapsedMs, RPM_TTL_MS),
+            coolantTempC = applyTtl(state.coolantTempC, nowElapsedMs, TELEMETRY_TTL_MS),
+            outsideTempC = applyTtl(state.outsideTempC, nowElapsedMs, TELEMETRY_TTL_MS),
+            batteryVoltage = applyTtl(state.batteryVoltage, nowElapsedMs, TELEMETRY_TTL_MS),
+            camera360Active = applyTtl(state.camera360Active, nowElapsedMs, CAMERA_TTL_MS)
+        )
         return recomputeSpeed()
     }
 

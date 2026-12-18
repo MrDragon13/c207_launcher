@@ -5,16 +5,38 @@ import com.c207.drive.core.model.VehicleState
 data class VehicleStatus(
     val speed: Int?,
     val speedFromGps: Boolean,
-    val rpm: Int?
+    val rpm: Int?,
+    val staleSpeed: Int? = null,
+    val speedStale: Boolean = false,
+    val coolantTempC: Int? = null,
+    val outsideTempC: Float? = null,
+    val batteryVoltage: Float? = null,
+    val gearLabel: String? = null,
+    val fuelPercent: Int? = null,
+    val parkGear: Boolean? = null,
+    val climate: ClimateState? = null
 ) {
+    val displaySpeed: Int? get() = speed ?: staleSpeed
+
     val hasCarReadings: Boolean
-        get() = rpm != null || (speed != null && !speedFromGps)
+        get() = rpm != null || (displaySpeed != null && !speedFromGps) ||
+            coolantTempC != null || outsideTempC != null || batteryVoltage != null ||
+            gearLabel != null || (climate?.hasAnyReading() == true)
 
     companion object {
         fun from(state: VehicleState): VehicleStatus = VehicleStatus(
             speed = state.speedKmh.value.takeIf { state.speedKmh.isUsable() },
             speedFromGps = state.speedKmh.source == "gps",
-            rpm = state.rpm.value.takeIf { state.rpm.isUsable() }
+            rpm = state.rpm.value.takeIf { state.rpm.isUsable() },
+            staleSpeed = state.speedKmh.value.takeIf { state.speedKmh.quality == com.c207.drive.core.model.SignalQuality.STALE },
+            speedStale = state.speedKmh.quality == com.c207.drive.core.model.SignalQuality.STALE,
+            coolantTempC = state.coolantTempC.value.takeIf { state.coolantTempC.isUsable() },
+            outsideTempC = state.outsideTempC.value.takeIf { state.outsideTempC.isUsable() },
+            batteryVoltage = state.batteryVoltage.value.takeIf { state.batteryVoltage.isUsable() },
+            gearLabel = state.gearLabel.value.takeIf { state.gearLabel.isUsable() },
+            fuelPercent = state.fuelPercent.value.takeIf { state.fuelPercent.isUsable() },
+            parkGear = state.parkGear.value.takeIf { state.parkGear.isUsable() },
+            climate = state.climate.value.takeIf { state.climate.isUsable() || state.climate.quality == com.c207.drive.core.model.SignalQuality.UNVERIFIED }
         )
     }
 }

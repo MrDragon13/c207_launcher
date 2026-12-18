@@ -33,7 +33,13 @@ object DiagnosticsExporter {
         context: Context,
         summaryText: String,
         eventsText: String,
-        vdSummary: String
+        vdSummary: String,
+        eventServiceStatus: String = "IEventService: n/a",
+        eventServiceEvents: String = "no_events",
+        sysVarSnapshot: String = "",
+        sensorSnapshot: String = "",
+        memorySnapshot: String = "",
+        adbStatus: String = ""
     ): DiagnosticsReportResult {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "c207_diag_$stamp.txt"
@@ -55,7 +61,19 @@ object DiagnosticsExporter {
             appendLine("--- Launcher State ---")
             appendLine(summaryText.trim())
             appendLine("VD Summary: $vdSummary")
+            if (adbStatus.isNotBlank()) appendLine(adbStatus)
+            if (memorySnapshot.isNotBlank()) appendLine(memorySnapshot)
+            if (sensorSnapshot.isNotBlank()) appendLine("Sensors: $sensorSnapshot")
             appendLine()
+            appendLine("--- IEventService (AIDL) ---")
+            appendLine(eventServiceStatus)
+            appendLine(eventServiceEvents.trim().truncate(16_000))
+            appendLine()
+            if (sysVarSnapshot.isNotBlank()) {
+                appendLine("--- SysVarProvider (read-only) ---")
+                appendLine(sysVarSnapshot.trim())
+                appendLine()
+            }
             appendLine("--- EventCenter Log ---")
             appendLine(eventsText.trim())
             appendLine()

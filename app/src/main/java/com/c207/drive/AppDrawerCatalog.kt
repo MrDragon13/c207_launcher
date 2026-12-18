@@ -54,7 +54,11 @@ object AppDrawerCatalog {
         "com.szchoiceway.testtools",
         "com.szchoiceway.updatemcu",
         "com.szchoiceway.transmitbt",
-        "com.szchoiceway.navigation"
+        "com.szchoiceway.navigation",
+        "com.ucloudlink.uservice",
+        "com.szchoiceway.carktv",
+        "com.szchoiceway.ksw_dvd",
+        "com.szchoiceway.ksw_cmmb"
     )
 
     fun displayLabel(packageName: String, originalLabel: String): String =

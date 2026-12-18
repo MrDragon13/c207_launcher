@@ -46,7 +46,21 @@ class VirtualDisplayZoneHost(
 
     private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val inputManager = context.getSystemService(Context.INPUT_SERVICE) as InputManager
-    private val densityDpi = context.resources.displayMetrics.densityDpi
+    private var densityDpi = context.resources.displayMetrics.densityDpi
+
+    fun setDensityDpi(dpi: Int) {
+        val next = if (dpi == 240) 240 else 300
+        if (densityDpi == next) return
+        densityDpi = next
+        for (holder in zones.values) {
+            if (holder.virtualDisplay != null && holder.surfaceW > 0 && holder.surfaceH > 0) {
+                runCatching { holder.virtualDisplay?.resize(holder.surfaceW, holder.surfaceH, densityDpi) }
+                    .onFailure { holder.lastError = "dpi:${it.javaClass.simpleName}" }
+            }
+        }
+    }
+
+    fun currentDensityDpi(): Int = densityDpi
 
     private val setDisplayIdMethod by lazy {
         runCatching {
@@ -141,6 +155,7 @@ class VirtualDisplayZoneHost(
                             runCatching { vd.resize(width, height, densityDpi) }
                                 .onFailure { lastError = "resize:${it.javaClass.simpleName}" }
                         }
+                        invokeSetDisplayState(vd, true)
                     }
                     if (pendingLaunch) {
                         val pkg = activePackage
@@ -372,6 +387,51 @@ class VirtualDisplayZoneHost(
         )
     }
 
+    fun setDisplayAwake(zoneId: String? = null, awake: Boolean) {
+        val targets = if (zoneId != null) listOfNotNull(zones[zoneId]) else zones.values.toList()
+        for (holder in targets) {
+            holder.virtualDisplay?.let { invokeSetDisplayState(it, awake) }
+        }
+    }
+
+    fun restartZoneApp(zoneId: String): Boolean {
+        val holder = zones[zoneId] ?: return false
+        val pkg = holder.activePackage ?: return false
+        val vdId = holder.displayId
+        if (vdId <= 0) return false
+        val intent = if (!holder.activeActivity.isNullOrBlank()) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setClassName(pkg, holder.activeActivity!!)
+            }
+        } else {
+            context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val options = ActivityOptions.makeBasic()
+        options.launchDisplayId = vdId
+        return runCatching {
+            context.startActivity(intent, options.toBundle())
+            holder.lastError = null
+            true
+        }.onFailure {
+            holder.lastError = "restart:${it.javaClass.simpleName}"
+        }.getOrDefault(false)
+    }
+
+    fun releaseInactiveZones(keepZones: Set<String>) {
+        val toRemove = zones.keys.filter { it !in keepZones }
+        for (zoneId in toRemove) {
+            val holder = zones.remove(zoneId) ?: continue
+            runCatching { holder.virtualDisplay?.release() }
+            holder.virtualDisplay = null
+            holder.displayId = -1
+            holder.activePackage = null
+            holder.pendingLaunch = false
+            runCatching { parentContainer.removeView(holder.container) }
+        }
+    }
+
     fun release() {
         for (holder in zones.values) {
             runCatching { holder.virtualDisplay?.release() }
@@ -408,6 +468,14 @@ class VirtualDisplayZoneHost(
             holder.virtualDisplay = vd
             holder.displayId = vd.display.displayId
             holder.lastError = null
+            invokeSetDisplayState(vd, true)
+        }
+    }
+
+    private fun invokeSetDisplayState(vd: VirtualDisplay, awake: Boolean) {
+        runCatching {
+            vd.javaClass.getMethod("setDisplayState", Boolean::class.javaPrimitiveType)
+                .invoke(vd, awake)
         }
     }
 

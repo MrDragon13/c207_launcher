@@ -72,12 +72,8 @@
         android:textColor="@color/text_primary"
         android:textSize="13sp" />
 
-    <com.c207.drive.AdaptivePaneLayout android:tag="cockpit:actionPair|"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
     <Button android:tag="cockpit:quickAction|primary"
-        android:id="@+id/btnZoneSwapFirst"
+        android:id="@+id/btnRestartZoneApp"
         android:layout_width="match_parent"
         android:layout_height="72px"
         android:layout_marginTop="8px"
@@ -85,23 +81,42 @@
         android:focusable="true"
         android:gravity="center_vertical|start"
         android:paddingStart="18px"
+        android:text="Перезапустить приложение"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
         android:textSize="13sp"
         android:visibility="gone" />
 
-    <Button android:tag="cockpit:quickAction|primary"
-        android:id="@+id/btnZoneSwapSecond"
+    <com.c207.drive.AdaptivePaneLayout android:tag="cockpit:actionPair|"
         android:layout_width="match_parent"
-        android:layout_height="72px"
-        android:layout_marginTop="8px"
-        android:background="@drawable/bg_capsule_action"
-        android:focusable="true"
-        android:gravity="center_vertical|start"
-        android:paddingStart="18px"
-        android:textAllCaps="false"
-        android:textColor="@color/text_primary"
-        android:textSize="13sp"
-        android:visibility="gone" />
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnZoneSwapFirst"
+            android:layout_width="match_parent"
+            android:layout_height="72px"
+            android:layout_marginTop="8px"
+            android:background="@drawable/bg_capsule_action"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="18px"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnZoneSwapSecond"
+            android:layout_width="match_parent"
+            android:layout_height="72px"
+            android:layout_marginTop="8px"
+            android:background="@drawable/bg_capsule_action"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="18px"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:visibility="gone" />
     </com.c207.drive.AdaptivePaneLayout>
 </LinearLayout>

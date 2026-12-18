@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:tag="cockpit:vehicle|" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sportCockpitOverlay"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/canvas"
+    android:clickable="true"
+    android:orientation="vertical"
+    android:padding="28px"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56px"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView android:tag="cockpit:|accent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.12"
+            android:text="E COUPÉ"
+            android:textColor="@color/accent_amber"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView android:tag="cockpit:|primary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16px"
+            android:layout_weight="1"
+            android:text="Спортивная приборка"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <ImageButton android:tag="cockpit:tile|icon"
+            android:id="@+id/btnCloseSportCockpit"
+            android:layout_width="56px"
+            android:layout_height="56px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="Закрыть приборку"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="16px"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- Left Telemetry Column -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:padding="16px">
+
+            <TextView android:tag="cockpit:|secondary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ТЕМПЕРАТУРА ОЖ"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvSportCoolant"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="—"
+                android:textColor="@color/text_primary"
+                android:textSize="32sp"
+                android:textStyle="bold" />
+
+            <TextView android:tag="cockpit:|secondary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28px"
+                android:text="НАПРЯЖЕНИЕ АКБ"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvSportVoltage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="—"
+                android:textColor="@color/text_primary"
+                android:textSize="32sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Center Gauge -->
+        <com.c207.drive.ui.SportCockpitView
+            android:id="@+id/sportCockpitGauge"
+            android:layout_width="620px"
+            android:layout_height="match_parent" />
+
+        <!-- Right Telemetry Column -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:orientation="vertical"
+            android:padding="16px">
+
+            <TextView android:tag="cockpit:|secondary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ЗА БОРТОМ"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvSportOutside"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="—"
+                android:textColor="@color/text_primary"
+                android:textSize="32sp"
+                android:textStyle="bold" />
+
+            <TextView android:tag="cockpit:|secondary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28px"
+                android:text="ТОПЛИВО"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvSportFuel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="—"
+                android:textColor="@color/text_primary"
+                android:textSize="32sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:tag="cockpit:|secondary"
+        android:id="@+id/tvSportAlerts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="Ручник: —   •   Двери: ожидание CAN   •   Нажмите × или Назад"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+</LinearLayout>

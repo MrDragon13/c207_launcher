@@ -180,4 +180,12 @@ class DriveSettingsTest {
         assertEquals(ContentSpec.AndroidApp("ru.yandex.music"), old.profile(BuiltInProfiles.ID_SPLIT_50_50).zones[1].content)
         assertEquals(listOf("nav"), old.profile(BuiltInProfiles.ID_FOCUS_100).zones.map { it.id })
     }
+
+    @Test
+    fun newGt7SettingsRoundTripAndClampVdDpi() {
+        val s = DriveSettings(vdDpi = 240, clockShowsSpeed = true, wifiAdbAutoStart = true, thirdPartyMediaBroadcast = false)
+        assertEquals(s, DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(s)))
+        val clamped = DriveSettingsCodec.fromJson("""{"vdDpi":999}""")
+        assertEquals(300, clamped.vdDpi)
+    }
 }

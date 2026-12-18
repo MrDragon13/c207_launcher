@@ -38,7 +38,11 @@ data class DriveSettings(
     val musicArtworkCenter: Boolean? = null,
     val musicBackgroundTexture: Boolean = false,
     val activeZoneApps: Set<String> = emptySet(),
-    val windowHostMode: WindowHostMode = WindowHostMode.VIRTUAL_DISPLAY
+    val windowHostMode: WindowHostMode = WindowHostMode.VIRTUAL_DISPLAY,
+    val vdDpi: Int = 300,
+    val clockShowsSpeed: Boolean = false,
+    val wifiAdbAutoStart: Boolean = false,
+    val thirdPartyMediaBroadcast: Boolean = true
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
     val showCenteredMusicArtwork: Boolean get() = musicArtworkCenter ?: false
@@ -101,6 +105,10 @@ object DriveSettingsCodec {
         append(",\"musicBackgroundTexture\":").append(s.musicBackgroundTexture)
         append(",\"activeZoneApps\":\"").append(escape(s.activeZoneApps.sorted().joinToString(","))).append('"')
         append(",\"windowHostMode\":\"").append(s.windowHostMode.name).append('"')
+        append(",\"vdDpi\":").append(if (s.vdDpi == 240) 240 else 300)
+        append(",\"clockShowsSpeed\":").append(s.clockShowsSpeed)
+        append(",\"wifiAdbAutoStart\":").append(s.wifiAdbAutoStart)
+        append(",\"thirdPartyMediaBroadcast\":").append(s.thirdPartyMediaBroadcast)
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
                 .append(escape(content.navPackage)).append('"')
@@ -176,7 +184,11 @@ object DriveSettingsCodec {
                 ?.filter(String::isNotBlank)
                 ?.toSet()
                 ?: fallback.activeZoneApps,
-            windowHostMode = parseEnum(map["windowHostMode"], fallback.windowHostMode)
+            windowHostMode = parseEnum(map["windowHostMode"], fallback.windowHostMode),
+            vdDpi = if (map["vdDpi"] == "240") 240 else 300,
+            clockShowsSpeed = map["clockShowsSpeed"]?.toBooleanStrictOrNull() ?: fallback.clockShowsSpeed,
+            wifiAdbAutoStart = map["wifiAdbAutoStart"]?.toBooleanStrictOrNull() ?: fallback.wifiAdbAutoStart,
+            thirdPartyMediaBroadcast = map["thirdPartyMediaBroadcast"]?.toBooleanStrictOrNull() ?: fallback.thirdPartyMediaBroadcast
         )
     }
 

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nightDriveOverlay"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF000000"
+    android:clickable="true"
+    android:focusable="true"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvNightDriveClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="00:00"
+            android:textColor="#66FFFFFF"
+            android:textSize="96sp"
+            android:textStyle="normal" />
+
+        <TextView
+            android:id="@+id/tvNightDriveSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16px"
+            android:letterSpacing="0.06"
+            android:text="— км/ч"
+            android:textColor="#4DC4A77A"
+            android:textSize="28sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="40px"
+            android:text="Коснитесь экрана, чтобы вернуться"
+            android:textColor="#28FFFFFF"
+            android:textSize="12sp" />
+    </LinearLayout>
+</FrameLayout>

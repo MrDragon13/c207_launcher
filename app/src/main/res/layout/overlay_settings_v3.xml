@@ -104,7 +104,7 @@
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="224px"
+        android:layout_height="356px"
         android:layout_marginTop="16px">
 
         <LinearLayout
@@ -381,11 +381,88 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12px"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnToggleVdDpi"
+                    android:layout_width="0dp"
+                    android:layout_height="68px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="VD DPI: 300"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnToggleWifiAdbAuto"
+                    android:layout_width="0dp"
+                    android:layout_height="68px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Авто Wi-Fi ADB: выкл"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnSyncCarTime"
+                    android:layout_width="0dp"
+                    android:layout_height="68px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Синхр. время авто"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12px"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnBackupSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="64px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Бэкап настроек"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnRestoreSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="64px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Восст. настройки"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
             <TextView android:tag="cockpit:|secondary"
                 android:id="@+id/tvSettingsTopBarHeight"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18px"
+                android:layout_marginTop="12px"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
