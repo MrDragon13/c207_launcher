@@ -8,7 +8,9 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.c207.drive.core.model.VehicleState
+import com.c207.drive.vehicle.CanReading
 import com.c207.drive.vehicle.VehicleStateRepository
 import java.net.HttpURLConnection
 import java.net.URL
@@ -16,8 +18,7 @@ import java.util.concurrent.Executors
 
 class TelemetryController(
     private val context: Context,
-    private var speedSource: SpeedSource,
-    private val onStateChanged: (TelemetryState) -> Unit,
+    speedSource: SpeedSource,
     private val onVehicleStateChanged: (VehicleState) -> Unit = {}
 ) {
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -25,19 +26,21 @@ class TelemetryController(
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val vehicleRepo = VehicleStateRepository(speedSource)
 
-    private var gpsSpeedKmh: Int? = null
+    private var started = false
     private var lastWeatherFetchMs = 0L
-    private var currentState = TelemetryState()
+    private var publishedState: VehicleState? = null
+    private val expireReadings = Runnable(::emitState)
 
     private val gpsListener = LocationListener { loc: Location ->
         // P0 fix: if Location.hasSpeed() is false, speed is unknown (null), never 0
-        gpsSpeedKmh = if (loc.hasSpeed()) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else null
-        vehicleRepo.onGpsSpeed(gpsSpeedKmh)
+        val speed = if (loc.hasSpeed()) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else null
+        vehicleRepo.onGpsSpeed(speed)
         maybeFetchWeather(loc.latitude, loc.longitude)
         emitState()
     }
 
     fun start() {
+        started = true
         val hasFine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasFine) {
             runCatching {
@@ -51,45 +54,40 @@ class TelemetryController(
     }
 
     fun stop() {
+        started = false
+        mainHandler.removeCallbacksAndMessages(null)
+        ioExecutor.shutdownNow()
         runCatching { locationManager.removeUpdates(gpsListener) }
     }
 
     fun updateSpeedSource(source: SpeedSource) {
-        speedSource = source
         vehicleRepo.updateSpeedSource(source)
         emitState()
     }
 
-    fun updateCanState(can: CanCarState) {
-        can.speedKmh?.let { vehicleRepo.onCanSpeed(it) }
-        can.rpm?.let { vehicleRepo.onCanRpm(it) }
-        can.seatbeltAlert?.let { vehicleRepo.onSeatbelt(it) }
-        if (can.rawHexDump.isNotEmpty()) {
-            val bytes = can.rawHexDump.split(" ").mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
-            vehicleRepo.onRawCanBytes(bytes)
-        }
-        currentState = currentState.copy(
-            rpm = can.rpm ?: currentState.rpm,
-            isParked = can.isParked == true,
-            canState = can
-        )
+    fun updateCanState(reading: CanReading) {
+        vehicleRepo.onCanReading(reading)
         emitState()
     }
 
     fun onCamera360Changed(active: Boolean) {
         vehicleRepo.onCamera360Changed(active)
-        onVehicleStateChanged(vehicleRepo.currentState())
+        emitState()
     }
 
     fun currentVehicleState(): VehicleState = vehicleRepo.currentState()
 
     private fun emitState() {
-        val resolvedSpeed = TelemetryResolver.resolveSpeedKmh(speedSource, currentState.canState.speedKmh, gpsSpeedKmh)
-        // P0 fix: never infer parkGear from speed == 0 or null
-        val parked = currentState.canState.isParked == true
-        currentState = currentState.copy(speedKmh = resolvedSpeed, isParked = parked)
-        onStateChanged(currentState)
-        onVehicleStateChanged(vehicleRepo.currentState())
+        if (!started) return
+        val state = vehicleRepo.currentState()
+        if (state != publishedState) {
+            publishedState = state
+            onVehicleStateChanged(state)
+        }
+        mainHandler.removeCallbacks(expireReadings)
+        vehicleRepo.nextExpiryElapsedMs()?.let { expiry ->
+            mainHandler.postDelayed(expireReadings, (expiry - SystemClock.elapsedRealtime()).coerceAtLeast(1))
+        }
     }
 
     private fun maybeFetchWeather(lat: Double, lon: Double) {
@@ -110,9 +108,7 @@ class TelemetryController(
                     mainHandler.post {
                         val label = "${temp}°C"
                         vehicleRepo.onWeatherUpdated(temp, label)
-                        currentState = currentState.copy(weatherTempC = temp, weatherLabel = label)
-                        onStateChanged(currentState)
-                        onVehicleStateChanged(vehicleRepo.currentState())
+                        emitState()
                     }
                 }
             }

@@ -10,6 +10,31 @@ data class OemActionResult(
 )
 
 class OemActionGate(private val context: Context) {
+    private val systemPropertyGet by lazy {
+        runCatching {
+            Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+        }.getOrNull()
+    }
+
+    private fun readSystemProperty(name: String): String? = runCatching {
+        systemPropertyGet?.invoke(null, name) as? String
+    }.getOrNull()
+
+    fun bluetoothCallStatus(): Int? = readSystemProperty("sys.data.bt_status")?.toIntOrNull()
+
+    fun accSleeping(): Boolean? =
+        BroadcastSanitizer.accSleeping(readSystemProperty("zxw.sys.data.acc_state")?.toIntOrNull())
+
+    fun originalDisplayActive(): Boolean? {
+        val status = readSystemProperty("sys.interface.status")
+        // ZXW MipiViewOriginal writes 2 after showing its window and 1 after removing it.
+        return when (status) {
+            "2" -> true
+            "1" -> false
+            else -> null
+        }
+    }
+
 
     fun openComand(): OemActionResult {
         return runCatching {

@@ -1,271 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout android:tag="cockpit:catalogPanel|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/startMenuPanel"
-    android:layout_width="980px"
-    android:layout_height="match_parent"
+    android:layout_width="960px"
+    android:layout_height="630px"
     android:layout_gravity="start|top"
-    android:layout_margin="18px"
+    android:layout_marginStart="130px"
+    android:layout_marginTop="18px"
     android:background="@drawable/bg_panel_oem"
     android:clickable="true"
-    android:focusable="false"
     android:orientation="vertical"
     android:padding="24px"
     android:visibility="gone">
 
-    <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="56px"
+        android:gravity="center_vertical">
 
-        <LinearLayout
+        <TextView android:tag="cockpit:|primary"
+            android:id="@+id/tvAppsTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:text="@string/catalog_title"
+            android:textColor="@color/text_primary"
+            android:textSize="19sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.08"
-                android:text="ПРИЛОЖЕНИЯ"
-                android:textColor="@color/accent_amber"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvAppsTargetHint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Назначить в активную зону или открыть целиком"
-                android:textColor="@color/text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <ImageButton
+        <ImageButton android:tag="cockpit:catalogClose|icon"
             android:id="@+id/btnCloseStartMenu"
             android:layout_width="56px"
             android:layout_height="56px"
             android:background="@drawable/bg_tile_oem"
-            android:contentDescription="Close"
+            android:contentDescription="@string/catalog_close"
             android:focusable="true"
             android:scaleType="centerInside"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
-    <!-- Search Input -->
-    <EditText
+    <EditText android:tag="cockpit:catalogSearch|primary"
         android:id="@+id/etStartSearch"
         android:layout_width="match_parent"
-        android:layout_height="56px"
-        android:layout_marginTop="14px"
+        android:layout_height="58px"
+        android:layout_marginTop="10px"
         android:background="@drawable/bg_tile_oem"
-        android:hint="Поиск приложения или действия"
-        android:imeOptions="actionSearch"
+        android:hint="@string/catalog_search"
+        android:imeOptions="actionSearch|flagNoExtractUi"
         android:inputType="text"
         android:maxLines="1"
         android:paddingStart="18px"
         android:paddingEnd="18px"
         android:textColor="@color/text_primary"
-        android:textColorHint="@color/text_muted"
-        android:textSize="13sp" />
+        android:textColorHint="@color/text_secondary"
+        android:textSize="12sp" />
 
-    <!-- Favorites 4x2 -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14px"
-        android:letterSpacing="0.08"
-        android:text="ИЗБРАННОЕ"
-        android:textColor="@color/text_muted"
-        android:textSize="10sp"
-        android:textStyle="bold" />
-
-    <LinearLayout
+    <HorizontalScrollView android:tag="cockpit:catalogTabsRule|"
+        android:id="@+id/catalogFilterBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8px"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/favNavi"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Навигатор"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/favMusic"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Я.Музыка"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/favVehicle"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Автомобиль"
-            android:textAllCaps="false"
-            android:textColor="@color/accent_amber"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/favCam360"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Камера 360°"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8px"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/favDsp"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="DSP"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/favComand"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="COMAND"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/favZlink"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="ZLink"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/favOptions"
-            android:layout_width="0dp"
-            android:layout_height="68px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Настройки"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Category Tabs -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14px"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/catAll"
-            android:layout_width="0dp"
-            android:layout_height="46px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Все"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/catNavi"
-            android:layout_width="0dp"
-            android:layout_height="46px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Навигация"
-            android:textAllCaps="false"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/catMedia"
-            android:layout_width="0dp"
-            android:layout_height="46px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Медиа"
-            android:textAllCaps="false"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/catAuto"
-            android:layout_width="0dp"
-            android:layout_height="46px"
-            android:layout_marginStart="8px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Авто"
-            android:textAllCaps="false"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Installed Apps Grid -->
-    <GridView
-        android:id="@+id/gridStartApps"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
+        android:layout_height="48px"
         android:layout_marginTop="12px"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/catalogFilters"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <ListView
+        android:id="@+id/catalogRows"
+        android:layout_width="match_parent"
+        android:layout_height="0px"
+        android:layout_marginTop="10px"
         android:layout_weight="1"
-        android:horizontalSpacing="10px"
-        android:numColumns="3"
-        android:verticalSpacing="10px" />
+        android:divider="@android:color/transparent"
+        android:dividerHeight="7px"
+        android:listSelector="@android:color/transparent"
+        android:scrollbarStyle="insideOverlay" />
+
+    <TextView android:tag="cockpit:|secondary"
+        android:id="@+id/tvAppsEmpty"
+        android:layout_width="match_parent"
+        android:layout_height="0px"
+        android:layout_marginTop="10px"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:text="@string/catalog_no_results"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <Button android:tag="cockpit:catalogFooter|primary"
+        android:id="@+id/btnAllApps"
+        android:layout_width="match_parent"
+        android:layout_height="60px"
+        android:layout_marginTop="12px"
+        android:background="@drawable/bg_tile_oem"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="@string/catalog_show_all"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
 </LinearLayout>

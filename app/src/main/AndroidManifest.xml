@@ -15,7 +15,8 @@
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
-        android:label="C207 Drive"
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_app_e_coupe"
         android:supportsRtl="false"
         android:theme="@style/Theme.AppCompat.NoActionBar">
 
@@ -29,12 +30,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <service
             android:name=".MusicNotificationListener"
             android:exported="true"
-            android:label="C207 Drive Media Listener"
+            android:label="@string/media_listener_name"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

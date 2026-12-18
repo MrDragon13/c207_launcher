@@ -17,10 +17,20 @@ data class DisplayLayoutSnapshot(
     val statusBarHidden: Boolean = false,
     val dockHeightPx: Int = WorkspaceGeometryEngine.DEFAULT_DOCK_HEIGHT_PX,
     val outerPaddingPx: Int = WorkspaceGeometryEngine.DEFAULT_OUTER_PADDING_PX,
-    val zoneGapPx: Int = WorkspaceGeometryEngine.DEFAULT_ZONE_GAP_PX
+    val zoneGapPx: Int = WorkspaceGeometryEngine.DEFAULT_ZONE_GAP_PX,
+    val topCommandBarHeightPx: Int = 0
 ) {
     val effectiveInsetTop: Int
-        get() = if (statusBarHidden) 0 else insetTop.coerceAtLeast(0)
+        get() = maxOf(0, topCommandBarHeightPx, if (statusBarHidden) 0 else insetTop).coerceAtMost(heightPx)
+
+    fun topCommandBarBounds(): SafeArea = SafeArea(0, 0, widthPx, effectiveInsetTop)
+
+    fun panelBounds(): SafeArea {
+        val left = insetLeft.coerceIn(0, widthPx)
+        val right = (widthPx - insetRight).coerceIn(left, widthPx)
+        val top = effectiveInsetTop
+        return SafeArea(left, top, right, (heightPx - insetBottom).coerceIn(top, heightPx))
+    }
 
     fun contentArea(dockOverridePx: Int = dockHeightPx): SafeArea {
         return WorkspaceGeometryEngine.computeContentArea(

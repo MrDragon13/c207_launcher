@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout android:tag="cockpit:settingsMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/settingsV3Panel"
     android:layout_width="1040px"
     android:layout_height="wrap_content"
@@ -24,25 +24,16 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
+            <TextView android:tag="cockpit:|primary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.08"
-                android:text="НАСТРОЙКИ L2"
-                android:textColor="@color/accent_amber"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Система, интерфейс и диагностика"
+                android:text="Настройки E Coupé"
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <ImageButton
+        <ImageButton android:tag="cockpit:catalogClose|icon"
             android:id="@+id/btnCloseSettingsV3"
             android:layout_width="56px"
             android:layout_height="56px"
@@ -53,114 +44,338 @@
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
-    <!-- Section 1: Interface & System Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16px"
         android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnToggleStatusBar"
+        <Button android:tag="cockpit:catalogTab|primary"
+            android:id="@+id/settingsTabAppearance"
             android:layout_width="0dp"
-            android:layout_height="76px"
+            android:layout_height="64px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
+            android:text="Оформление"
             android:focusable="true"
-            android:text="Системная панель: Показана"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnToggleStartup"
+        <Button android:tag="cockpit:catalogTab|primary"
+            android:id="@+id/settingsTabMusic"
             android:layout_width="0dp"
-            android:layout_height="76px"
+            android:layout_height="64px"
             android:layout_marginStart="12px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
+            android:text="Виджет музыки"
             android:focusable="true"
-            android:text="Старт: Сразу рабочий стол"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+
+        <Button android:tag="cockpit:catalogTab|primary"
+            android:id="@+id/settingsTabStartup"
+            android:layout_width="0dp"
+            android:layout_height="64px"
+            android:layout_marginStart="12px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:text="Запуск и сцены"
+            android:focusable="true"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+
+        <Button android:tag="cockpit:catalogTab|primary"
+            android:id="@+id/settingsTabSystem"
+            android:layout_width="0dp"
+            android:layout_height="64px"
+            android:layout_marginStart="12px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:text="Система"
+            android:focusable="true"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Section 2: Vehicle Data & Android Settings -->
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
-        android:orientation="horizontal">
+        android:layout_height="224px"
+        android:layout_marginTop="16px">
 
-        <Button
-            android:id="@+id/btnToggleSpeedSource"
-            android:layout_width="0dp"
-            android:layout_height="76px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Скорость: Авто (CAN -> GPS)"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+        <LinearLayout
+            android:id="@+id/settingsPageAppearance"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
 
-        <Button
-            android:id="@+id/btnQuickAndroidSettings"
-            android:layout_width="0dp"
-            android:layout_height="76px"
-            android:layout_marginStart="12px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Настройки Android"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-    </LinearLayout>
+            <FrameLayout
+                android:id="@+id/appearancePreview"
+                android:layout_width="match_parent"
+                android:layout_height="112px" />
 
-    <!-- Section 3: Diagnostics & CAN Lab -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
-        android:orientation="horizontal">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12px"
+                android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnOpenSceneEditorFromSettings"
-            android:layout_width="0dp"
-            android:layout_height="76px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Редактор сцен (L2)"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnPreviewTheme"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnQuickCanLab"
-            android:layout_width="0dp"
-            android:layout_height="76px"
-            android:layout_marginStart="12px"
-            android:layout_weight="1"
-            android:background="@drawable/btn_oem"
-            android:focusable="true"
-            android:text="CAN Lab и диагностика"
-            android:textAllCaps="false"
-            android:textColor="@color/accent_amber"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnPreviewAppearance"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
 
-    <TextView
-        android:id="@+id/tvSettingsDiagnostics"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14px"
-        android:background="@drawable/bg_tile_oem"
-        android:padding="14px"
-        android:text="DisplayLayoutSnapshot: 2400x896 | Transaction: IDLE"
-        android:textColor="@color/text_secondary"
-        android:textSize="11sp" />
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnAppearanceMotion"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button android:tag="cockpit:catalogFooter|primary"
+                    android:id="@+id/btnApplyAppearance"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Применить"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/settingsPageMusic"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Switch android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/switchMusicArtworkBackground"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:gravity="center_vertical"
+                    android:paddingStart="18px"
+                    android:paddingEnd="18px"
+                    android:switchPadding="12px"
+                    android:text="Обложка на фоне"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Switch android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/switchMusicArtworkBlur"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:gravity="center_vertical"
+                    android:paddingStart="18px"
+                    android:paddingEnd="18px"
+                    android:switchPadding="12px"
+                    android:text="Размытие обложки"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12px"
+                android:orientation="horizontal">
+
+                <Switch android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/switchMusicArtworkCenter"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:gravity="center_vertical"
+                    android:paddingStart="18px"
+                    android:paddingEnd="18px"
+                    android:switchPadding="12px"
+                    android:text="Обложка по центру"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Switch android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/switchMusicBackgroundTexture"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:gravity="center_vertical"
+                    android:paddingStart="18px"
+                    android:paddingEnd="18px"
+                    android:switchPadding="12px"
+                    android:text="Текстура фона"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/settingsPageStartup"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnToggleStartup"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Сцена при запуске"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnChooseHomeApp"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="@string/settings_home_app"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12px"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnOpenSceneEditorFromSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Редактор сцен"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/settingsPageSystem"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnToggleSpeedSource"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Источник скорости"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnQuickAndroidSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_marginStart="12px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Настройки ГУ"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12px"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnQuickCanLab"
+                    android:layout_width="0dp"
+                    android:layout_height="72px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:text="Диагностика"
+                    android:focusable="true"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView android:tag="cockpit:|secondary"
+                android:id="@+id/tvSettingsTopBarHeight"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18px"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </FrameLayout>
+
 </LinearLayout>

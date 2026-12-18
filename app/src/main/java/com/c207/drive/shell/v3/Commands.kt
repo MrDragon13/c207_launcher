@@ -1,5 +1,7 @@
 package com.c207.drive.shell.v3
 
+import com.c207.drive.core.model.SceneContent
+
 /**
  * Explicit launch/placement destination for an application.
  * Never inferred implicitly from separate click handlers.
@@ -18,13 +20,19 @@ sealed interface CockpitCommand {
     data object ReturnToCockpit : CockpitCommand
     data object ClosePanels : CockpitCommand
     data object OpenApplications : CockpitCommand
+    data object ChooseZoneApp : CockpitCommand
     data object OpenScenePicker : CockpitCommand
     data object OpenSceneEditor : CockpitCommand
-    data class OpenApp(val packageName: String, val destination: Destination) : CockpitCommand
+    data class OpenApp(
+        val packageName: String,
+        val destination: Destination,
+        val temporary: Boolean = false
+    ) : CockpitCommand
     data class FocusZone(val zoneId: String) : CockpitCommand
     data class MaximizeZone(val zoneId: String) : CockpitCommand
     data class RestoreZone(val zoneId: String) : CockpitCommand
-    data class SwitchScene(val sceneId: String) : CockpitCommand
+    data class SwapZones(val firstZoneId: String, val secondZoneId: String) : CockpitCommand
+    data class SwitchScene(val sceneId: String, val draft: SceneDraft? = null) : CockpitCommand
     data class AssignZoneApp(val zoneId: String, val packageName: String) : CockpitCommand
     data class OpenZoneActions(val zoneId: String) : CockpitCommand
     data object OpenVehicleCenter : CockpitCommand
@@ -42,6 +50,8 @@ sealed interface CockpitCommand {
     data object ToggleStatusBar : CockpitCommand
     data class SetMotionMode(val mode: MotionMode) : CockpitCommand
 }
+
+data class SceneDraft(val primaryPercent: Int, val content: SceneContent)
 
 enum class CommandProgress {
     REQUESTED,

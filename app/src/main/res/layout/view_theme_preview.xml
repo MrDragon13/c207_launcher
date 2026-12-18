@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:tag="cockpit:panel|"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_panel_oem"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12px">
+
+    <TextView
+        android:id="@+id/tvThemePreviewTitle"
+        android:tag="cockpit:zone|primary"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="7"
+        android:background="@drawable/bg_zone_card"
+        android:gravity="center_vertical"
+        android:paddingStart="20px"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/tvThemePreviewDetail"
+        android:tag="cockpit:tile|accent"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="10px"
+        android:layout_weight="4"
+        android:background="@drawable/bg_tile_oem"
+        android:gravity="center"
+        android:textColor="@color/accent_amber"
+        android:textSize="11sp" />
+</LinearLayout>

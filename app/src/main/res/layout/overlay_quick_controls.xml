@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout android:tag="cockpit:quickMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/quickControlsPanel"
     android:layout_width="680px"
     android:layout_height="wrap_content"
@@ -19,31 +19,16 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <LinearLayout
+        <TextView android:tag="cockpit:|primary"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:text="@string/quick_controls_title"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.08"
-                android:text="УПРАВЛЕНИЕ"
-                android:textColor="@color/accent_amber"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Быстрые переключатели"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <ImageButton
+        <ImageButton android:tag="cockpit:catalogClose|icon"
             android:id="@+id/btnCloseQuickControls"
             android:layout_width="56px"
             android:layout_height="56px"
@@ -61,7 +46,7 @@
         android:layout_marginTop="16px"
         android:orientation="horizontal">
 
-        <Button
+        <Button android:tag="cockpit:quickAction|primary"
             android:id="@+id/btnToggleAccent"
             android:layout_width="0dp"
             android:layout_height="84px"
@@ -73,7 +58,7 @@
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
 
-        <Button
+        <Button android:tag="cockpit:quickAction|primary"
             android:id="@+id/btnQuickScreenOff"
             android:layout_width="0dp"
             android:layout_height="84px"
@@ -87,14 +72,14 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Row 2: Motion & All Settings (L2) -->
+    <!-- Motion and audio -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12px"
         android:orientation="horizontal">
 
-        <Button
+        <Button android:tag="cockpit:quickAction|primary"
             android:id="@+id/btnToggleMotionMode"
             android:layout_width="0dp"
             android:layout_height="84px"
@@ -106,18 +91,41 @@
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnOpenAllSettings"
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnQuickDsp"
             android:layout_width="0dp"
             android:layout_height="84px"
             android:layout_marginStart="12px"
             android:layout_weight="1"
-            android:background="@drawable/btn_oem"
-            android:focusable="true"
-            android:text="Все настройки..."
+            android:background="@drawable/bg_tile_oem"
+            android:text="@string/quick_controls_audio"
             android:textAllCaps="false"
-            android:textColor="@color/accent_amber"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
     </LinearLayout>
+
+    <Button android:tag="cockpit:quickAction|primary"
+        android:id="@+id/btnQuickHeadUnitSettings"
+        android:layout_width="match_parent"
+        android:layout_height="84px"
+        android:layout_marginTop="12px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:text="@string/quick_controls_head_unit_settings"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
+
+    <Button android:tag="cockpit:catalogFooter|primary"
+        android:id="@+id/btnOpenAllSettings"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="12px"
+        android:background="@drawable/btn_oem"
+        android:focusable="true"
+        android:text="Все настройки..."
+        android:textAllCaps="false"
+        android:textColor="@color/accent_amber"
+        android:textSize="12sp"
+        android:textStyle="bold" />
 </LinearLayout>

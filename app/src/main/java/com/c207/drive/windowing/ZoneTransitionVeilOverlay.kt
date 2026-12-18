@@ -7,19 +7,22 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.Trace
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.drawToBitmap
+import androidx.core.view.doOnAttach
 import com.c207.drive.shell.v3.MotionMode
 
 /**
- * Displays a non-touchable OEM+ transition veil over a zone rect while a freeform app
- * is launching/resizing, masking initial Android window flicker and fading out smoothly
- * once bounds are verified (or after a strict safety timeout).
+ * Covers a zone during freeform launch or during the handoff from a native widget.
+ * Only a widget handoff consumes taps, while the previous controls remain on screen.
  */
 class ZoneTransitionVeilOverlay(private val context: Context) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -67,28 +70,7 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
         container.addView(tvTitle)
         container.addView(tvSub)
 
-        val lp = WindowManager.LayoutParams(
-            bounds.width(),
-            bounds.height(),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = bounds.left
-            y = bounds.top
-            title = "C207Veil_$zoneId"
-        }
-
-        val added = runCatching {
-            wm.addView(container, lp)
-            true
-        }.getOrDefault(false)
-
-        if (!added) return
-        activeVeils[zoneId] = container
+        if (!attachVeil(zoneId, bounds, container)) return
 
         val fadeInMs = if (mode == MotionMode.FULL) 130L else 60L
         if (mode == MotionMode.FULL) {
@@ -102,13 +84,96 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
             .setDuration(fadeInMs)
             .setInterpolator(interpolator)
             .start()
-
-        handler.postDelayed({ dismissVeil(zoneId, mode) }, maxDurationMs)
+        handler.postDelayed({
+            if (activeVeils[zoneId] === container) dismissVeil(zoneId, mode)
+        }, container, maxDurationMs)
     }
 
-    fun dismissVeil(zoneId: String, mode: MotionMode = MotionMode.FULL) {
+    fun showWidgetHandoff(
+        zoneId: String,
+        widget: View,
+        mode: MotionMode,
+        onReady: (Boolean) -> Unit
+    ): Boolean {
+        if (mode == MotionMode.OFF || !widget.isShown || widget.width <= 0 || widget.height <= 0) return false
+        val bitmap = runCatching { widget.drawToBitmap() }.getOrNull() ?: return false
+        val location = IntArray(2)
+        widget.getLocationOnScreen(location)
+        val bounds = Rect(location[0], location[1], location[0] + bitmap.width, location[1] + bitmap.height)
+        hideVeilImmediate(zoneId)
+        val snapshot = ImageView(context).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_XY
+            isClickable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        var waitingForFrame = true
+        val timeout = Runnable {
+            if (waitingForFrame) {
+                waitingForFrame = false
+                if (activeVeils[zoneId] === snapshot) hideVeilImmediate(zoneId)
+                onReady(false)
+            }
+        }
+        snapshot.doOnAttach {
+            it.viewTreeObserver.registerFrameCommitCallback {
+                handler.post {
+                    if (waitingForFrame && activeVeils[zoneId] === snapshot) {
+                        waitingForFrame = false
+                        handler.removeCallbacks(timeout)
+                        Trace.beginSection("C207.widgetHandoff.frameCommitted")
+                        try {
+                            onReady(true)
+                        } finally {
+                            Trace.endSection()
+                        }
+                    }
+                }
+            }
+        }
+        if (!attachVeil(zoneId, bounds, snapshot, touchable = true)) return false
+        handler.postDelayed(timeout, 220L)
+        scheduleRemoval(zoneId, snapshot, 950L)
+        return true
+    }
+
+    private fun attachVeil(zoneId: String, bounds: Rect, view: View, touchable: Boolean = false): Boolean {
+        val lp = WindowManager.LayoutParams(
+            bounds.width(),
+            bounds.height(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                (if (touchable) {
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+                } else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = bounds.left
+            y = bounds.top
+            title = "C207Veil_$zoneId"
+        }
+
+        val added = runCatching {
+            wm.addView(view, lp)
+            true
+        }.getOrDefault(false)
+
+        if (added) activeVeils[zoneId] = view
+        return added
+    }
+
+    private fun scheduleRemoval(zoneId: String, view: View, timeoutMs: Long) {
+        handler.postDelayed({
+            if (activeVeils[zoneId] === view) hideVeilImmediate(zoneId)
+        }, view, timeoutMs)
+    }
+
+    fun dismissVeil(zoneId: String, mode: MotionMode = MotionMode.FULL, holdMs: Long = 0L) {
         val view = activeVeils[zoneId] ?: return
-        handler.removeCallbacksAndMessages(view)
+        if (holdMs == 0L) handler.removeCallbacksAndMessages(view)
         view.animate().cancel()
         val fadeOutMs = when (mode) {
             MotionMode.FULL -> 240L
@@ -121,8 +186,9 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
         }
         view.animate()
             .alpha(0f)
-            .scaleX(if (mode == MotionMode.FULL) 1.015f else 1f)
-            .scaleY(if (mode == MotionMode.FULL) 1.015f else 1f)
+            .scaleX(if (mode == MotionMode.FULL && holdMs == 0L) 1.015f else 1f)
+            .scaleY(if (mode == MotionMode.FULL && holdMs == 0L) 1.015f else 1f)
+            .setStartDelay(holdMs)
             .setDuration(fadeOutMs)
             .setInterpolator(interpolator)
             .withEndAction { hideVeilImmediate(zoneId) }
@@ -131,12 +197,12 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
 
     fun hideVeilImmediate(zoneId: String) {
         val view = activeVeils.remove(zoneId) ?: return
+        handler.removeCallbacksAndMessages(view)
         view.animate().cancel()
         runCatching { wm.removeViewImmediate(view) }
     }
 
     fun hideAllImmediate() {
-        handler.removeCallbacksAndMessages(null)
         for (id in activeVeils.keys.toList()) {
             hideVeilImmediate(id)
         }

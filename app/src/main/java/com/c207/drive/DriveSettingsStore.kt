@@ -13,4 +13,15 @@ class DriveSettingsStore(context: Context) {
     fun save(settings: DriveSettings) {
         prefs.edit().putString("settings_json", DriveSettingsCodec.toJson(settings)).apply()
     }
+
+    fun recentApps(): List<String> =
+        prefs.getString("recent_apps", null).orEmpty().split('|').filter(String::isNotBlank)
+
+    fun recordRecentApp(packageName: String) {
+        val previous = recentApps()
+        val updated = AppDrawerCatalog.recordRecent(previous, packageName)
+        if (updated != previous) {
+            prefs.edit().putString("recent_apps", updated.joinToString("|")).apply()
+        }
+    }
 }

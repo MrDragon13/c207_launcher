@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView android:tag="cockpit:canvas|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_root">
@@ -16,17 +16,17 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
+            <TextView android:tag="cockpit:|primary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:letterSpacing="0.08"
-                android:text="НАСТРОЙКИ И ДИАГНОСТИКА C207"
+                android:text="@string/legacy_settings_title"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <Button
+            <Button android:tag="cockpit:primary|"
                 android:id="@+id/btnCloseSettings"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
@@ -45,7 +45,7 @@
             android:layout_marginTop="12dp"
             android:orientation="horizontal">
 
-            <Button
+            <Button android:tag="cockpit:primary|primary"
                 android:id="@+id/btnToggleStartup"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
@@ -56,7 +56,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
 
-            <Button
+            <Button android:tag="cockpit:primary|primary"
                 android:id="@+id/btnToggleAccent"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
@@ -68,7 +68,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary" />
 
-            <Button
+            <Button android:tag="cockpit:primary|primary"
                 android:id="@+id/btnScreenOff"
                 android:layout_width="0dp"
                 android:layout_height="56dp"
@@ -81,7 +81,7 @@
                 android:textColor="@color/text_primary" />
         </LinearLayout>
 
-        <TextView
+        <TextView android:tag="cockpit:zone|secondary"
             android:id="@+id/tvDiagnosticsInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -91,7 +91,7 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
-        <TextView
+        <TextView android:tag="cockpit:zone|primary"
             android:id="@+id/tvCanLiveLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -1,5 +1,8 @@
 package com.c207.drive
 
+import com.c207.drive.core.model.WorkspaceProfile
+import com.c207.drive.shell.v3.Destination
+
 enum class AppCategory(val titleRu: String) {
     ALL("Все"),
     AUTO("Авто"),
@@ -19,7 +22,7 @@ data class CuratedAppEntry(
 
 object AppDrawerCatalog {
     private val LABEL_OVERRIDES = mapOf(
-        "com.ivicar.avm" to "Камера 360",
+        "com.ivicar.avm" to "Камера ГУ (AVM)",
         "com.szchoiceway.ksw_fc" to "Фронт. камера",
         "com.szchoiceway.ksw_dashboard" to "Приборка",
         "com.szchoiceway.dsp" to "DSP",
@@ -38,8 +41,13 @@ object AppDrawerCatalog {
         "ru.dublgis.dgismobile" to "2ГИС"
     )
 
-    private val HIDDEN_BY_DEFAULT = setOf(
+    private val EXCLUDED_PACKAGES = setOf(
         "com.c207.drive",
+        "com.ivicar.avm",
+        "com.szchoiceway.ksw_fc"
+    )
+
+    private val HIDDEN_BY_DEFAULT = setOf(
         "com.szchoiceway.fatset",
         "com.szchoiceway.apkinstall",
         "com.szchoiceway.logcapture",
@@ -49,19 +57,49 @@ object AppDrawerCatalog {
         "com.szchoiceway.navigation"
     )
 
+    fun displayLabel(packageName: String, originalLabel: String): String =
+        LABEL_OVERRIDES[packageName] ?: originalLabel
+
     fun curate(raw: List<RawAppInfo>, showSystemApps: Boolean): List<CuratedAppEntry> {
         return raw
-            .filter { showSystemApps || it.packageName !in HIDDEN_BY_DEFAULT }
+            .filter { it.packageName !in EXCLUDED_PACKAGES && (showSystemApps || it.packageName !in HIDDEN_BY_DEFAULT) }
             .map { item ->
                 CuratedAppEntry(
                     packageName = item.packageName,
                     activityName = item.activityName,
-                    displayLabel = LABEL_OVERRIDES[item.packageName] ?: item.rawLabel,
+                    displayLabel = displayLabel(item.packageName, item.rawLabel),
                     category = categorize(item.packageName)
                 )
             }
+            .distinctBy { it.packageName }
             .sortedBy { it.displayLabel.lowercase() }
     }
+
+    fun zoneTargets(profile: WorkspaceProfile, maximizedZone: String?, existingZone: String?): List<String> =
+        profile.zones.map { it.id }.filter { id ->
+            (id == "nav" || id == "media" && profile.supportsMediaApp) &&
+                (maximizedZone == null || id == maximizedZone) &&
+                (existingZone == null || id == existingZone)
+        }
+
+    fun primaryDestination(
+        category: AppCategory,
+        targets: List<String>,
+        activeZone: String,
+        preferredZone: String?
+    ): Destination = when {
+        category == AppCategory.AUTO || targets.isEmpty() -> Destination.Fullscreen
+        preferredZone in targets -> Destination.Zone(requireNotNull(preferredZone))
+        activeZone in targets && ((category == AppCategory.NAVI && activeZone == "nav") ||
+            (category == AppCategory.MEDIA && activeZone == "media")) -> Destination.Zone(activeZone)
+        else -> Destination.AskUser
+    }
+
+    fun recordRecent(previous: List<String>, packageName: String): List<String> =
+        (listOf(packageName) + previous).distinct().take(4)
+
+    fun isOemApp(packageName: String): Boolean =
+        categorize(packageName) == AppCategory.AUTO || packageName.startsWith("com.szchoiceway.")
 
     private fun categorize(pkg: String): AppCategory = when {
         pkg in setOf("ru.yandex.yandexnavi", "ru.dublgis.dgismobile", "com.google.android.apps.maps", "com.chartcross.gpstest") -> AppCategory.NAVI

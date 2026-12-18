@@ -18,6 +18,12 @@ sealed class ContentSpec {
     object Empty : ContentSpec()
 }
 
+data class SceneContent(
+    val navPackage: String,
+    val mediaPackage: String?,
+    val zoneOrder: List<String> = emptyList()
+)
+
 data class ZoneSpec(
     val id: String,
     val fractionPercent: Int,
@@ -31,7 +37,10 @@ data class WorkspaceProfile(
     val version: Int = 3,
     val zones: List<ZoneSpec>,
     val dockHeightPx: Int = 0
-)
+) {
+    val supportsMediaApp: Boolean
+        get() = zones.any { it.id == "media" && it.fractionPercent >= 25 }
+}
 
 data class WorkspaceValidationResult(
     val valid: Boolean,
@@ -65,6 +74,9 @@ object BuiltInProfiles {
     const val ID_FOCUS_100 = "focus_100"
     const val ID_MEDIA_100 = "media_100"
     const val ID_CUSTOM = "custom_split"
+
+    fun isSplitScene(id: String): Boolean =
+        id == ID_CITY_70_30 || id == ID_SPLIT_50_50 || id == ID_INFO_50_25_25 || id == ID_CUSTOM
 
     fun all(
         defaultNavPackage: String = "ru.yandex.yandexnavi",

@@ -4,14 +4,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
+import android.media.AudioManager
 import com.c207.drive.vehicle.BroadcastSanitizer
+import com.c207.drive.vehicle.CallPriorityTracker
+import com.c207.drive.vehicle.CanReading
 import java.util.ArrayDeque
 
 class EventCenterBridge(
     private val context: Context,
-    private val onCanUpdated: (CanCarState) -> Unit,
-    private val onWakeFromAcc: () -> Unit,
+    private val onCanUpdated: (CanReading) -> Unit,
+    private val onAccSleepChanged: (Boolean) -> Unit,
+    private val onSystemCallChanged: (Boolean) -> Unit,
+    private val readBluetoothCallStatus: () -> Int?,
+    private val onComandDisplayHint: () -> Unit,
     private val onCameraStarted: () -> Unit = {},
     private val onCameraClosed: () -> Unit,
     private val onKnobRotate: (direction: Int) -> Unit,
@@ -39,36 +44,60 @@ class EventCenterBridge(
     }
 
     private var registered = false
-    private var latestCan = CanCarState()
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val callPriority = CallPriorityTracker()
+    private val audioModeListener = AudioManager.OnModeChangedListener(::reportAudioMode)
+    private var observingAudio = false
+
+    private fun reportAudioMode(mode: Int) {
+        if (!registered) return
+        callPriority.updateAudioMode(mode)
+        onSystemCallChanged(callPriority.active)
+    }
+
+    private fun reportBluetoothStatus(status: Int?) {
+        callPriority.updateBluetoothStatus(status)
+        onSystemCallChanged(callPriority.active)
+    }
+
+    fun refreshCallStatus() {
+        if (!registered) return
+        callPriority.updateBluetoothStatus(readBluetoothCallStatus())
+        runCatching { audioManager?.mode }.getOrNull()?.let(callPriority::updateAudioMode)
+        onSystemCallChanged(callPriority.active)
+    }
     private val recentLogs = ArrayDeque<String>(40)
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             if (!BroadcastSanitizer.isAllowedIncomingAction(action)) return
+            if (action == BroadcastSanitizer.ACTION_BT_HFP_STATUS) {
+                val status = runCatching { intent.getIntExtra(BroadcastSanitizer.EXTRA_BT_HFP_STATUS, -1) }.getOrNull()
+                reportBluetoothStatus(status)
+                return
+            }
+            if (action == BroadcastSanitizer.ACTION_BT_STATUS_CHANGED) {
+                reportBluetoothStatus(readBluetoothCallStatus())
+                return
+            }
             logAction(action, intent)
             when (action) {
+                BroadcastSanitizer.ACTION_INTERFACE_STATUS_CHANGED -> onComandDisplayHint()
                 ACTION_CAN_SPEED -> {
                     val raw = intent.getIntExtra("com.choiceway.eventcenter.EventUtils.ZXW_CAN_SPEED_EVT_EXTRA", -1)
                     val spd = BroadcastSanitizer.sanitizeSpeed(raw)
-                    if (spd != null) {
-                        latestCan = latestCan.copy(speedKmh = spd)
-                        onCanUpdated(latestCan)
-                    }
+                    if (spd != null) onCanUpdated(CanReading.Speed(spd))
                 }
                 ACTION_CAN_RPM -> {
                     val raw = intent.getIntExtra("com.choiceway.eventcenter.EventUtils.ZXW_CAN_ROTATING_SPEED_EVT_EXTRA", -1)
                     val rpm = BroadcastSanitizer.sanitizeRpm(raw)
-                    if (rpm != null) {
-                        latestCan = latestCan.copy(rpm = rpm)
-                        onCanUpdated(latestCan)
-                    }
+                    if (rpm != null) onCanUpdated(CanReading.Rpm(rpm))
                 }
                 ACTION_CAN_SEATBELT -> {
                     if (intent.hasExtra("com.choiceway.eventcenter.EventUtils.ZXW_CAN_SEATBELT_EVT_EXTRA")) {
                         val belt = intent.getBooleanExtra("com.choiceway.eventcenter.EventUtils.ZXW_CAN_SEATBELT_EVT_EXTRA", false)
-                        latestCan = latestCan.copy(seatbeltAlert = belt)
-                        onCanUpdated(latestCan)
+                        onCanUpdated(CanReading.Seatbelt(belt))
                     }
                 }
                 ACTION_MCU_CAN -> {
@@ -76,21 +105,14 @@ class EventCenterBridge(
                         intent.getByteArrayExtra("EventUtils.CAR_CAN_DATA")
                             ?: intent.getByteArrayExtra("CAR_CAN_DATA")
                     )
-                    val parsed = TelemetryResolver.parseRawCanInfo(bytes)
-                    if (parsed.rawHexDump.isNotEmpty()) {
-                        latestCan = latestCan.copy(rawHexDump = parsed.rawHexDump)
-                        onCanUpdated(latestCan)
-                    }
+                    if (bytes != null) onCanUpdated(CanReading.Raw(bytes))
                 }
                 ACTION_ACC_SLEEP -> {
-                    if (intent.hasExtra("status")) {
-                        val sleeping = intent.getBooleanExtra("status", false)
-                        if (!sleeping) onWakeFromAcc()
-                    }
+                    val status = runCatching { intent.getIntExtra(BroadcastSanitizer.EXTRA_ACC_STATUS, -1) }.getOrNull()
+                    BroadcastSanitizer.accSleeping(status)?.let(onAccSleepChanged)
                 }
                 ACTION_360_CAM -> {
-                    if (intent.hasExtra("status")) {
-                        val active = intent.getBooleanExtra("status", false)
+                    readStatus(intent)?.let { active ->
                         if (active) onCameraStarted() else onCameraClosed()
                     }
                 }
@@ -108,23 +130,34 @@ class EventCenterBridge(
         val filter = IntentFilter().apply {
             BroadcastSanitizer.ALLOWED_INCOMING_ACTIONS.forEach { addAction(it) }
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            context.registerReceiver(receiver, filter)
-        }
+        context.registerReceiver(
+            receiver, filter, "android.permission.INTERNAL_SYSTEM_WINDOW", null, Context.RECEIVER_EXPORTED
+        )
         registered = true
+        if (audioManager != null) {
+            observingAudio = runCatching {
+                audioManager.addOnModeChangedListener(context.mainExecutor, audioModeListener)
+                true
+            }.getOrDefault(false)
+        }
+        refreshCallStatus()
     }
 
     fun stop() {
         if (!registered) return
         runCatching { context.unregisterReceiver(receiver) }
         registered = false
+        if (observingAudio) runCatching { audioManager?.removeOnModeChangedListener(audioModeListener) }
+        observingAudio = false
     }
+
+    @Suppress("DEPRECATION")
+    private fun readStatus(intent: Intent): Boolean? =
+        runCatching { intent.extras?.get("status") as? Boolean }.getOrNull()
 
     fun getRecentLogs(): List<String> = recentLogs.toList()
 
+    @Suppress("DEPRECATION")
     private fun logAction(action: String, intent: Intent) {
         val extras = intent.extras?.keySet()?.take(8)?.joinToString(",") { k ->
             val v = intent.extras?.get(k)

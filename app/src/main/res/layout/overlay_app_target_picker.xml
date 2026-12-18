@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout android:tag="cockpit:targetMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/appTargetPickerPanel"
     android:layout_width="560px"
     android:layout_height="wrap_content"
-    android:layout_gravity="center"
+    android:layout_gravity="start|top"
+    android:layout_marginStart="130px"
+    android:layout_marginTop="18px"
     android:background="@drawable/bg_panel_oem"
     android:clickable="true"
     android:focusable="false"
@@ -11,56 +13,77 @@
     android:padding="24px"
     android:visibility="gone">
 
-    <TextView
-        android:id="@+id/tvTargetPickerTitle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Куда открыть приложение?"
-        android:textColor="@color/text_primary"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56px"
+        android:gravity="center_vertical">
 
-    <TextView
+        <TextView android:tag="cockpit:|primary"
+            android:layout_width="0px"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/catalog_target_title"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <ImageButton android:tag="cockpit:catalogClose|icon"
+            android:id="@+id/btnCloseAppTarget"
+            android:layout_width="56px"
+            android:layout_height="56px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="@string/catalog_back"
+            android:focusable="true"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+
+    <TextView android:tag="cockpit:|secondary"
         android:id="@+id/tvTargetPickerPackage"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4px"
-        android:text="ru.yandex.music"
         android:textColor="@color/text_secondary"
         android:textSize="11sp" />
 
-    <Button
+    <com.c207.drive.AdaptivePaneLayout android:tag="cockpit:actionPair|"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+    <Button android:tag="cockpit:quickAction|primary"
         android:id="@+id/btnTargetLeftZone"
         android:layout_width="match_parent"
         android:layout_height="68px"
         android:layout_marginTop="14px"
         android:background="@drawable/bg_tile_oem"
         android:focusable="true"
-        android:text="Левая зона (Основная)"
+        android:text="@string/catalog_zone_left"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
         android:textSize="13sp" />
 
-    <Button
+    <Button android:tag="cockpit:quickAction|primary"
         android:id="@+id/btnTargetRightZone"
         android:layout_width="match_parent"
         android:layout_height="68px"
         android:layout_marginTop="8px"
         android:background="@drawable/bg_tile_oem"
         android:focusable="true"
-        android:text="Правая зона (Компаньон)"
+        android:text="@string/catalog_zone_right"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
         android:textSize="13sp" />
 
-    <Button
+    </com.c207.drive.AdaptivePaneLayout>
+    <Button android:tag="cockpit:catalogFooter|accent"
         android:id="@+id/btnTargetFullscreen"
         android:layout_width="match_parent"
         android:layout_height="68px"
         android:layout_marginTop="8px"
         android:background="@drawable/btn_oem"
         android:focusable="true"
-        android:text="На весь экран"
+        android:text="@string/catalog_fullscreen"
         android:textAllCaps="false"
         android:textColor="@color/accent_amber"
         android:textSize="13sp"

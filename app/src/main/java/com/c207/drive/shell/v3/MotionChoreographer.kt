@@ -4,14 +4,19 @@ import android.annotation.SuppressLint
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
+import androidx.core.view.doOnPreDraw
 
 /**
  * 55Hz-aware semantic motion choreographer implementing docs/08_DESIGN_SYSTEM_AND_MOTION.md.
  * Eliminates abrupt pop-in/pop-out across startup, panels, capsules, sub-views, media art, and scene cards.
  */
 class MotionChoreographer {
+    var modernTheme: Boolean = false
+    private val enter = PathInterpolator(0.16f, 1f, 0.30f, 1f)
+    private val exit = PathInterpolator(0.40f, 0f, 1f, 1f)
     private val fastOutSlowIn = PathInterpolator(0.2f, 0f, 0f, 1f)
     private val trackedViews = LinkedHashSet<View>()
+    private val visibilityTargets = HashMap<View, Int>()
 
     fun animateCockpitEntrance(cards: List<View>, dock: View, mode: MotionMode) {
         if (mode == MotionMode.OFF) return
@@ -49,14 +54,14 @@ class MotionChoreographer {
             .start()
     }
 
-    fun showPanel(panel: View, scrim: View, mode: MotionMode, pivotXFraction: Float = 0.5f) {
+    fun showPanel(panel: View, scrim: View, anchor: View, mode: MotionMode) {
         trackedViews.add(panel)
         trackedViews.add(scrim)
         panel.animate().cancel()
         scrim.animate().cancel()
 
         val dur = when (mode) {
-            MotionMode.FULL -> 230L
+            MotionMode.FULL -> if (modernTheme) 260L else 230L
             MotionMode.REDUCED -> 100L
             MotionMode.OFF -> 0L
         }
@@ -71,9 +76,9 @@ class MotionChoreographer {
             }
         }
 
-        val wasVisible = panel.visibility == View.VISIBLE && panel.alpha >= 0.99f
+        val entering = panel.visibility != View.VISIBLE
         panel.visibility = View.VISIBLE
-        if (wasVisible || dur == 0L) {
+        if ((!entering && panel.alpha >= 0.99f) || dur == 0L) {
             panel.alpha = 1f
             panel.scaleX = 1f
             panel.scaleY = 1f
@@ -81,22 +86,30 @@ class MotionChoreographer {
             return
         }
 
-        panel.alpha = 0f
+        if (entering) panel.alpha = 0f
         if (mode == MotionMode.FULL) {
-            panel.post {
-                panel.pivotX = panel.width * pivotXFraction
+            panel.doOnPreDraw {
+                val parent = panel.parent as? View ?: return@doOnPreDraw
+                val screenPosition = IntArray(2)
+                anchor.getLocationOnScreen(screenPosition)
+                val anchorCenterX = screenPosition[0] + anchor.width * anchor.scaleX / 2f
+                parent.getLocationOnScreen(screenPosition)
+                val panelLeft = screenPosition[0] + panel.left - parent.scrollX
+                panel.pivotX = (anchorCenterX - panelLeft).coerceIn(0f, panel.width.toFloat())
                 panel.pivotY = 0f
             }
-            panel.scaleX = 0.94f
-            panel.scaleY = 0.94f
-            panel.translationY = -18f
+            if (entering) {
+                panel.scaleX = 0.94f
+                panel.scaleY = 0.94f
+                panel.translationY = -18f
+            }
             panel.animate()
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
                 .translationY(0f)
                 .setDuration(dur)
-                .setInterpolator(fastOutSlowIn)
+                .setInterpolator(if (modernTheme) enter else fastOutSlowIn)
                 .start()
         } else {
             panel.scaleX = 1f
@@ -115,7 +128,7 @@ class MotionChoreographer {
         trackedViews.add(panel)
         panel.animate().cancel()
         val dur = when (mode) {
-            MotionMode.FULL -> 160L
+            MotionMode.FULL -> if (modernTheme) 150L else 160L
             MotionMode.REDUCED -> 80L
             MotionMode.OFF -> 0L
         }
@@ -126,10 +139,11 @@ class MotionChoreographer {
         }
         panel.animate()
             .alpha(0f)
-            .scaleX(if (mode == MotionMode.FULL) 0.96f else 1f)
-            .scaleY(if (mode == MotionMode.FULL) 0.96f else 1f)
+            .translationY(if (mode == MotionMode.FULL) -18f else 0f)
+            .scaleX(if (mode == MotionMode.FULL) 0.94f else 1f)
+            .scaleY(if (mode == MotionMode.FULL) 0.94f else 1f)
             .setDuration(dur)
-            .setInterpolator(fastOutSlowIn)
+            .setInterpolator(if (modernTheme) exit else fastOutSlowIn)
             .withEndAction {
                 panel.visibility = View.GONE
                 panel.alpha = 1f
@@ -142,7 +156,7 @@ class MotionChoreographer {
 
     fun hideAllPanels(panels: List<View>, scrim: View, mode: MotionMode, onEnd: (() -> Unit)? = null) {
         val dur = when (mode) {
-            MotionMode.FULL -> 185L
+            MotionMode.FULL -> if (modernTheme) 210L else 205L
             MotionMode.REDUCED -> 90L
             MotionMode.OFF -> 0L
         }
@@ -158,9 +172,9 @@ class MotionChoreographer {
                 } else {
                     p.animate()
                         .alpha(0f)
-                        .translationY(if (mode == MotionMode.FULL) 16f else 0f)
-                        .scaleX(if (mode == MotionMode.FULL) 0.96f else 1f)
-                        .scaleY(if (mode == MotionMode.FULL) 0.96f else 1f)
+                        .translationY(if (mode == MotionMode.FULL) -18f else 0f)
+                        .scaleX(if (mode == MotionMode.FULL) 0.94f else 1f)
+                        .scaleY(if (mode == MotionMode.FULL) 0.94f else 1f)
                         .setDuration(dur)
                         .setInterpolator(fastOutSlowIn)
                         .withEndAction {
@@ -242,7 +256,8 @@ class MotionChoreographer {
 
     fun animateVisibility(view: View, visible: Boolean, mode: MotionMode) {
         val targetVis = if (visible) View.VISIBLE else View.GONE
-        if (view.visibility == targetVis) return
+        val previous = visibilityTargets.put(view, targetVis)
+        if (previous == targetVis || (previous == null && view.visibility == targetVis)) return
         trackedViews.add(view)
         view.animate().cancel()
         val dur = when (mode) {
@@ -284,6 +299,74 @@ class MotionChoreographer {
             .start()
     }
 
+    fun showMediaCapsule(
+        capsule: View,
+        backdrop: View,
+        artwork: View,
+        actions: View,
+        mode: MotionMode
+    ) {
+        val wasHidden = capsule.visibility != View.VISIBLE
+        showCapsule(capsule, if (mode == MotionMode.FULL) MotionMode.OFF else mode)
+        trackedViews.add(backdrop)
+        trackedViews.add(actions)
+        backdrop.animate().cancel()
+        actions.animate().cancel()
+        actions.visibility = View.VISIBLE
+
+        if (mode != MotionMode.FULL || backdrop.width <= 0 || artwork.width <= 0) {
+            backdrop.scaleX = 1f
+            backdrop.scaleY = 1f
+            actions.alpha = 1f
+            return
+        }
+        backdrop.pivotX = artwork.left + artwork.width / 2f
+        backdrop.pivotY = artwork.top + artwork.height / 2f
+        if (wasHidden) {
+            backdrop.scaleX = (artwork.width + 20f) / backdrop.width
+            backdrop.scaleY = (artwork.height + 12f) / backdrop.height.coerceAtLeast(1)
+        }
+        backdrop.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(210L)
+            .setInterpolator(fastOutSlowIn)
+            .start()
+        actions.alpha = 0f
+        actions.animate()
+            .alpha(1f)
+            .setStartDelay(45L)
+            .setDuration(165L)
+            .setInterpolator(fastOutSlowIn)
+            .start()
+    }
+
+    fun hideMediaCapsule(
+        capsule: View,
+        backdrop: View,
+        artwork: View,
+        actions: View,
+        mode: MotionMode,
+        musicWindowConfirmed: Boolean
+    ) {
+        actions.animate().cancel()
+        actions.visibility = View.INVISIBLE
+        backdrop.animate().cancel()
+        if (musicWindowConfirmed && mode == MotionMode.FULL && capsule.visibility == View.VISIBLE &&
+            backdrop.width > 0 && artwork.width > 0
+        ) {
+            backdrop.pivotX = artwork.left + artwork.width / 2f
+            backdrop.pivotY = artwork.top + artwork.height / 2f
+            backdrop.animate()
+                .scaleX((artwork.width + 20f) / backdrop.width)
+                .scaleY((artwork.height + 12f) / backdrop.height.coerceAtLeast(1))
+                .setDuration(180L)
+                .setInterpolator(fastOutSlowIn)
+                .start()
+        }
+        hideCapsule(capsule, mode)
+    }
+
     fun showCapsule(capsule: View, mode: MotionMode) {
         trackedViews.add(capsule)
         capsule.animate().cancel()
@@ -299,14 +382,16 @@ class MotionChoreographer {
             capsule.scaleX = 1f
             capsule.scaleY = 1f
             capsule.translationY = 0f
+            capsule.translationX = 0f
             return
         }
         capsule.alpha = 0f
-        capsule.translationY = if (mode == MotionMode.FULL) 12f else 0f
+
         capsule.scaleX = if (mode == MotionMode.FULL) 0.95f else 1f
         capsule.scaleY = if (mode == MotionMode.FULL) 0.95f else 1f
         capsule.animate()
             .alpha(1f)
+            .translationX(0f)
             .translationY(0f)
             .scaleX(1f)
             .scaleY(1f)
@@ -323,7 +408,7 @@ class MotionChoreographer {
         trackedViews.add(capsule)
         capsule.animate().cancel()
         val dur = when (mode) {
-            MotionMode.FULL -> 160L
+            MotionMode.FULL -> 180L
             MotionMode.REDUCED -> 80L
             MotionMode.OFF -> 0L
         }
@@ -334,11 +419,12 @@ class MotionChoreographer {
         }
         capsule.animate()
             .alpha(0f)
-            .translationY(if (mode == MotionMode.FULL) 10f else 0f)
+
             .setDuration(dur)
             .setInterpolator(fastOutSlowIn)
             .withEndAction {
                 capsule.visibility = View.INVISIBLE
+                capsule.translationX = 0f
                 capsule.translationY = 0f
                 capsule.scaleX = 1f
                 capsule.scaleY = 1f
@@ -396,12 +482,22 @@ class MotionChoreographer {
     fun attachTactilePress(views: List<View>, modeProvider: () -> MotionMode) {
         for (v in views) {
             trackedViews.add(v)
+            var scaledForPress = false
             v.setOnTouchListener { view, event ->
-                if (modeProvider() == MotionMode.FULL) {
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70L).start()
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> if (modeProvider() == MotionMode.FULL) {
+                        scaledForPress = true
+                        view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70L).start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (scaledForPress) {
+                        scaledForPress = false
+                        if (modeProvider() == MotionMode.FULL) {
                             view.animate().scaleX(1f).scaleY(1f).setDuration(110L).setInterpolator(fastOutSlowIn).start()
+                        } else {
+                            view.animate().cancel()
+                            view.scaleX = 1f
+                            view.scaleY = 1f
+                        }
                     }
                 }
                 false
@@ -416,6 +512,8 @@ class MotionChoreographer {
             v.scaleX = 1f
             v.scaleY = 1f
             v.translationY = 0f
+            v.translationX = 0f
+            visibilityTargets[v]?.let { v.visibility = it }
         }
     }
 }

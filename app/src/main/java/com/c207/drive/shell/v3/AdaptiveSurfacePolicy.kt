@@ -8,6 +8,7 @@ enum class ContextSlotKind {
     VERIFIED_VEHICLE_ALERT,
     USER_PANEL,
     SCENE_TRANSITION,
+    SCENE_RECOVERY,
     OEM_SUSPENDED
 }
 
@@ -24,20 +25,22 @@ data class ContextSlotState(
  */
 object AdaptiveSurfacePolicy {
     fun select(state: ShellStateV3): ContextSlotState = when {
-        state.oemCameraActive -> ContextSlotState(ContextSlotKind.OEM_SUSPENDED)
+        state.displaySuspended -> ContextSlotState(ContextSlotKind.OEM_SUSPENDED)
+        state.systemCallActive -> ContextSlotState(ContextSlotKind.EMPTY)
         state.verifiedVehicleAlert != null -> ContextSlotState(
             kind = ContextSlotKind.VERIFIED_VEHICLE_ALERT,
             title = state.verifiedVehicleAlert.title,
             subtitle = state.verifiedVehicleAlert.subtitle,
             alertId = state.verifiedVehicleAlert.id
         )
-        state.systemCallActive -> ContextSlotState(ContextSlotKind.EMPTY)
         state.isUserPanelOpen -> ContextSlotState(ContextSlotKind.USER_PANEL)
-        state.isSceneTransitionActive -> ContextSlotState(
+        state.isSceneTransitionActive && !keepMusicForReturn(state) -> ContextSlotState(
             kind = ContextSlotKind.SCENE_TRANSITION,
-            title = "Применяю сцену...",
-            subtitle = state.selectedSceneId
+            title = "Применяю сцену…"
         )
+        state.sceneRetry != null &&
+            (!state.playingYandexMusic || state.musicZoneVisibility == ObservedVisibility.VISIBLE) ->
+            ContextSlotState(ContextSlotKind.SCENE_RECOVERY, "Сцена не применилась", "Действия")
         state.volumeAdjusting -> ContextSlotState(
             kind = ContextSlotKind.VOLUME,
             title = "Громкость"
@@ -55,6 +58,10 @@ object AdaptiveSurfacePolicy {
         )
         else -> ContextSlotState(ContextSlotKind.EMPTY)
     }
+
+    private fun keepMusicForReturn(state: ShellStateV3): Boolean =
+        state.returningToMusic && state.playingYandexMusic &&
+            state.musicZoneVisibility != ObservedVisibility.VISIBLE
 }
 
 /**

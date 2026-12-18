@@ -8,6 +8,14 @@ import org.junit.Test
 
 class BroadcastSanitizerTest {
     @Test
+    fun decodesOnlyKnownAccStatusValues() {
+        assertEquals(true, BroadcastSanitizer.accSleeping(0))
+        assertEquals(false, BroadcastSanitizer.accSleeping(1))
+        assertNull(BroadcastSanitizer.accSleeping(null))
+        assertNull(BroadcastSanitizer.accSleeping(2))
+    }
+
+    @Test
     fun validatesActionsAndRanges() {
         assertTrue(BroadcastSanitizer.isAllowedIncomingAction(BroadcastSanitizer.ACTION_CAN_SPEED))
         assertFalse(BroadcastSanitizer.isAllowedIncomingAction("com.evil.SPOOF"))

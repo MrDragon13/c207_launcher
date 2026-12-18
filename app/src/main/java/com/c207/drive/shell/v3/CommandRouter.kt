@@ -1,16 +1,19 @@
 package com.c207.drive.shell.v3
 
+import com.c207.drive.core.model.BuiltInProfiles
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Platform side-effect port executed by MainActivity / Android adapters after CommandRouter validation.
  */
 interface CockpitEffectHandler {
-    fun applyScene(sceneId: String, generation: Long)
-    fun launchAppInZone(zoneId: String, packageName: String): CommandProgress
+    fun applyScene(sceneId: String, generation: Long, draft: SceneDraft? = null)
+    fun restoreScene(sceneId: String, generation: Long)
+    fun launchAppInZone(zoneId: String, packageName: String, temporary: Boolean = false): CommandProgress
     fun launchAppFullscreen(packageName: String): CommandProgress
     fun maximizeZone(zoneId: String): CommandProgress
     fun restoreZone(zoneId: String): CommandProgress
+    fun swapZones(command: CockpitCommand.SwapZones): CommandProgress
     fun openOemCamera(): Boolean
     fun openOemComand(): Boolean
     fun mediaPlayPause()
@@ -36,21 +39,18 @@ class CommandRouter(
         val traceId = traceCounter.incrementAndGet()
         val current = store.state
 
-        // Strict OEM priority: while 360 camera is active, block shell panels & scene reflows
-        if (current.oemCameraActive && command !is CockpitCommand.OpenOemCamera && command !is CockpitCommand.ClosePanels) {
-            return record(CommandResult(traceId, command, CommandProgress.BLOCKED, "oem_camera_active"))
+        if (current.windowChangesSuspended && command != CockpitCommand.ClosePanels &&
+            (current.displaySuspended || command != CockpitCommand.OpenOemCamera)
+        ) {
+            return record(CommandResult(traceId, command, CommandProgress.BLOCKED, "system_priority"))
         }
 
         val result = when (command) {
             CockpitCommand.ReturnToCockpit -> {
-                val wasMaximized = current.maximizedZoneId != null
-                store.dispatch(ShellEvent.ClosePanels)
-                if (wasMaximized) {
-                    store.dispatch(ShellEvent.RestoreMaximizedZone)
-                }
-                val gen = store.state.transactionGeneration
-                effects.applyScene(store.state.appliedSceneId, gen)
-                CommandResult(traceId, command, CommandProgress.COMMITTED)
+                val sceneId = current.appliedSceneId
+                val nextState = store.dispatch(ShellEvent.SelectScene(sceneId))
+                effects.restoreScene(sceneId, nextState.transactionGeneration)
+                CommandResult(traceId, command, CommandProgress.EXECUTING)
             }
 
             CockpitCommand.ClosePanels -> {
@@ -61,6 +61,16 @@ class CommandRouter(
             CockpitCommand.OpenApplications -> {
                 store.dispatch(ShellEvent.OpenPanel(ShellPanel.APPLICATIONS))
                 CommandResult(traceId, command, CommandProgress.COMMITTED)
+            }
+
+            CockpitCommand.ChooseZoneApp -> {
+                val zone = current.zoneActionsTargetId
+                if (current.activePanel == ShellPanel.ZONE_ACTIONS && (zone == "nav" || zone == "media")) {
+                    store.dispatch(ShellEvent.OpenPanel(ShellPanel.APPLICATIONS, zoneTargetId = zone))
+                    CommandResult(traceId, command, CommandProgress.COMMITTED)
+                } else {
+                    CommandResult(traceId, command, CommandProgress.BLOCKED, "zone_unavailable")
+                }
             }
 
             CockpitCommand.OpenScenePicker -> {
@@ -105,29 +115,27 @@ class CommandRouter(
             }
 
             is CockpitCommand.MaximizeZone -> {
-                store.dispatch(ShellEvent.MaximizeZone(command.zoneId))
                 val progress = effects.maximizeZone(command.zoneId)
                 CommandResult(traceId, command, progress)
             }
 
             is CockpitCommand.RestoreZone -> {
-                store.dispatch(ShellEvent.RestoreMaximizedZone)
                 val progress = effects.restoreZone(command.zoneId)
+                CommandResult(traceId, command, progress)
+            }
+
+            is CockpitCommand.SwapZones -> {
+                val progress = effects.swapZones(command)
                 CommandResult(traceId, command, progress)
             }
 
             is CockpitCommand.SwitchScene -> {
                 val nextState = store.dispatch(ShellEvent.SelectScene(command.sceneId))
-                effects.applyScene(command.sceneId, nextState.transactionGeneration)
+                effects.applyScene(command.sceneId, nextState.transactionGeneration, command.draft)
                 CommandResult(traceId, command, CommandProgress.EXECUTING, "gen=${nextState.transactionGeneration}")
             }
 
             is CockpitCommand.AssignZoneApp -> {
-                if (command.zoneId == "nav") {
-                    store.dispatch(ShellEvent.NavPackageChanged(command.packageName))
-                } else if (command.zoneId == "media") {
-                    store.dispatch(ShellEvent.MediaPackageChanged(command.packageName))
-                }
                 store.dispatch(ShellEvent.ClosePanels)
                 val progress = effects.launchAppInZone(command.zoneId, command.packageName)
                 CommandResult(traceId, command, progress)
@@ -136,13 +144,8 @@ class CommandRouter(
             is CockpitCommand.OpenApp -> {
                 when (val dest = command.destination) {
                     is Destination.Zone -> {
-                        if (dest.zoneId == "nav") {
-                            store.dispatch(ShellEvent.NavPackageChanged(command.packageName))
-                        } else if (dest.zoneId == "media") {
-                            store.dispatch(ShellEvent.MediaPackageChanged(command.packageName))
-                        }
                         store.dispatch(ShellEvent.ClosePanels)
-                        val progress = effects.launchAppInZone(dest.zoneId, command.packageName)
+                        val progress = effects.launchAppInZone(dest.zoneId, command.packageName, command.temporary)
                         CommandResult(traceId, command, progress)
                     }
                     Destination.Fullscreen -> {
@@ -163,15 +166,17 @@ class CommandRouter(
             }
 
             CockpitCommand.OpenOemCamera -> {
-                store.dispatch(ShellEvent.ClosePanels)
+                store.dispatch(ShellEvent.CameraLaunchChanged(true))
                 val ok = effects.openOemCamera()
+                if (!ok) store.dispatch(ShellEvent.CameraLaunchChanged(false))
                 CommandResult(traceId, command, if (ok) CommandProgress.COMMITTED else CommandProgress.FAILED)
             }
 
             CockpitCommand.OpenOemComand -> {
-                store.dispatch(ShellEvent.ClosePanels)
+                store.dispatch(ShellEvent.ComandLaunchChanged(true))
                 val ok = effects.openOemComand()
-                CommandResult(traceId, command, if (ok) CommandProgress.COMMITTED else CommandProgress.FAILED)
+                if (!ok) store.dispatch(ShellEvent.ComandLaunchChanged(false))
+                CommandResult(traceId, command, if (ok) CommandProgress.EXECUTING else CommandProgress.FAILED)
             }
 
             CockpitCommand.MediaPlayPause -> {
@@ -190,19 +195,23 @@ class CommandRouter(
             }
 
             CockpitCommand.ReturnToMusic -> {
-                val mediaPkg = store.state.activeMediaPackage
-                val hasMediaZone = store.state.appliedSceneId != com.c207.drive.core.model.BuiltInProfiles.ID_FOCUS_100 &&
-                    store.state.maximizedZoneId == null
-                val progress = if (hasMediaZone) {
-                    effects.launchAppInZone("media", mediaPkg)
+                if (current.isSceneTransitionActive) {
+                    return record(CommandResult(traceId, command, CommandProgress.BLOCKED, "scene_in_progress"))
+                }
+                val mediaPkg = "ru.yandex.music"
+                val hasMediaZone = current.appliedSceneId != BuiltInProfiles.ID_FOCUS_100 &&
+                    (current.maximizedZoneId == null || current.maximizedZoneId == "media")
+                val progress = if (hasMediaZone && current.activeMediaPackage != mediaPkg) {
+                    effects.launchAppFullscreen(mediaPkg)
+                } else if (hasMediaZone) {
+                    effects.launchAppInZone("media", mediaPkg, temporary = true)
                 } else {
-                    store.dispatch(ShellEvent.RestoreMaximizedZone)
-                    val targetScene = if (store.state.appliedSceneId == com.c207.drive.core.model.BuiltInProfiles.ID_FOCUS_100) {
-                        com.c207.drive.core.model.BuiltInProfiles.ID_CITY_70_30
+                    val targetScene = if (current.appliedSceneId == BuiltInProfiles.ID_FOCUS_100) {
+                        current.lastSplitSceneId
                     } else {
-                        store.state.appliedSceneId
+                        current.appliedSceneId
                     }
-                    val next = store.dispatch(ShellEvent.SelectScene(targetScene))
+                    val next = store.dispatch(ShellEvent.SelectScene(targetScene, returningToMusic = true))
                     effects.applyScene(targetScene, next.transactionGeneration)
                     CommandProgress.EXECUTING
                 }

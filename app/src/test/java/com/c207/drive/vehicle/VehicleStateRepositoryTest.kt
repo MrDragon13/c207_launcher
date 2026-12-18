@@ -40,4 +40,22 @@ class VehicleStateRepositoryTest {
         assertEquals(SignalQuality.STALE, stale.speedKmh.quality)
         assertEquals(72, stale.speedKmh.value)
     }
+
+    @Test
+    fun expiryTracksTheOriginalSpeedSampleAcrossUnrelatedCanEvents() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onCanSpeed(72)
+        val expires = now + VehicleStateRepository.SPEED_TTL_MS + 1
+        assertEquals(expires, repo.nextExpiryElapsedMs())
+        now += 1500L
+        repo.onCanRpm(1200)
+        assertEquals(expires, repo.nextExpiryElapsedMs())
+        now = expires
+        val state = repo.currentState()
+        assertEquals(SignalQuality.STALE, state.speedKmh.quality)
+        assertEquals(SignalQuality.VALID, state.rpm.quality)
+        assertNull(VehicleStatus.from(state).speed)
+        assertEquals(1200, VehicleStatus.from(state).rpm)
+    }
 }

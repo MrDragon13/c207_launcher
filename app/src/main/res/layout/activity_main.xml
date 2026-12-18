@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout android:tag="cockpit:canvas|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -7,14 +7,14 @@
     android:orientation="vertical">
 
     <!-- Top Visor Transition Strip (disabled when unified 112px Top Command Bar is active) -->
-    <FrameLayout
+    <FrameLayout android:tag="cockpit:visor|"
         android:id="@+id/topVisorStrip"
         android:layout_width="match_parent"
         android:layout_height="8px"
         android:background="@drawable/bg_top_visor"
         android:visibility="gone">
 
-        <View
+        <View android:tag="cockpit:line|"
             android:layout_width="match_parent"
             android:layout_height="1px"
             android:layout_gravity="top"
@@ -35,419 +35,27 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- Workspace 70/30 Layer with Outer Padding, Inter-Zone Gap & Rounded Cards -->
-        <LinearLayout
+        <FrameLayout android:tag="cockpit:canvas|"
             android:id="@+id/workspaceLayer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/canvas"
-            android:orientation="horizontal"
-            android:padding="14px">
+            android:background="@color/canvas">
 
-            <!-- Left 70%: Clean OEM+ Navigation Readiness Card -->
-            <LinearLayout
-                android:id="@+id/leftZonePlaceholder"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="70"
-                android:background="@drawable/bg_zone_card"
-                android:orientation="vertical"
-                android:padding="26px">
+            <include layout="@layout/view_navigation_standby" />
 
-                <!-- Top Header Bar -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:letterSpacing="0.1"
-                            android:text="MERCEDES-BENZ C207 · ADAPTIVE COCKPIT"
-                            android:textColor="@color/accent_amber"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4px"
-                            android:text="Рабочая зона навигации"
-                            android:textColor="@color/text_primary"
-                            android:textSize="20sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvCockpitSpeedPill"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_tile_oem"
-                        android:paddingStart="18px"
-                        android:paddingTop="10px"
-                        android:paddingEnd="18px"
-                        android:paddingBottom="10px"
-                        android:text="— км/ч · --°C"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- Center Silhouette + Primary Launch Card -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_marginTop="20px"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_panel_oem"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="22px">
-
-                    <ImageView
-                        android:layout_width="0dp"
-                        android:layout_height="150px"
-                        android:layout_weight="0.7"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_c207_coupe" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="20px"
-                        android:layout_weight="1.3"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tvActiveZoneLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Сцена: Город 70/30 · Навигатор"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/tvCanSummary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6px"
-                            android:text="CAN: ожидание сигналов · Навигатор готов"
-                            android:textColor="@color/text_muted"
-                            android:textSize="11sp" />
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="20px"
-                            android:orientation="horizontal">
-
-                            <Button
-                                android:id="@+id/cardNaviYandex"
-                                android:layout_width="0dp"
-                                android:layout_height="72px"
-                                android:layout_weight="1.4"
-                                android:background="@drawable/bg_pill_amber"
-                                android:ellipsize="end"
-                                android:focusable="true"
-                                android:maxLines="1"
-                                android:paddingStart="10px"
-                                android:paddingEnd="10px"
-                                android:text="Яндекс Навигатор"
-                                android:textAllCaps="false"
-                                android:textColor="@color/accent_amber"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
-
-                            <Button
-                                android:id="@+id/cardNavi2Gis"
-                                android:layout_width="0dp"
-                                android:layout_height="76px"
-                                android:layout_marginStart="10px"
-                                android:layout_weight="1"
-                                android:background="@drawable/bg_tile_oem"
-                                android:focusable="true"
-                                android:text="2ГИС"
-                                android:textAllCaps="false"
-                                android:textColor="@color/text_primary"
-                                android:textSize="12sp" />
-
-                            <Button
-                                android:id="@+id/cardNaviGoogle"
-                                android:layout_width="0dp"
-                                android:layout_height="76px"
-                                android:layout_marginStart="10px"
-                                android:layout_weight="1"
-                                android:background="@drawable/bg_tile_oem"
-                                android:focusable="true"
-                                android:text="Google"
-                                android:textAllCaps="false"
-                                android:textColor="@color/text_primary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Inter-Zone Gap -->
-            <View
-                android:id="@+id/zoneGapNavMedia"
-                android:layout_width="14px"
-                android:layout_height="match_parent" />
-
-            <!-- Right 30%: Rounded Media & Telemetry Companion Card -->
-            <LinearLayout
-                android:id="@+id/musicCompanionPanel"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="30"
-                android:background="@drawable/bg_zone_card"
-                android:orientation="vertical"
-                android:padding="22px">
-
-                <!-- Header -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:letterSpacing="0.06"
-                        android:text="ЯНДЕКС МУЗЫКА"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btnOpenMusicApp"
-                        android:layout_width="wrap_content"
-                        android:layout_height="44px"
-                        android:background="@drawable/bg_tile_oem"
-                        android:focusable="true"
-                        android:paddingStart="14px"
-                        android:paddingEnd="14px"
-                        android:text="Открыть ↗"
-                        android:textAllCaps="false"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <!-- Album Cover + Track Metadata -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16px"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <FrameLayout
-                        android:id="@+id/coverFrame"
-                        android:layout_width="144px"
-                        android:layout_height="144px"
-                        android:background="@drawable/bg_tile_oem"
-                        android:focusable="true">
-
-                        <ImageView
-                            android:id="@+id/ivCover"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:scaleType="centerCrop" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="16px"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tvTitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="2"
-                            android:text="Нет воспроизведения"
-                            android:textColor="@color/text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvArtist"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4px"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="Откройте Яндекс Музыку"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-
-                        <LinearLayout
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12px"
-                            android:orientation="horizontal">
-
-                            <ImageButton
-                                android:id="@+id/btnLike"
-                                android:layout_width="56px"
-                                android:layout_height="56px"
-                                android:background="@drawable/bg_dock_item"
-                                android:contentDescription="Like"
-                                android:focusable="true"
-                                android:src="@drawable/ic_like" />
-
-                            <ImageButton
-                                android:id="@+id/btnDislike"
-                                android:layout_width="56px"
-                                android:layout_height="56px"
-                                android:layout_marginStart="8px"
-                                android:background="@drawable/bg_dock_item"
-                                android:contentDescription="Dislike"
-                                android:focusable="true"
-                                android:src="@drawable/ic_dislike" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- SeekBar + Timers -->
-                <SeekBar
-                    android:id="@+id/seekTrack"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="20px"
-                    android:max="1000" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2px"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvElapsed"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="0:00"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/tvDuration"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0:00"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <!-- Transport Controls -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16px"
-                    android:gravity="center"
-                    android:orientation="horizontal">
-
-                    <ImageButton
-                        android:id="@+id/btnPrev"
-                        android:layout_width="88px"
-                        android:layout_height="72px"
-                        android:background="@drawable/bg_dock_item"
-                        android:contentDescription="Previous"
-                        android:focusable="true"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_prev" />
-
-                    <ImageButton
-                        android:id="@+id/btnPlayPause"
-                        android:layout_width="96px"
-                        android:layout_height="96px"
-                        android:layout_marginStart="20px"
-                        android:layout_marginEnd="20px"
-                        android:background="@drawable/bg_pill_amber"
-                        android:contentDescription="Play/Pause"
-                        android:focusable="true"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_play" />
-
-                    <ImageButton
-                        android:id="@+id/btnNext"
-                        android:layout_width="88px"
-                        android:layout_height="72px"
-                        android:background="@drawable/bg_dock_item"
-                        android:contentDescription="Next"
-                        android:focusable="true"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_next" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1" />
-
-                <!-- Compact Telemetry Strip -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_tile_oem"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="14px">
-
-                    <TextView
-                        android:id="@+id/tvSpeed"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="— км/ч"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvWeather"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="--°C"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Gap before 3rd Zone (visible in 50/25/25) -->
-            <View
-                android:id="@+id/vehicleZoneGap"
-                android:layout_width="14px"
-                android:layout_height="match_parent"
-                android:visibility="gone" />
+            <include layout="@layout/view_media_companion" />
 
             <!-- Zone 3 (25% in 50/25/25): Compact C207 Vehicle Widget -->
-            <LinearLayout
+            <LinearLayout android:tag="cockpit:widget|"
                 android:id="@+id/vehicleZoneCard"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="25"
                 android:background="@drawable/bg_zone_card"
                 android:orientation="vertical"
                 android:padding="22px"
                 android:visibility="gone">
 
-                <TextView
+                <TextView android:tag="cockpit:|accent"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:letterSpacing="0.08"
@@ -456,28 +64,29 @@
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
-                <TextView
+                <TextView android:tag="cockpit:|primary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4px"
-                    android:text="C207 Coupé"
+                    android:text="@string/app_name"
                     android:textColor="@color/text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
 
-                <ImageView
+                <com.c207.drive.CarRenderView android:tag="cockpit:carWidget|"
                     android:layout_width="match_parent"
-                    android:layout_height="150px"
+                    android:layout_height="185px"
                     android:layout_marginTop="20px"
+                    android:importantForAccessibility="no"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/ic_c207_coupe" />
+                    android:src="@drawable/navigation_e_coupe" />
 
-                <TextView
+                <TextView android:tag="cockpit:vehicleStatus|secondary"
                     android:id="@+id/tvZone3CanStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16px"
-                    android:text="CAN: ожидание сигналов\nСелектор P: не определено"
+                    android:text="@string/vehicle_no_data"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 
@@ -486,38 +95,48 @@
                     android:layout_height="0dp"
                     android:layout_weight="1" />
 
-                <Button
+                <Button android:tag="cockpit:catalogFooter|primary"
                     android:id="@+id/btnZone3VehicleCenter"
                     android:layout_width="match_parent"
-                    android:layout_height="56px"
+                    android:layout_height="88px"
                     android:background="@drawable/bg_tile_oem"
                     android:focusable="true"
-                    android:text="Vehicle Center"
+                    android:text="Открыть автомобиль"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
             </LinearLayout>
-        </LinearLayout>
+        </FrameLayout>
 
-        <!-- Dimmed Overlay Scrim (outside tap closes active panel) -->
         <FrameLayout
-            android:id="@+id/overlayScrim"
+            android:id="@+id/overlayPanels"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/scrim_dim"
-            android:clickable="true"
-            android:focusable="false"
-            android:visibility="gone">
+            android:layout_height="match_parent">
+
+            <!-- Animate only the backdrop alpha so panel content is composited independently. -->
+            <View android:tag="cockpit:scrim|"
+                android:id="@+id/overlayScrim"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/scrim_dim"
+                android:clickable="true"
+                android:focusable="false"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
 
             <include layout="@layout/overlay_start_menu" />
 
             <include layout="@layout/overlay_scene_picker" />
+
+            <include layout="@layout/overlay_zone_actions" />
 
             <include layout="@layout/overlay_vehicle_center" />
 
             <include layout="@layout/overlay_quick_controls" />
 
             <include layout="@layout/overlay_settings_v3" />
+
+            <include layout="@layout/overlay_diagnostics" />
 
             <include layout="@layout/overlay_workspace_studio" />
 
@@ -526,7 +145,7 @@
     </FrameLayout>
 
     <!-- Hairline Separator above Dock -->
-    <View
+    <View android:tag="cockpit:line|"
         android:layout_width="match_parent"
         android:layout_height="1px"
         android:background="@color/stroke_hairline" />

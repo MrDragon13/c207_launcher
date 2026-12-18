@@ -35,26 +35,27 @@ class MediaSessionController(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var activeController: MediaController? = null
+    private var cachedMetadata: MediaMetadata? = null
+    private var cachedPlaybackState: PlaybackState? = null
     private var likeAction: PlaybackState.CustomAction? = null
     private var dislikeAction: PlaybackState.CustomAction? = null
     private var listenerGranted = false
 
-    private val progressRunnable = object : Runnable {
-        override fun run() {
-            emitState()
-            if (activeController?.playbackState?.state == PlaybackState.STATE_PLAYING) {
-                mainHandler.postDelayed(this, 1000L)
-            }
-        }
-    }
+    private val progressRunnable = Runnable(::emitState)
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
         bindBestController(list)
     }
 
     private val callback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) = emitState()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = emitState()
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            cachedMetadata = metadata
+            emitState()
+        }
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            cachedPlaybackState = state
+            emitState()
+        }
         override fun onSessionDestroyed() {
             detachController()
             onStateChanged(MediaUiState(subtitle = "Сессия завершена"))
@@ -117,6 +118,8 @@ class MediaSessionController(
         detachController()
         activeController = target
         target.registerCallback(callback, mainHandler)
+        cachedMetadata = target.metadata
+        cachedPlaybackState = target.playbackState
         emitState()
     }
 
@@ -124,14 +127,16 @@ class MediaSessionController(
         mainHandler.removeCallbacks(progressRunnable)
         activeController?.unregisterCallback(callback)
         activeController = null
+        cachedMetadata = null
+        cachedPlaybackState = null
         likeAction = null
         dislikeAction = null
     }
 
     private fun emitState() {
         val ctrl = activeController ?: return
-        val meta = ctrl.metadata
-        val st = ctrl.playbackState
+        val meta = cachedMetadata
+        val st = cachedPlaybackState
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
             ?: "Без названия"

@@ -2,8 +2,13 @@ package com.c207.drive.vehicle
 
 object BroadcastSanitizer {
     const val ACTION_SWITCH_ORIGINACAR = "com.szchoiceway.eventcenter.EventUtils.ACTION_SWITCH_ORIGINACAR"
+    const val ACTION_INTERFACE_STATUS_CHANGED = "ZXW_ACTION_CHANGE_INTERFACE_STATUS"
+    const val ACTION_BT_HFP_STATUS = "com.szchoiceway.btsuite.HBCP_EVT_HSHF_STATUS"
+    const val ACTION_BT_STATUS_CHANGED = "ZXW_ACTION_SEND_BT_STATUS"
+    const val EXTRA_BT_HFP_STATUS = "com.szchoiceway.btsuite.DATA_INT"
     const val ACTION_SHOW_BLACK_SCREEN = "com.szchoiceway.eventcenter.EventUtils.ZXW_ACTION_SHOW_BLACK_SCREEN"
     const val ACTION_ACC_SLEEP = "com.szchoiceway.eventcenter.EventUtils.ACTION_ACC_SLEEP_STATUS_EVT"
+    const val EXTRA_ACC_STATUS = "ACC_Status"
     const val ACTION_360_CAM = "com.szchoiceway.eventcenter.EventUtils.IS_360CAMERA_START_STOP"
     const val ACTION_MCU_CAN = "com.szchoiceway.eventcenter.EventUtils.MCU_CAR_CAN_INFO"
     const val ACTION_CAN_SPEED = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_SPEED_EVT"
@@ -13,6 +18,9 @@ object BroadcastSanitizer {
     const val ACTION_WYD_CAR_INFO = "com.szchoiceway.eventcenter.ACTION_WYD_WIDGETS_CAR_INFOR_EVT"
 
     val ALLOWED_INCOMING_ACTIONS = setOf(
+        ACTION_INTERFACE_STATUS_CHANGED,
+        ACTION_BT_HFP_STATUS,
+        ACTION_BT_STATUS_CHANGED,
         ACTION_ACC_SLEEP,
         ACTION_360_CAM,
         ACTION_MCU_CAN,
@@ -36,6 +44,12 @@ object BroadcastSanitizer {
 
     fun sanitizeRpm(raw: Int): Int? =
         if (raw in 0..MAX_RPM) raw else null
+
+    fun accSleeping(status: Int?): Boolean? = when (status) {
+        0 -> true
+        1 -> false
+        else -> null
+    }
 
     fun sanitizeKnobDirection(raw: Int): Int =
         when {

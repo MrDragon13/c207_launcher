@@ -5,6 +5,13 @@ import com.c207.drive.core.model.SignalQuality
 import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState
 
+sealed interface CanReading {
+    data class Speed(val kmh: Int) : CanReading
+    data class Rpm(val rpm: Int) : CanReading
+    data class Seatbelt(val alerted: Boolean) : CanReading
+    data class Raw(val bytes: ByteArray) : CanReading
+}
+
 class VehicleStateRepository(
     private var speedSource: SpeedSource = SpeedSource.AUTO_CAN_GPS,
     private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
@@ -24,16 +31,33 @@ class VehicleStateRepository(
         return state
     }
 
+    fun onCanReading(reading: CanReading): VehicleState = when (reading) {
+        is CanReading.Speed -> onCanSpeed(reading.kmh)
+        is CanReading.Rpm -> onCanRpm(reading.rpm)
+        is CanReading.Seatbelt -> onSeatbelt(reading.alerted)
+        is CanReading.Raw -> onRawCanBytes(reading.bytes)
+    }
+
+    fun nextExpiryElapsedMs(): Long? = listOfNotNull(
+        expiry(canSpeed, SPEED_TTL_MS),
+        expiry(gpsSpeed, SPEED_TTL_MS),
+        expiry(state.rpm, RPM_TTL_MS),
+        expiry(state.camera360Active, CAMERA_TTL_MS)
+    ).minOrNull()
+
+    private fun expiry(signal: VehicleSignal<*>, ttlMs: Long): Long? =
+        if (signal.isUsable()) signal.observedAtElapsedMs + ttlMs + 1 else null
+
     fun updateSpeedSource(source: SpeedSource): VehicleState {
         speedSource = source
-        return recomputeSpeed(clockMs())
+        return recomputeSpeed()
     }
 
     fun onCanSpeed(rawSpeed: Int): VehicleState {
         val valid = BroadcastSanitizer.sanitizeSpeed(rawSpeed) ?: return currentState()
         val now = clockMs()
         canSpeed = VehicleSignal.valid(valid, "zxw_can_speed", now, "zxw_v1")
-        return recomputeSpeed(now)
+        return recomputeSpeed()
     }
 
     fun onGpsSpeed(speedKmh: Int?): VehicleState {
@@ -43,7 +67,7 @@ class VehicleStateRepository(
         } else {
             VehicleSignal.unavailable("gps")
         }
-        return recomputeSpeed(now)
+        return recomputeSpeed()
     }
 
     fun onCanRpm(rawRpm: Int): VehicleState {
@@ -91,11 +115,11 @@ class VehicleStateRepository(
         canSpeed = applyTtl(canSpeed, nowElapsedMs, SPEED_TTL_MS)
         gpsSpeed = applyTtl(gpsSpeed, nowElapsedMs, SPEED_TTL_MS)
         val nextRpm = applyTtl(state.rpm, nowElapsedMs, RPM_TTL_MS)
-        state = state.copy(rpm = nextRpm)
-        return recomputeSpeed(nowElapsedMs)
+        state = state.copy(rpm = nextRpm, camera360Active = applyTtl(state.camera360Active, nowElapsedMs, CAMERA_TTL_MS))
+        return recomputeSpeed()
     }
 
-    private fun recomputeSpeed(nowElapsedMs: Long): VehicleState {
+    private fun recomputeSpeed(): VehicleState {
         val resolved: VehicleSignal<Int> = when (speedSource) {
             SpeedSource.HIDDEN -> VehicleSignal.unavailable("hidden_by_user")
             SpeedSource.GPS_ONLY -> gpsSpeed
