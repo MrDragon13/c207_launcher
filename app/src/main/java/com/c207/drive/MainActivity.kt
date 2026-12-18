@@ -948,6 +948,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val shadeSwipeDetector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 val dy = if (e1 != null) e2.y - e1.y else 0f
                 val dx = if (e1 != null) e2.x - e1.x else 0f
@@ -2919,10 +2920,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendBackToActiveZone() {
         val activeZone = cockpitStore.state.activeZoneId
-        val activePkg = taskController.activePackageForZone(activeZone)
-        if (activePkg != null) {
-            freeformTasks.bringZonesToFront(this, setOf(activeZone), activeZone)
+        val targetZone = when {
+            taskController.activePackageForZone(activeZone) != null -> activeZone
+            taskController.activePackageForZone("nav") != null -> "nav"
+            taskController.activePackageForZone("media") != null -> "media"
+            else -> return
         }
+        freeformTasks.bringZonesToFront(this, setOf(targetZone), targetZone)
         runCatching {
             val im = getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager
             val inject = im.javaClass.getMethod(

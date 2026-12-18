@@ -23,6 +23,15 @@ object BroadcastSanitizer {
     const val ACTION_CAN_WHEEL_TRACK = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_WHEEL_TRACK_EVT"
     const val ACTION_CAN_SHOW_AIR_INFO = "com.choiceway.eventcenter.CanUtils.CAN_SHOW_AIR_INFO_EVT"
     const val ACTION_CMD_CAR_AIR = "com.choiceway.eventcenter.EventUtils.CMD_CAR_AIR"
+    const val ACTION_SEND_AIR_DATA = "ZXW_ACTION_SEND_AIR_DATA"
+    const val EXTRA_SEND_AIR_DATA = "ZXW_ACTION_SEND_AIR_DATA_KEY"
+    const val ACTION_SHOW_AIR_DIALOG = "ZXW_ACTION_SHOW_AIR_DIALOG"
+    const val ACTION_HIDE_AIR_DIALOG = "ZXW_ACTION_HIDE_AIR_DIALOG"
+    const val ACTION_ZXW_KEY_EVT = "com.choiceway.eventcenter.EventUtils.ZXW_KEY_EVT"
+    const val EXTRA_ZXW_KEY_EVT = "com.choiceway.eventcenter.EventUtils.ZXW_KEY_EVT_EXTRA"
+    const val ACTION_MCU_MSG_CAN_ALL_INFO = "com.choiceway.eventcenter.EventUtils.MCU_MSG_CAN_ALL_INFO"
+    const val ACTION_VIDEO_BAN_PARK = "com.choiceway.eventcenter.EventUtils.KSW_ZXW_VIDEO_BAN_PARK"
+    const val ACTION_DSP_VOL_VALUE = "ZXW_ACTION_SYS_DSP_VOL_VALUE_EVT"
     const val ACTION_WYD_CAR_INFO = "com.szchoiceway.eventcenter.ACTION_WYD_WIDGETS_CAR_INFOR_EVT"
 
     val ALLOWED_INCOMING_ACTIONS = setOf(
@@ -43,6 +52,13 @@ object BroadcastSanitizer {
         ACTION_CAN_WHEEL_TRACK,
         ACTION_CAN_SHOW_AIR_INFO,
         ACTION_CMD_CAR_AIR,
+        ACTION_SEND_AIR_DATA,
+        ACTION_SHOW_AIR_DIALOG,
+        ACTION_HIDE_AIR_DIALOG,
+        ACTION_ZXW_KEY_EVT,
+        ACTION_MCU_MSG_CAN_ALL_INFO,
+        ACTION_VIDEO_BAN_PARK,
+        ACTION_DSP_VOL_VALUE,
         ACTION_WYD_CAR_INFO
     )
 

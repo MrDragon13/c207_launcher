@@ -1,5 +1,6 @@
 package com.c207.drive.shell.v3
 
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -15,6 +16,7 @@ internal class SceneLayoutDrawable(
         style = Paint.Style.STROKE
         strokeWidth = 2f
     }
+    private var tintList: ColorStateList? = null
 
     override fun getIntrinsicWidth(): Int = 46
     override fun getIntrinsicHeight(): Int = 27
@@ -41,6 +43,33 @@ internal class SceneLayoutDrawable(
     override fun setColorFilter(colorFilter: ColorFilter?) {
         paint.colorFilter = colorFilter
         invalidateSelf()
+    }
+
+    override fun setTint(tintColor: Int) {
+        tintList = ColorStateList.valueOf(tintColor)
+        paint.color = tintColor
+        invalidateSelf()
+    }
+
+    override fun setTintList(tint: ColorStateList?) {
+        tintList = tint
+        if (tint != null) {
+            paint.color = tint.getColorForState(state, tint.defaultColor)
+        }
+        invalidateSelf()
+    }
+
+    override fun isStateful(): Boolean = tintList?.isStateful == true || super.isStateful()
+
+    override fun onStateChange(state: IntArray): Boolean {
+        val tint = tintList ?: return false
+        val newColor = tint.getColorForState(state, tint.defaultColor)
+        if (newColor != paint.color) {
+            paint.color = newColor
+            invalidateSelf()
+            return true
+        }
+        return false
     }
 
     @Deprecated("Deprecated in Android Drawable")

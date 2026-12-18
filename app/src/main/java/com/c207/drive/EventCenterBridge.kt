@@ -127,15 +127,27 @@ class EventCenterBridge(
                 BroadcastSanitizer.ACTION_CAN_KEY_NEXT -> onMediaNext()
                 BroadcastSanitizer.ACTION_CAN_KEY_PREV -> onMediaPrev()
                 BroadcastSanitizer.ACTION_CAN_KEY_PLAY_PAUSE -> onMediaPlayPause()
-                BroadcastSanitizer.ACTION_CAN_KEY -> {
+                BroadcastSanitizer.ACTION_CAN_KEY, BroadcastSanitizer.ACTION_ZXW_KEY_EVT -> {
                     val extras = intent.extras
-                    val rawStr = extras?.getString(BroadcastSanitizer.EXTRA_CAN_KEY).orEmpty().uppercase()
-                    val rawInt = runCatching { intent.getIntExtra(BroadcastSanitizer.EXTRA_CAN_KEY, -1) }.getOrDefault(-1)
+                    val keyName = if (action == BroadcastSanitizer.ACTION_ZXW_KEY_EVT) {
+                        BroadcastSanitizer.EXTRA_ZXW_KEY_EVT
+                    } else {
+                        BroadcastSanitizer.EXTRA_CAN_KEY
+                    }
+                    val rawStr = extras?.getString(keyName).orEmpty().uppercase()
+                    val rawInt = runCatching { intent.getIntExtra(keyName, -1) }.getOrDefault(-1)
                     when {
                         rawStr.contains("NEXT") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> onMediaNext()
                         rawStr.contains("PREV") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onMediaPrev()
                         rawStr.contains("PLAY") || rawStr.contains("PAUSE") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> onMediaPlayPause()
                     }
+                }
+                BroadcastSanitizer.ACTION_SEND_AIR_DATA -> {
+                    val bytes = BroadcastSanitizer.sanitizeCanBytes(
+                        intent.getByteArrayExtra(BroadcastSanitizer.EXTRA_SEND_AIR_DATA)
+                            ?: intent.getByteArrayExtra("EventUtils.CAR_AIR_DATA")
+                    )
+                    if (bytes != null) onCanUpdated(CanReading.Raw(bytes))
                 }
                 BroadcastSanitizer.ACTION_WYD_CAR_INFO -> {
                     // Best-effort numeric extraction for ZXW widget car info broadcasts (also logged in Diagnostics)
