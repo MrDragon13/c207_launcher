@@ -264,6 +264,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivMediaBackgroundTexture: View
     private var backdropSource: Bitmap? = null
     private var backdropBlurred = false
+    private var softArtworkCache: Pair<Bitmap, Bitmap>? = null
     private lateinit var ivMediaPlaceholder: ImageView
     private lateinit var tvTitle: TextView
     private lateinit var tvArtist: TextView
@@ -1399,6 +1400,11 @@ class MainActivity : AppCompatActivity() {
         val shadeTouch = View.OnTouchListener { _, ev -> shadeSwipeDetector.onTouchEvent(ev) }
         findViewById<View>(R.id.shellDock).setOnTouchListener(shadeTouch)
         dockIdleClockBar.setOnTouchListener { _, ev -> clockTapDetector.onTouchEvent(ev) }
+        findViewById<Button>(R.id.btnDemoArtworkMotion)?.apply {
+            val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            visibility = if (debuggable) View.VISIBLE else View.GONE
+            setOnClickListener { runArtworkMotionDemo() }
+        }
         findViewById<View>(R.id.btnOpenVdLab)?.setOnClickListener {
             cockpitStore.dispatch(ShellEvent.ClosePanels)
             runCatching {
@@ -3694,16 +3700,30 @@ class MainActivity : AppCompatActivity() {
         if (previous == null || previous.cover !== state.cover) {
             val oldAlbum = motion.artworkTarget(ivModernAlbum)
             val oldBackground = motion.artworkTarget(ivCover)
+            val oldBackgroundBitmap = (oldBackground as? android.graphics.drawable.BitmapDrawable)?.bitmap
             ivModernAlbum.setImageBitmap(state.cover)
             updateMediaArtworkPresentation()
             if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1050L)
             val centered = ivModernAlbum.isShown
-            val softFocus = if (mode == MotionMode.FULL &&
-                ((centered && oldAlbum != null) ||
-                    (!centered && ivCover.isShown && oldBackground != null && !settings.blurMusicArtwork))
-            ) state.cover?.let(::blurAlbumBackdrop) else null
-            motion.transitionArtwork(ivModernAlbum, oldAlbum, mode, move = true, softFocus = softFocus.takeIf { centered })
-            motion.transitionArtwork(ivCover, oldBackground, mode, move = false, softFocus = softFocus.takeUnless { centered })
+            val newCover = state.cover
+            if (!centered && mode == MotionMode.FULL && !settings.blurMusicArtwork &&
+                ivCover.isShown && oldBackgroundBitmap != null && newCover != null
+            ) {
+                // Owner configuration (full-bleed cover, no permanent blur): the
+                // dedicated 1s choreography on the backdrop layer.
+                val oldSoft = softArtworkCache?.takeIf { it.first === oldBackgroundBitmap }?.second
+                    ?: blurAlbumBackdrop(oldBackgroundBitmap)
+                val newSoft = blurAlbumBackdrop(newCover)
+                softArtworkCache = newCover to newSoft
+                motion.transitionBackdropArtwork(ivCover, oldBackgroundBitmap, oldSoft, newCover, newSoft, mode)
+            } else {
+                val softFocus = if (mode == MotionMode.FULL &&
+                    ((centered && oldAlbum != null) ||
+                        (!centered && ivCover.isShown && oldBackground != null && !settings.blurMusicArtwork))
+                ) newCover?.let(::blurAlbumBackdrop) else null
+                motion.transitionArtwork(ivModernAlbum, oldAlbum, mode, move = true, softFocus = softFocus.takeIf { centered })
+                motion.transitionArtwork(ivCover, oldBackground, mode, move = false, softFocus = softFocus.takeUnless { centered })
+            }
         }
         if (previous == null || previous.activePackage != state.activePackage) {
             val enabled = state.activePackage != null
@@ -3727,6 +3747,56 @@ class MainActivity : AppCompatActivity() {
         }
         if (previous?.hasLike != state.hasLike) motion.animateVisibility(btnLike, state.hasLike, mode)
         if (previous?.hasDislike != state.hasDislike) motion.animateVisibility(btnDislike, state.hasDislike, mode)
+    }
+
+    private var demoCover: Bitmap? = null
+    private var demoHue = 15f
+
+    /**
+     * Debug-only visual QA for the 1s artwork choreography: feeds synthetic
+     * contrasting covers through the exact production transition path, so the
+     * animation can be observed and recorded without a media session/login.
+     */
+    private fun runArtworkMotionDemo() {
+        // The trigger lives in the Diagnostics panel, which covers the widget:
+        // close it first, then run the choreography where it can be seen.
+        commandRouter.dispatch(CockpitCommand.ClosePanels)
+        snapBackHandler.postDelayed({ startArtworkMotionDemo() }, 380L)
+    }
+
+    private fun startArtworkMotionDemo() {
+        if (!musicWidgetExposed || !ivCover.isShown) {
+            Toast.makeText(this, "Откройте сцену с музыкальным виджетом", Toast.LENGTH_SHORT).show()
+            return
+        }
+        fun cover(hue: Float): Bitmap {
+            val w = 960
+            val h = 400
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            val paint = android.graphics.Paint()
+            paint.shader = android.graphics.LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.55f, 0.85f)),
+                android.graphics.Color.HSVToColor(floatArrayOf((hue + 70f) % 360f, 0.75f, 0.30f)),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            return bmp
+        }
+        val old = demoCover ?: cover(demoHue)
+        demoHue = (demoHue + 130f) % 360f
+        val new = cover(demoHue)
+        demoCover = new
+        val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
+        ivCover.visibility = View.VISIBLE
+        ivCover.setImageBitmap(old)
+        val oldSoft = blurAlbumBackdrop(old)
+        val newSoft = blurAlbumBackdrop(new)
+        if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1050L)
+        motion.transitionBackdropArtwork(ivCover, old, oldSoft, new, newSoft, mode)
+        motion.transitionMediaText(tvTitle, "Демо ${demoHue.toInt()}°", mode)
+        motion.transitionMediaText(tvArtist, "Проверка анимации обложки", mode)
     }
 
     private fun climateLabel(value: Float?, limit: String?): String =

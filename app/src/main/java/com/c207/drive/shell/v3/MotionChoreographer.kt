@@ -20,6 +20,9 @@ class MotionChoreographer {
     private val artworkViews = LinkedHashSet<View>()
     private val artworkTargets = HashMap<android.widget.ImageView, android.graphics.drawable.Drawable>()
     private val textTargets = HashMap<android.widget.TextView, CharSequence>()
+    private val backdropAnimators = HashMap<android.widget.ImageView, android.animation.ValueAnimator>()
+    private val backdropTokens = HashMap<android.widget.ImageView, Long>()
+    private var backdropToken = 0L
 
     fun animateCockpitEntrance(cards: List<View>, dock: View, mode: MotionMode) {
         if (mode == MotionMode.OFF) return
@@ -292,6 +295,8 @@ class MotionChoreographer {
 
     fun forgetArtworkTransition(view: android.widget.ImageView) {
         artworkTargets.remove(view)
+        backdropAnimators.remove(view)?.cancel()
+        backdropTokens.remove(view)
     }
 
     fun artworkTarget(view: android.widget.ImageView): android.graphics.drawable.Drawable? =
@@ -350,6 +355,53 @@ class MotionChoreographer {
         }
     }
 
+    /**
+     * Full-bleed backdrop choreography: one animator drives a four-layer drawable
+     * (old sharp -> old soft -> new soft -> new sharp) instead of chained
+     * TransitionDrawables. A newer cover change cancels the previous run.
+     */
+    fun transitionBackdropArtwork(
+        view: android.widget.ImageView,
+        oldSharp: android.graphics.Bitmap,
+        oldSoft: android.graphics.Bitmap,
+        newSharp: android.graphics.Bitmap,
+        newSoft: android.graphics.Bitmap,
+        mode: MotionMode
+    ) {
+        backdropAnimators.remove(view)?.cancel()
+        val token = ++backdropToken
+        backdropTokens[view] = token
+        artworkTargets[view] = android.graphics.drawable.BitmapDrawable(view.resources, newSharp)
+        trackedViews += view
+        artworkViews += view
+        if (mode != MotionMode.FULL) {
+            view.setImageBitmap(newSharp)
+            backdropTokens.remove(view)
+            return
+        }
+        val drawable = ArtworkTransitionDrawable(oldSharp, oldSoft, newSharp, newSoft)
+        view.setImageDrawable(drawable)
+        val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ArtworkTransitionTimeline.DURATION_MS
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                drawable.progressMs =
+                    ((it.animatedValue as Float) * ArtworkTransitionTimeline.DURATION_MS).toLong()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (backdropTokens[view] == token) {
+                        view.setImageBitmap(newSharp)
+                        backdropTokens.remove(view)
+                        backdropAnimators.remove(view)
+                    }
+                }
+            })
+        }
+        backdropAnimators[view] = animator
+        animator.start()
+    }
+
     /** Keep the labels synchronized with the change of artwork. */
     fun transitionMediaText(view: android.widget.TextView, text: CharSequence, mode: MotionMode) {
         textTargets.remove(view)
@@ -361,13 +413,19 @@ class MotionChoreographer {
             return
         }
         textTargets[view] = text
-        val fadeOut = if (mode == MotionMode.FULL) 260L else 60L
-        val fadeIn = if (mode == MotionMode.FULL) 540L else 90L
+        // FULL mirrors the 1s artwork choreography: out 0-300, swap, in ~650-1000.
+        val fadeOut = if (mode == MotionMode.FULL) 300L else 60L
+        val fadeIn = if (mode == MotionMode.FULL) 500L else 90L
+        val holdAfterSwap = if (mode == MotionMode.FULL) 150L else 0L
         view.animate().alpha(0f).setDuration(fadeOut).setInterpolator(exit).withEndAction {
             if (textTargets[view] == text) {
                 view.text = text
-                textTargets.remove(view)
-                view.animate().alpha(1f).setDuration(fadeIn).setInterpolator(enter).start()
+                view.postDelayed({
+                    if (textTargets[view] == text) {
+                        textTargets.remove(view)
+                        view.animate().alpha(1f).setDuration(fadeIn).setInterpolator(enter).start()
+                    }
+                }, holdAfterSwap)
             }
         }.start()
     }
@@ -580,6 +638,9 @@ class MotionChoreographer {
     }
 
     fun cancelAll() {
+        backdropAnimators.values.forEach { it.cancel() }
+        backdropAnimators.clear()
+        backdropTokens.clear()
         artworkTargets.forEach { (view, drawable) -> view.setImageDrawable(drawable) }
         artworkTargets.clear()
         textTargets.forEach { (view, text) -> view.text = text }
