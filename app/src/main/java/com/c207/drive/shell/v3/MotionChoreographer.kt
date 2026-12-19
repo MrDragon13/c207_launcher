@@ -366,23 +366,25 @@ class MotionChoreographer {
         oldSoft: android.graphics.Bitmap,
         newSharp: android.graphics.Bitmap,
         newSoft: android.graphics.Bitmap,
-        mode: MotionMode
+        mode: MotionMode,
+        durationMs: Long = ArtworkTransitionTimeline.DURATION_MS
     ) {
         backdropAnimators.remove(view)?.cancel()
+        backdropTokens.remove(view)
+        if (mode != MotionMode.FULL) {
+            // REDUCED must still animate: a short crossfade, not an instant cut.
+            transitionArtwork(view, android.graphics.drawable.BitmapDrawable(view.resources, oldSharp), mode, move = false)
+            return
+        }
         val token = ++backdropToken
         backdropTokens[view] = token
         artworkTargets[view] = android.graphics.drawable.BitmapDrawable(view.resources, newSharp)
         trackedViews += view
         artworkViews += view
-        if (mode != MotionMode.FULL) {
-            view.setImageBitmap(newSharp)
-            backdropTokens.remove(view)
-            return
-        }
         val drawable = ArtworkTransitionDrawable(oldSharp, oldSoft, newSharp, newSoft)
         view.setImageDrawable(drawable)
         val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ArtworkTransitionTimeline.DURATION_MS
+            duration = durationMs
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 drawable.progressMs =

@@ -3793,8 +3793,12 @@ class MainActivity : AppCompatActivity() {
         ivCover.setImageBitmap(old)
         val oldSoft = blurAlbumBackdrop(old)
         val newSoft = blurAlbumBackdrop(new)
-        if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1450L)
-        motion.transitionBackdropArtwork(ivCover, old, oldSoft, new, newSoft, mode)
+        android.util.Log.d("C207Demo", "policyMode=$mode hue=$demoHue slow=3000ms")
+        // Design review runs the full choreography even if the load policy would
+        // reduce it; an explicit user REDUCED/OFF setting is still respected.
+        val reviewMode = if (cockpitStore.state.motionMode == MotionMode.FULL) MotionMode.FULL else mode
+        if (reviewMode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 3100L)
+        motion.transitionBackdropArtwork(ivCover, old, oldSoft, new, newSoft, reviewMode, durationMs = 3000L)
         motion.transitionMediaText(tvTitle, "Демо ${demoHue.toInt()}°", mode)
         motion.transitionMediaText(tvArtist, "Проверка анимации обложки", mode)
     }
