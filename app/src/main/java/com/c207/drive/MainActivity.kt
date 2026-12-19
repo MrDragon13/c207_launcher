@@ -466,6 +466,7 @@ class MainActivity : AppCompatActivity() {
         startMenuPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionCatalogFloatingControls() }
         scenePickerPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(scenePickerPanel) }
         settingsV3Panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(settingsV3Panel) }
+        quickControlsPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(quickControlsPanel, fromLeft = true) }
         var renderedState: ShellStateV3? = null
         var renderedSlot: ContextSlotState? = null
         cockpitStore.addListener { state, slot ->
@@ -2744,11 +2745,12 @@ class MainActivity : AppCompatActivity() {
             val floatingPanel = when (p) {
                 ShellPanel.SCENE_PICKER -> scenePickerPanel
                 ShellPanel.SETTINGS -> settingsV3Panel
+                ShellPanel.QUICK_CONTROLS -> quickControlsPanel
                 else -> null
             }
             btnPanelFloatingClose.visibility = if (floatingPanel != null) View.VISIBLE else View.GONE
             floatingPanel?.let { panel ->
-                panel.post { positionPanelFloatingClose(panel) }
+                panel.post { positionPanelFloatingClose(panel, fromLeft = p == ShellPanel.QUICK_CONTROLS) }
             }
             if (p == ShellPanel.APPLICATIONS) {
                 if (previousPanel != ShellPanel.APP_TARGET_PICKER) {
@@ -3940,11 +3942,19 @@ class MainActivity : AppCompatActivity() {
     private fun matchesCatalogTab(item: CuratedAppEntry, pinned: List<String>): Boolean =
         catalogTab != "FAV" || item.packageName in pinned
 
-    /** Anchors the shared floating close button just right of the given panel's top. */
-    private fun positionPanelFloatingClose(panel: View) {
+    /**
+     * Anchors the shared floating close button at the given panel's top.
+     * Quick Controls hugs the right screen edge, so its close floats on the left;
+     * Scene/Settings keep the catalog-style right-side placement.
+     */
+    private fun positionPanelFloatingClose(panel: View, fromLeft: Boolean = false) {
         if (!::btnPanelFloatingClose.isInitialized || panel.width == 0) return
         val lp = btnPanelFloatingClose.layoutParams as? FrameLayout.LayoutParams ?: return
-        val left = panel.left + panel.width + 16
+        val left = if (fromLeft) {
+            (panel.left - 16 - btnPanelFloatingClose.width).coerceAtLeast(8)
+        } else {
+            panel.left + panel.width + 16
+        }
         val top = panel.top
         if (lp.leftMargin != left || lp.topMargin != top) {
             lp.leftMargin = left
