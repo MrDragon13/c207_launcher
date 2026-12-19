@@ -3126,30 +3126,30 @@ class MainActivity : AppCompatActivity() {
         val gearTxtShort = status.gearLabel ?: "—"
         val brakeTxtShort = when (status.parkGear) { true -> "вкл"; false -> "выкл"; null -> "—" }
         tvZone3Gear.text = gearTxtShort
-        tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""} км/ч" } ?: "—"
+        tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""}" } ?: "--"
         tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
-        tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "—"
-        val coolantShort = status.coolantTempC?.let { "$it°" } ?: "—"
-        val outShort = status.outsideTempC?.let { "%.0f°".format(it) } ?: "—"
-        tvZone3Temps.text = "ОЖ $coolantShort  ·  Улица $outShort"
-        val voltShort = status.batteryVoltage?.let { "%.1fВ".format(it) } ?: "—"
-        val fuelShort = status.fuelPercent?.let { "$it%" } ?: "—"
-        tvZone3Power.text = "АКБ $voltShort  ·  Бак $fuelShort"
+        tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "--"
+        val coolantShort = status.coolantTempC?.let { "$it°" } ?: "--"
+        val outShort = status.outsideTempC?.let { "%.0f°".format(it) } ?: "--"
+        tvZone3Temps.text = "$coolantShort  /  $outShort"
+        val voltShort = status.batteryVoltage?.let { "%.1fВ".format(it) } ?: "--"
+        val fuelShort = status.fuelPercent?.let { "$it%" } ?: "--"
+        tvZone3Power.text = "$voltShort  /  $fuelShort"
         val z3Clim = status.climate
         if (z3Clim != null && z3Clim.hasAnyReading()) {
-            tvZone3ClimL.text = z3Clim.leftTempC?.let { "%.0f°".format(it) } ?: "—°"
-            tvZone3ClimR.text = z3Clim.rightTempC?.let { "%.0f°".format(it) } ?: "—°"
+            tvZone3ClimL.text = z3Clim.leftTempC?.let { "%.0f°".format(it) } ?: "--°"
+            tvZone3ClimR.text = z3Clim.rightTempC?.let { "%.0f°".format(it) } ?: "--°"
             val flags = listOfNotNull(
                 "AC".takeIf { z3Clim.acOn == true },
                 "AUTO".takeIf { z3Clim.autoOn == true },
                 "DUAL".takeIf { z3Clim.dualOn == true }
-            ).joinToString(" · ").ifEmpty { "Вент.: ${z3Clim.fanLevel ?: "—"}" }
+            ).joinToString(" · ").ifEmpty { "ВЕНТ. ${z3Clim.fanLevel ?: "--"}" }
             tvZone3ClimStatus.text = flags
             pbZone3ClimFan.progress = (z3Clim.fanLevel ?: 0).coerceIn(0, 12)
         } else {
-            tvZone3ClimL.text = "—°"
-            tvZone3ClimR.text = "—°"
-            tvZone3ClimStatus.text = "Климат: ожидание CAN"
+            tvZone3ClimL.text = "--°"
+            tvZone3ClimR.text = "--°"
+            tvZone3ClimStatus.text = "КЛИМАТ · ОЖИДАНИЕ CAN"
             pbZone3ClimFan.progress = 0
         }
         val zone3Text = "Ручник: $brakeTxtShort  •  Двери: ожидание CAN"
