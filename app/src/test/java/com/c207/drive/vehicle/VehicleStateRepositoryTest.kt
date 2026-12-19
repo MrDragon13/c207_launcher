@@ -42,6 +42,38 @@ class VehicleStateRepositoryTest {
     }
 
     @Test
+    fun loneZeroDashboardFrameDoesNotOverwriteRealSpeedOrRpm() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onCanReading(CanReading.Dashboard(80, 2400, null))
+        now += 300L
+        // A single zero frame between real values is a firmware gap: held.
+        val held = repo.onCanReading(CanReading.Dashboard(0, 0, null))
+        assertEquals(80, held.speedKmh.value)
+        assertEquals(2400, held.rpm.value)
+        now += 300L
+        // Second consecutive zero means a genuine standstill: accepted.
+        val stopped = repo.onCanReading(CanReading.Dashboard(0, 0, null))
+        assertEquals(0, stopped.speedKmh.value)
+        assertEquals(0, stopped.rpm.value)
+    }
+
+    @Test
+    fun dashboardSignalsAreHeldLongerThanTheDefaultTtl() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onCanReading(CanReading.Dashboard(64, 1800, 12f))
+        now += VehicleStateRepository.SPEED_TTL_MS + 500L
+        val held = repo.currentState()
+        assertEquals(SignalQuality.VALID, held.speedKmh.quality)
+        assertEquals(SignalQuality.VALID, held.rpm.quality)
+        now += VehicleStateRepository.DASHBOARD_HOLD_MS
+        val stale = repo.currentState()
+        assertEquals(SignalQuality.STALE, stale.speedKmh.quality)
+        assertEquals(SignalQuality.STALE, stale.rpm.quality)
+    }
+
+    @Test
     fun expiryTracksTheOriginalSpeedSampleAcrossUnrelatedCanEvents() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }

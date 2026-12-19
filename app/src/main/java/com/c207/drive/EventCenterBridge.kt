@@ -93,6 +93,7 @@ class EventCenterBridge(
     private var repeatedEvents = 0L
     private var lastEventAt = 0L
     private var lastLogLine: String? = null
+    private var last8902LogAt = 0L
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -262,6 +263,18 @@ class EventCenterBridge(
             } ?: ""
         }
         val line = BroadcastSanitizer.sanitizeLogLine(action, extras)
+        // Throttled field-level trace for the vehicle channels: lets a real-car
+        // session prove which source (8902MOD vs CAN speed/rpm) actually arrives.
+        if (action == BroadcastSanitizer.ACTION_ZXW_8902MOD ||
+            action == BroadcastSanitizer.ACTION_CAN_SPEED ||
+            action == BroadcastSanitizer.ACTION_CAN_RPM
+        ) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - last8902LogAt >= 500L) {
+                last8902LogAt = now
+                android.util.Log.d("C207Can8902", line)
+            }
+        }
         // Suppress consecutive identical high-rate frames (e.g. ZXW_SENDBROADCAST8902MOD).
         receivedEvents++
         lastEventAt = android.os.SystemClock.elapsedRealtime()

@@ -22,11 +22,21 @@ class VehicleStateRepository(
         const val RPM_TTL_MS = 2500L
         const val TELEMETRY_TTL_MS = 15000L
         const val CAMERA_TTL_MS = 30000L
+        /**
+         * The 8902MOD channel is a shared event bus: the dashboard subtype is not
+         * guaranteed every second. Holding its last value briefly avoids the
+         * 2.5s TTL blink between frames while keeping the display honest.
+         */
+        const val DASHBOARD_HOLD_MS = 8000L
     }
 
     private var canSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("zxw_can_speed")
     private var gpsSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("gps")
     private var state: VehicleState = VehicleState()
+    private var lastDashboardSpeed: Int? = null
+    private var lastDashboardRpm: Int? = null
+    private var zeroSpeedStreak = 0
+    private var zeroRpmStreak = 0
 
     fun currentState(): VehicleState {
         refreshStaleness(clockMs())
@@ -36,8 +46,23 @@ class VehicleStateRepository(
     fun onCanReading(reading: CanReading): VehicleState = when (reading) {
         is CanReading.Dashboard -> {
             val now = clockMs()
-            reading.speedKmh?.let { canSpeed = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25") }
-            reading.rpm?.let { state = state.copy(rpm = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25")) }
+            reading.speedKmh?.let { value ->
+                val accept = acceptDashboardInt(value, lastDashboardSpeed, zeroSpeedStreak)
+                zeroSpeedStreak = if (accept) 0 else zeroSpeedStreak + 1
+                if (accept) {
+                    lastDashboardSpeed = value
+                    canSpeed = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25")
+                }
+            }
+            reading.rpm?.let { value ->
+                val current = state.rpm.value.takeIf { state.rpm.isUsable() }
+                val accept = acceptDashboardInt(value, lastDashboardRpm ?: current, zeroRpmStreak)
+                zeroRpmStreak = if (accept) 0 else zeroRpmStreak + 1
+                if (accept) {
+                    lastDashboardRpm = value
+                    state = state.copy(rpm = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25"))
+                }
+            }
             reading.outsideTempC?.let { state = state.copy(outsideTempC = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25")) }
             recomputeSpeed()
         }
@@ -47,10 +72,21 @@ class VehicleStateRepository(
         is CanReading.Raw -> onRawCanBytes(reading.bytes)
     }
 
+    /**
+     * A lone zero between real dashboard values is a firmware gap, not a
+     * measurement: require a second consecutive zero before replacing a
+     * non-zero speed/RPM. Genuine standstill sends zeros continuously.
+     */
+    private fun acceptDashboardInt(value: Int, previous: Int?, zeroStreak: Int): Boolean =
+        !(value == 0 && (previous ?: 0) > 0 && zeroStreak < 1)
+
+    private fun ttlFor(signal: VehicleSignal<*>, baseTtl: Long): Long =
+        if (signal.source == "zxw_8902_dashboard") maxOf(baseTtl, DASHBOARD_HOLD_MS) else baseTtl
+
     fun nextExpiryElapsedMs(): Long? = listOfNotNull(
-        expiry(canSpeed, SPEED_TTL_MS),
+        expiry(canSpeed, ttlFor(canSpeed, SPEED_TTL_MS)),
         expiry(gpsSpeed, SPEED_TTL_MS),
-        expiry(state.rpm, RPM_TTL_MS),
+        expiry(state.rpm, ttlFor(state.rpm, RPM_TTL_MS)),
         expiry(state.climate, 120000L),
         expiry(state.gearLabel, TELEMETRY_TTL_MS),
         expiry(state.parkGear, TELEMETRY_TTL_MS),
@@ -178,10 +214,10 @@ class VehicleStateRepository(
     }
 
     fun refreshStaleness(nowElapsedMs: Long = clockMs()): VehicleState {
-        canSpeed = applyTtl(canSpeed, nowElapsedMs, SPEED_TTL_MS)
+        canSpeed = applyTtl(canSpeed, nowElapsedMs, ttlFor(canSpeed, SPEED_TTL_MS))
         gpsSpeed = applyTtl(gpsSpeed, nowElapsedMs, SPEED_TTL_MS)
         state = state.copy(
-            rpm = applyTtl(state.rpm, nowElapsedMs, RPM_TTL_MS),
+            rpm = applyTtl(state.rpm, nowElapsedMs, ttlFor(state.rpm, RPM_TTL_MS)),
             climate = applyTtl(state.climate, nowElapsedMs, 120000L),
             gearLabel = applyTtl(state.gearLabel, nowElapsedMs, TELEMETRY_TTL_MS),
             parkGear = applyTtl(state.parkGear, nowElapsedMs, TELEMETRY_TTL_MS),

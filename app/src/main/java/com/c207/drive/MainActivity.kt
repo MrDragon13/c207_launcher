@@ -3589,7 +3589,10 @@ class MainActivity : AppCompatActivity() {
         val voltStr = status.batteryVoltage?.let { "%.1f В".format(it) }
         val gearTxtShort = status.gearLabel ?: "—"
         val verifiedClim = status.climate?.takeIf { it.hasVerifiedReading() }
-        val hasTelemetry = shownSpeed != null || status.rpm != null || status.coolantTempC != null ||
+        // Event-driven CAN goes quiet while parked, so last known values stay
+        // visible with a stale marker instead of blinking out after 2.5s.
+        val shownRpm = status.displayRpm
+        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null ||
             status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null
         val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
@@ -3600,7 +3603,8 @@ class MainActivity : AppCompatActivity() {
         tvZone3EmptyStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
         tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""}" } ?: "—"
         tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
-        tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "—"
+        tvZone3Rpm.text = shownRpm?.let { "$it${if (status.rpmStale) "*" else ""}" } ?: "—"
+        tvZone3Rpm.alpha = if (status.rpmStale) 0.55f else 1f
         fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean) {
             val leftCell = left.parent as View
             val rightCell = right.parent as View
@@ -3624,7 +3628,7 @@ class MainActivity : AppCompatActivity() {
             status.batteryVoltage != null -> "АКБ"
             else -> "БАК"
         }
-        configurePair(tvZone3Speed, tvZone3Rpm, shownSpeed != null, status.rpm != null)
+        configurePair(tvZone3Speed, tvZone3Rpm, shownSpeed != null, shownRpm != null)
         configurePair(tvZone3Temps, tvZone3Power, temps.isNotEmpty(), power.isNotEmpty())
         val telemetryLayout = zone3TelemetryContainer as LinearLayout
         if (telemetryLayout.childCount == 3) {
@@ -3660,7 +3664,7 @@ class MainActivity : AppCompatActivity() {
         }
         metric(tvMetricSpeed, shownSpeed?.let { "$it км/ч" })
         tvMetricSpeed.alpha = if (status.speedStale) 0.55f else 1f
-        metric(tvMetricRpm, status.rpm?.let { "$it об/мин" })
+        metric(tvMetricRpm, shownRpm?.let { "$it${if (status.rpmStale) "*" else ""} об/мин" })
         metric(tvMetricCoolant, status.coolantTempC?.let { "$it °C" })
         metric(tvMetricOutside, outsideStr)
         metric(tvMetricVoltage, voltStr)
@@ -3687,7 +3691,7 @@ class MainActivity : AppCompatActivity() {
             pbClimateFan.progress = clim.fanLevel ?: 0
         }
 
-        sportCockpitGauge.updateMetrics(shownSpeed, status.rpm, status.gearLabel, status.speedStale)
+        sportCockpitGauge.updateMetrics(shownSpeed, shownRpm, status.gearLabel, status.speedStale)
         tvSportCoolant.text = status.coolantTempC?.let { "$it°C" } ?: "—"
         tvSportVoltage.text = voltStr ?: "—"
         tvSportOutside.text = outsideStr ?: "—"

@@ -8,6 +8,8 @@ data class VehicleStatus(
     val rpm: Int?,
     val staleSpeed: Int? = null,
     val speedStale: Boolean = false,
+    val staleRpm: Int? = null,
+    val rpmStale: Boolean = false,
     val coolantTempC: Int? = null,
     val outsideTempC: Float? = null,
     val batteryVoltage: Float? = null,
@@ -17,6 +19,7 @@ data class VehicleStatus(
     val climate: ClimateState? = null
 ) {
     val displaySpeed: Int? get() = speed ?: staleSpeed
+    val displayRpm: Int? get() = rpm ?: staleRpm
 
     val hasCarReadings: Boolean
         get() = rpm != null || (displaySpeed != null && !speedFromGps) ||
@@ -30,6 +33,8 @@ data class VehicleStatus(
             rpm = state.rpm.value.takeIf { state.rpm.isUsable() },
             staleSpeed = state.speedKmh.value.takeIf { state.speedKmh.quality == com.c207.drive.core.model.SignalQuality.STALE },
             speedStale = state.speedKmh.quality == com.c207.drive.core.model.SignalQuality.STALE,
+            staleRpm = state.rpm.value.takeIf { state.rpm.quality == com.c207.drive.core.model.SignalQuality.STALE },
+            rpmStale = state.rpm.quality == com.c207.drive.core.model.SignalQuality.STALE,
             coolantTempC = state.coolantTempC.value.takeIf { state.coolantTempC.isUsable() },
             outsideTempC = state.outsideTempC.value.takeIf { state.outsideTempC.isUsable() },
             batteryVoltage = state.batteryVoltage.value.takeIf { state.batteryVoltage.isUsable() },
