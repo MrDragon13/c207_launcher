@@ -3649,7 +3649,9 @@ class MainActivity : AppCompatActivity() {
             pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
         }
         val warnings = listOfNotNull(
-            "Ручник включён".takeIf { status.parkGear == true },
+            // Field note: the factory cluster's park-brake state can be wrong,
+            // so the same MCU bit is shown as unconfirmed here.
+            "Ручник: включён (?)".takeIf { status.parkGear == true },
             "Последняя скорость".takeIf { status.speedStale && shownSpeed != null }
         ).joinToString("  ·  ")
         tvZone3CanStatus.text = warnings
