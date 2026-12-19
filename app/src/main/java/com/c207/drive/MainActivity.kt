@@ -3703,7 +3703,7 @@ class MainActivity : AppCompatActivity() {
             val oldBackgroundBitmap = (oldBackground as? android.graphics.drawable.BitmapDrawable)?.bitmap
             ivModernAlbum.setImageBitmap(state.cover)
             updateMediaArtworkPresentation()
-            if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1050L)
+            if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1450L)
             val centered = ivModernAlbum.isShown
             val newCover = state.cover
             if (!centered && mode == MotionMode.FULL && !settings.blurMusicArtwork &&
@@ -3793,7 +3793,7 @@ class MainActivity : AppCompatActivity() {
         ivCover.setImageBitmap(old)
         val oldSoft = blurAlbumBackdrop(old)
         val newSoft = blurAlbumBackdrop(new)
-        if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1050L)
+        if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1450L)
         motion.transitionBackdropArtwork(ivCover, old, oldSoft, new, newSoft, mode)
         motion.transitionMediaText(tvTitle, "Демо ${demoHue.toInt()}°", mode)
         motion.transitionMediaText(tvArtist, "Проверка анимации обложки", mode)

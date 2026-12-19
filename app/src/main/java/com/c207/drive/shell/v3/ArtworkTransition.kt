@@ -27,8 +27,12 @@ internal data class ArtworkFrame(
  * Pure math so it is unit-testable without Android.
  */
 internal object ArtworkTransitionTimeline {
-    const val DURATION_MS = 1000L
-    private const val SCALE_PEAK = 1.05f
+    // 1000 ms read as a blink on the real display; the owner asked for a longer,
+    // visible choreography. Phase ratios stay the same.
+    const val DURATION_MS = 1400L
+    const val PHASE_A_END_MS = 400L
+    const val PHASE_B_END_MS = 900L
+    private const val SCALE_PEAK = 1.08f
 
     private fun clamp01(v: Float) = v.coerceIn(0f, 1f)
     private fun smoothstep(t: Float) = t * t * (3f - 2f * t)
@@ -38,11 +42,14 @@ internal object ArtworkTransitionTimeline {
 
     fun frameAt(tMs: Long): ArtworkFrame {
         val t = tMs.coerceIn(0L, DURATION_MS).toFloat()
-        val a = smoothstep(clamp01(t / 300f))
-        val m = smoothstep(clamp01((t - 300f) / 350f))
-        val n = smoothstep(clamp01((t - 650f) / 350f))
-        val scaleOld = 1f + (SCALE_PEAK - 1f) * easeOutCubic(clamp01(t / 300f))
-        val scaleNew = SCALE_PEAK - (SCALE_PEAK - 1f) * easeInOutCubic(clamp01((t - 650f) / 350f))
+        val phaseA = PHASE_A_END_MS.toFloat()
+        val phaseB = (PHASE_B_END_MS - PHASE_A_END_MS).toFloat()
+        val phaseC = (DURATION_MS - PHASE_B_END_MS).toFloat()
+        val a = smoothstep(clamp01(t / phaseA))
+        val m = smoothstep(clamp01((t - phaseA) / phaseB))
+        val n = smoothstep(clamp01((t - PHASE_B_END_MS) / phaseC))
+        val scaleOld = 1f + (SCALE_PEAK - 1f) * easeOutCubic(clamp01(t / phaseA))
+        val scaleNew = SCALE_PEAK - (SCALE_PEAK - 1f) * easeInOutCubic(clamp01((t - PHASE_B_END_MS) / phaseC))
         return ArtworkFrame(
             scaleOld = scaleOld,
             // Layer alphas always sum to 1: no dark or flashing frames.

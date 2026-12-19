@@ -413,10 +413,11 @@ class MotionChoreographer {
             return
         }
         textTargets[view] = text
-        // FULL mirrors the 1s artwork choreography: out 0-300, swap, in ~650-1000.
-        val fadeOut = if (mode == MotionMode.FULL) 300L else 60L
-        val fadeIn = if (mode == MotionMode.FULL) 500L else 90L
-        val holdAfterSwap = if (mode == MotionMode.FULL) 150L else 0L
+        // FULL mirrors the artwork choreography phases: out during A, swap,
+        // hold through the middle of B, in during C.
+        val fadeOut = if (mode == MotionMode.FULL) ArtworkTransitionTimeline.PHASE_A_END_MS else 60L
+        val fadeIn = if (mode == MotionMode.FULL) 600L else 90L
+        val holdAfterSwap = if (mode == MotionMode.FULL) 200L else 0L
         view.animate().alpha(0f).setDuration(fadeOut).setInterpolator(exit).withEndAction {
             if (textTargets[view] == text) {
                 view.text = text

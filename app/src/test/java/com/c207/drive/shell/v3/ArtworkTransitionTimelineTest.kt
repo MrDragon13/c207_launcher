@@ -18,16 +18,17 @@ class ArtworkTransitionTimelineTest {
     }
 
     @Test
-    fun losesSharpnessAndReachesPeakScaleBy300() {
-        val f = frame(300)
+    fun losesSharpnessAndReachesPeakScaleAtEndOfPhaseA() {
+        val f = frame(ArtworkTransitionTimeline.PHASE_A_END_MS)
         assertEquals(0f, f.alphaOldSharp, 0.001f)
         assertEquals(1f, f.alphaOldSoft, 0.001f)
-        assertEquals(1.05f, f.scaleOld, 0.001f)
+        assertEquals(1.08f, f.scaleOld, 0.001f)
     }
 
     @Test
-    fun crossfadesBlurredLayersInTheMiddle() {
-        val f = frame(475)
+    fun crossfadesBlurredLayersInTheMiddleOfPhaseB() {
+        val mid = (ArtworkTransitionTimeline.PHASE_A_END_MS + ArtworkTransitionTimeline.PHASE_B_END_MS) / 2
+        val f = frame(mid)
         assertEquals(0.5f, f.alphaOldSoft, 0.01f)
         assertEquals(0.5f, f.alphaNewSoft, 0.01f)
         assertEquals(0f, f.alphaNewSharp, 0.001f)
@@ -35,10 +36,10 @@ class ArtworkTransitionTimelineTest {
 
     @Test
     fun regainsSharpnessAndReturnsToFullSize() {
-        val mid = frame(650)
-        assertEquals(1f, mid.alphaNewSoft, 0.001f)
-        assertEquals(1.05f, mid.scaleNew, 0.001f)
-        val end = frame(1000)
+        val atC = frame(ArtworkTransitionTimeline.PHASE_B_END_MS)
+        assertEquals(1f, atC.alphaNewSoft, 0.001f)
+        assertEquals(1.08f, atC.scaleNew, 0.001f)
+        val end = frame(ArtworkTransitionTimeline.DURATION_MS)
         assertEquals(1f, end.alphaNewSharp, 0.001f)
         assertEquals(0f, end.alphaNewSoft, 0.001f)
         assertEquals(1f, end.scaleNew, 0.001f)
@@ -46,12 +47,12 @@ class ArtworkTransitionTimelineTest {
 
     @Test
     fun alphasAlwaysCoverTheAreaWithoutDarkFrames() {
-        for (t in 0L..1000L step 10L) {
+        for (t in 0L..ArtworkTransitionTimeline.DURATION_MS step 10L) {
             val f = frame(t)
             val sum = f.alphaOldSharp + f.alphaOldSoft + f.alphaNewSoft + f.alphaNewSharp
             assertEquals("t=$t", 1f, sum, 0.002f)
             val values = listOf(f.alphaOldSharp, f.alphaOldSoft, f.alphaNewSoft, f.alphaNewSharp, f.scaleOld, f.scaleNew)
-            assertTrue("t=$t", values.all { it in 0f..1.06f })
+            assertTrue("t=$t", values.all { it in 0f..1.09f })
         }
     }
 
