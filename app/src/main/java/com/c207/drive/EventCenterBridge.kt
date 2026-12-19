@@ -237,15 +237,30 @@ class EventCenterBridge(
 
     @Suppress("DEPRECATION")
     private fun logAction(action: String, intent: Intent) {
-        val extras = intent.extras?.keySet()?.take(8)?.joinToString(",") { k ->
-            val v = intent.extras?.get(k)
-            val vs = if (v is ByteArray) {
-                v.take(24).joinToString(" ") { "%02X".format(it) }
-            } else {
-                v?.toString()?.take(32) ?: "null"
-            }
-            "$k=$vs"
-        } ?: ""
+        // 8902MOD keys are long fully-qualified names that exhaust the 180-char log
+        // budget before any values appear; log a compact specialized summary instead.
+        val extras = if (action == BroadcastSanitizer.ACTION_ZXW_8902MOD) {
+            val f = com.c207.drive.vehicle.FactoryDashboard
+            val bundle = intent.extras
+            fun short(key: String, value: Any?): String = "$key=${value?.toString()?.take(16) ?: "-"}"
+            listOf(
+                short("subtype", bundle?.get(f.EXTRA)),
+                short("spd", bundle?.get(f.SPEED)),
+                short("mph", bundle?.get(f.SPEED_UNIT)),
+                short("rpm", bundle?.get(f.RPM)),
+                short("temp", bundle?.get(f.TEMPERATURE))
+            ).joinToString(",")
+        } else {
+            intent.extras?.keySet()?.take(8)?.joinToString(",") { k ->
+                val v = intent.extras?.get(k)
+                val vs = if (v is ByteArray) {
+                    v.take(24).joinToString(" ") { "%02X".format(it) }
+                } else {
+                    v?.toString()?.take(32) ?: "null"
+                }
+                "${k.substringAfterLast('.')}=$vs"
+            } ?: ""
+        }
         val line = BroadcastSanitizer.sanitizeLogLine(action, extras)
         // Suppress consecutive identical high-rate frames (e.g. ZXW_SENDBROADCAST8902MOD).
         receivedEvents++
