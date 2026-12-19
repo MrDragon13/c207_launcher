@@ -27,7 +27,7 @@ class VehicleStateRepository(
          * guaranteed every second. Holding its last value briefly avoids the
          * 2.5s TTL blink between frames while keeping the display honest.
          */
-        const val DASHBOARD_HOLD_MS = 10000L
+        const val DASHBOARD_HOLD_MS = 120000L
     }
 
     private var canSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("zxw_can_speed")

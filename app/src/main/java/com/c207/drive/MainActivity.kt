@@ -3601,10 +3601,12 @@ class MainActivity : AppCompatActivity() {
         tvZone3Gear.text = gearTxtShort
         zone3TelemetryContainer.visibility = if (hasTelemetry) View.VISIBLE else View.GONE
         tvZone3EmptyStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
+        // Staleness is marked by '*' only: dimming stable idle values looked like
+        // the widget had lost data even though the reading was still the last true one.
         tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""}" } ?: "—"
-        tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
+        tvZone3Speed.alpha = 1f
         tvZone3Rpm.text = shownRpm?.let { "$it${if (status.rpmStale) "*" else ""}" } ?: "—"
-        tvZone3Rpm.alpha = if (status.rpmStale) 0.55f else 1f
+        tvZone3Rpm.alpha = 1f
         fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean) {
             val leftCell = left.parent as View
             val rightCell = right.parent as View
