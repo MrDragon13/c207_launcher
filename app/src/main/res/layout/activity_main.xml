@@ -406,6 +406,47 @@
 
             <include layout="@layout/overlay_start_menu" />
 
+            <!-- Floating catalog controls, anchored just right of the catalog panel top:
+                 close, then search, then the page counter. -->
+            <LinearLayout
+                android:id="@+id/catalogFloatingControls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ImageButton android:tag="cockpit:catalogClose|icon"
+                    android:id="@+id/btnCatalogFloatingClose"
+                    android:layout_width="56px"
+                    android:layout_height="56px"
+                    android:background="@drawable/bg_tile_oem"
+                    android:contentDescription="@string/catalog_close"
+                    android:focusable="true"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_close" />
+
+                <ImageButton android:tag="cockpit:catalogClose|icon"
+                    android:id="@+id/btnCatalogSearchToggle"
+                    android:layout_width="56px"
+                    android:layout_height="56px"
+                    android:layout_marginTop="12px"
+                    android:background="@drawable/bg_tile_oem"
+                    android:contentDescription="@string/catalog_search"
+                    android:focusable="true"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_catalog_search" />
+
+                <TextView android:tag="cockpit:|secondary"
+                    android:id="@+id/tvCatalogPage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10px"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
             <include layout="@layout/overlay_scene_picker" />
 
             <include layout="@layout/overlay_zone_actions" />

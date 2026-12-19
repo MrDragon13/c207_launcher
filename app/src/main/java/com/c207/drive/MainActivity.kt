@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
     private var catalogExpanded = false
     private var catalogSearchOpen = false
     private var catalogTab = "FREQ"
-    private val catalogPageSize = 8
+    private val catalogPageSize = 12
     private var searchQuery = ""
     private var curatedApps = emptyList<CuratedAppEntry>()
     private var catalogLoaded = false
@@ -273,6 +273,10 @@ class MainActivity : AppCompatActivity() {
     // Start Menu Views
     private lateinit var etStartSearch: EditText
     private lateinit var catalogGrid: GridView
+    private lateinit var catalogFloatingControls: View
+    private lateinit var btnCatalogFloatingClose: ImageButton
+    private lateinit var btnCatalogSearchToggle: ImageButton
+    private lateinit var tvCatalogPage: TextView
 
     // Vehicle Center & CAN Lab Views
     private lateinit var diagnosticsPanel: View
@@ -460,6 +464,7 @@ class MainActivity : AppCompatActivity() {
         )
         motionFrames.observe(window.decorView, shellDockView, overlayPanels)
         setupBackHandler()
+        startMenuPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionCatalogFloatingControls() }
         var renderedState: ShellStateV3? = null
         var renderedSlot: ContextSlotState? = null
         cockpitStore.addListener { state, slot ->
@@ -924,6 +929,10 @@ class MainActivity : AppCompatActivity() {
 
         etStartSearch = findViewById(R.id.etStartSearch)
         catalogGrid = findViewById(R.id.catalogGrid)
+        catalogFloatingControls = findViewById(R.id.catalogFloatingControls)
+        btnCatalogFloatingClose = findViewById(R.id.btnCatalogFloatingClose)
+        btnCatalogSearchToggle = findViewById(R.id.btnCatalogSearchToggle)
+        tvCatalogPage = findViewById(R.id.tvCatalogPage)
 
         diagnosticsPanel = findViewById(R.id.diagnosticsPanel)
         tvVehicleStatus = findViewById(R.id.tvVehicleStatus)
@@ -1443,17 +1452,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupStartMenuListeners() {
-        startMenuPanel.findViewById<ImageButton>(R.id.btnCloseStartMenu).setOnClickListener {
+        val closeCatalog = View.OnClickListener {
             hideCatalogKeyboard()
             if (catalogSearchOpen) closeCatalogSearch()
             handleCockpitBack()
         }
+        btnCatalogFloatingClose.setOnClickListener(closeCatalog)
         startMenuPanel.findViewById<Button>(R.id.btnAllApps).setOnClickListener {
             catalogExpanded = true
             catalogTab = "FREQ"
             refreshAppCatalog()
         }
-        startMenuPanel.findViewById<ImageButton>(R.id.btnCatalogSearchToggle).setOnClickListener {
+        btnCatalogSearchToggle.setOnClickListener {
             if (catalogSearchOpen) {
                 closeCatalogSearch()
             } else {
@@ -2711,6 +2721,7 @@ class MainActivity : AppCompatActivity() {
                 updateDiagnosticsView()
                 renderDiagnosticEvents()
             }
+            catalogFloatingControls.visibility = if (p == ShellPanel.APPLICATIONS) View.VISIBLE else View.GONE
             if (p == ShellPanel.APPLICATIONS) {
                 if (previousPanel != ShellPanel.APP_TARGET_PICKER) {
                     catalogExpanded = state.zoneActionsTargetId != null
@@ -2720,6 +2731,7 @@ class MainActivity : AppCompatActivity() {
                     loadCuratedApps()
                 }
                 refreshAppCatalog()
+                startMenuPanel.post { positionCatalogFloatingControls() }
             }
             overlayHost.setPanelsVisible(true)
             for (panel in allPanels) {
@@ -3799,7 +3811,7 @@ class MainActivity : AppCompatActivity() {
         val sorted = AppDrawerCatalog.sortApps(eligible, effectiveSort, settingsStore.recentApps(),
             eligible.associate { it.packageName to settingsStore.appUseCount(it.packageName) }, pinned)
         val items = when {
-            !browsing -> sorted.take(6)
+            !browsing -> sorted.take(9)
             zone == null && catalogTab == "FAV" -> sorted.sortedBy {
                 val index = pinned.indexOf(it.packageName)
                 if (index < 0) Int.MAX_VALUE else index
@@ -3810,23 +3822,22 @@ class MainActivity : AppCompatActivity() {
         // one-level (tabs only) and hides sorting to avoid visual overload.
         startMenuPanel.findViewById<View>(R.id.catalogSort).visibility = if (browsing) View.GONE else View.VISIBLE
         if (!browsing) renderCatalogSort(effectiveSort)
-        startMenuPanel.findViewById<TextView>(R.id.tvAppsTitle).text = when {
-            zone != null -> getString(R.string.catalog_for_zone, getString(catalogZoneLabel(zone)))
-            else -> getString(R.string.catalog_title)
-        }
-        startMenuPanel.findViewById<ImageButton>(R.id.btnCloseStartMenu).contentDescription = getString(
+        // No title and no header inside the panel: everything real sits at the
+        // top, while close/search/page float in a column right of the panel.
+        startMenuPanel.findViewById<View>(R.id.catalogFooter).visibility = if (browsing) View.GONE else View.VISIBLE
+        btnCatalogFloatingClose.contentDescription = getString(
             if (browsing) R.string.catalog_back else R.string.catalog_close
         )
         startMenuPanel.findViewById<Button>(R.id.btnAllApps).apply {
             setText(R.string.catalog_show_all)
             visibility = if (browsing || catalogSearchOpen) View.GONE else View.VISIBLE
         }
-        startMenuPanel.findViewById<ImageButton>(R.id.btnCatalogSearchToggle).visibility =
+        btnCatalogSearchToggle.visibility =
             if (browsing && zone == null) View.VISIBLE else View.GONE
         etStartSearch.visibility = if (browsing && catalogSearchOpen) View.VISIBLE else View.GONE
         startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility =
             if (browsing && zone == null) View.VISIBLE else View.GONE
-        startMenuPanel.findViewById<View>(R.id.tvCatalogPage).visibility = if (browsing) View.VISIBLE else View.GONE
+        tvCatalogPage.visibility = if (browsing && !catalogSearchOpen) View.VISIBLE else View.GONE
         if (browsing && zone == null) refreshCatalogTabs()
         startMenuPanel.findViewById<TextView>(R.id.tvAppsEmpty).apply {
             setText(R.string.catalog_no_results)
@@ -3881,10 +3892,23 @@ class MainActivity : AppCompatActivity() {
     private fun matchesCatalogTab(item: CuratedAppEntry, pinned: List<String>): Boolean =
         catalogTab != "FAV" || item.packageName in pinned
 
+    /** Keeps the floating close/search/page column anchored at the panel's top-right. */
+    private fun positionCatalogFloatingControls() {
+        if (!::catalogFloatingControls.isInitialized) return
+        val lp = catalogFloatingControls.layoutParams as? FrameLayout.LayoutParams ?: return
+        val left = startMenuPanel.left + startMenuPanel.width + 16
+        val top = startMenuPanel.top
+        if (lp.leftMargin != left || lp.topMargin != top) {
+            lp.leftMargin = left
+            lp.topMargin = top
+            catalogFloatingControls.layoutParams = lp
+        }
+    }
+
     private fun updateCatalogPage(firstVisible: Int, total: Int) {
         val page = firstVisible / catalogPageSize + 1
         val pages = ((total + catalogPageSize - 1) / catalogPageSize).coerceAtLeast(1)
-        startMenuPanel.findViewById<TextView>(R.id.tvCatalogPage).text = if (pages > 1) "$page/$pages" else ""
+        tvCatalogPage.text = if (pages > 1) "$page/$pages" else ""
     }
 
     private fun renderCatalogSort(selected: AppSort) {
@@ -3919,8 +3943,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderQuickCatalog(grid: LinearLayout, items: List<CuratedAppEntry>) {
         grid.removeAllViews()
-        val columns = if (items.size <= 2) 2 else 3
-        val rowCount = if (items.size <= columns) 1 else 2
+        val columns = 3
+        val rowCount = ((items.size + columns - 1) / columns).coerceIn(1, 3)
         repeat(rowCount) { rowIndex ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             grid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -3934,14 +3958,18 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     val tile = Button(this).apply {
                         isAllCaps = false
-                        text = app.displayLabel
+                        text = AppDrawerCatalog.shortLabel(app.packageName, app.displayLabel)
                         contentDescription = app.displayLabel + " · открыть; удержание — выбрать зону"
-                        textSize = 18f
+                        textSize = 16f
                         gravity = Gravity.CENTER
-                        setPadding(12, 14, 12, 10)
-                        compoundDrawablePadding = 12
+                        // Stock minHeight + font padding clipped the caption at the
+                        // bottom of a 3-row tile; the tile itself owns its size.
+                        minimumHeight = 0
+                        includeFontPadding = false
+                        setPadding(10, 8, 10, 6)
+                        compoundDrawablePadding = 8
                         val icon = runCatching { packageManager.getApplicationIcon(app.packageName).mutate() }.getOrNull()
-                        icon?.setBounds(0, 0, 104, 104)
+                        icon?.setBounds(0, 0, 84, 84)
                         setCompoundDrawables(null, icon, null, null)
                         setTextColor(themeEngine.styledColor("primary", getColor(R.color.text_primary)))
                         themeEngine.styleControl(this, "quickAction", R.drawable.bg_tile_oem)
