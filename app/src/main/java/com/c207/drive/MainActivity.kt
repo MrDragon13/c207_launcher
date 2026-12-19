@@ -3765,13 +3765,13 @@ class MainActivity : AppCompatActivity() {
             }
             else -> curatedApps
         }
-        val sorted = AppDrawerCatalog.sortApps(eligible, settings.catalogSort, settingsStore.recentApps(),
+        // Quick 6-tile menu offers only Часто/Недавние; А–Я belongs to full lists.
+        val effectiveSort = if (!browsing && settings.catalogSort == AppSort.ALPHABET) AppSort.FREQUENT else settings.catalogSort
+        val sorted = AppDrawerCatalog.sortApps(eligible, effectiveSort, settingsStore.recentApps(),
             eligible.associate { it.packageName to settingsStore.appUseCount(it.packageName) }, settingsStore.pinnedApps(defaultPinnedApps()))
         val items = if (browsing) sorted else sorted.take(6)
-        // Sort tabs belong to every catalog context (quick grid, full list,
-        // search results, zone picker) and drive all of them, quick 6 included.
         startMenuPanel.findViewById<View>(R.id.catalogSort).visibility = View.VISIBLE
-        renderCatalogSort()
+        renderCatalogSort(effectiveSort, browsing)
         startMenuPanel.findViewById<TextView>(R.id.tvAppsTitle).text = when {
             zone != null -> getString(R.string.catalog_for_zone, getString(catalogZoneLabel(zone)))
             catalogExpanded -> getString(R.string.catalog_all)
@@ -3859,15 +3859,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderCatalogSort() {
+    private fun renderCatalogSort(selected: AppSort, browsing: Boolean) {
         val row = startMenuPanel.findViewById<LinearLayout>(R.id.catalogSort)
         row.removeAllViews()
-        val labels = mapOf(AppSort.FREQUENT to "Часто", AppSort.RECENT to "Недавние", AppSort.ALPHABET to "А–Я")
+        val labels = linkedMapOf(AppSort.FREQUENT to "Часто", AppSort.RECENT to "Недавние")
+        if (browsing) labels[AppSort.ALPHABET] = "А–Я"
         for ((sort, label) in labels) {
             val button = Button(this).apply {
                 text = label
                 isAllCaps = false
-                isSelected = settings.catalogSort == sort
+                isSelected = selected == sort
                 textSize = 16f
                 // Stock Button minHeight (48dp) exceeds the 72px tab row and clips
                 // the text vertically; the row owns the height, so opt out.
