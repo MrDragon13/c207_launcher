@@ -291,14 +291,24 @@ class MotionChoreographer {
     fun transitionArtwork(view: android.widget.ImageView, previous: android.graphics.drawable.Drawable?, mode: MotionMode, move: Boolean) {
         view.animate().cancel()
         trackedViews += view
-        view.alpha = 1f
+        // Preserve the caller's alpha (e.g. dimmed backdrop layer); only the
+        // transform resets so a repeated render never snaps opacity.
+        val preservedAlpha = view.alpha
         view.translationX = 0f
         view.scaleX = 1f
         view.scaleY = 1f
-        if (mode == MotionMode.OFF || previous == null || view.drawable == null || view.visibility != View.VISIBLE) return
-        val current = view.drawable
-        val old = previous.constantState?.newDrawable()?.mutate() ?: previous
+        if (mode == MotionMode.OFF || previous == null || view.drawable == null || view.visibility != View.VISIBLE) {
+            view.alpha = preservedAlpha
+            return
+        }
+        // Fast skips can re-enter while a transition is still running: unwrap to the
+        // newest layer so TransitionDrawables never nest into a chain.
+        fun android.graphics.drawable.Drawable.unwrap(): android.graphics.drawable.Drawable =
+            (this as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: this
+        val current = view.drawable.unwrap()
+        val old = previous.unwrap().constantState?.newDrawable()?.mutate() ?: previous.unwrap()
         val next = current.constantState?.newDrawable()?.mutate() ?: current
+        view.alpha = preservedAlpha
         val transition = android.graphics.drawable.TransitionDrawable(arrayOf(old, next)).apply {
             isCrossFadeEnabled = true
         }
