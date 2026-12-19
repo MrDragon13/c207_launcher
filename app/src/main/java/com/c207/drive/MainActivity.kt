@@ -107,7 +107,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var telemetryController: TelemetryController
     private var latestVehicleState: VehicleState = VehicleState()
     private var lastThirdPartyMediaActive: Boolean? = null
-    private var sportCockpitVisible = false
     private var nightDriveVisible = false
     private data class NavigationGestureReturn(
         val sceneId: String,
@@ -120,6 +119,7 @@ class MainActivity : AppCompatActivity() {
     private var navigationGestureEntering = false
     private var pendingGestureClearGeneration: Long? = null
     private var pendingImportRollback: DriveSettings? = null
+    private var pendingHostImportRollback: DriveSettings? = null
     private var pendingImportRollbackGeneration: Long? = null
     private var gestureConsumed = false
     private val twoFingerSwipe = com.c207.drive.ui.TwoFingerSwipeDetector(180f)
@@ -314,15 +314,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleWifiAdb: Button
     private lateinit var btnRestartZoneApp: Button
     private lateinit var tvSettingsTopBarHeight: TextView
-    private lateinit var sportCockpitOverlay: View
     private lateinit var sportCockpitGauge: SportCockpitView
     private lateinit var nightDriveOverlay: View
     private lateinit var tvNightDriveClock: TextView
     private lateinit var tvNightDriveSpeed: TextView
     private lateinit var seekQuickBrightness: SeekBar
     private lateinit var tvQuickBrightnessVal: TextView
-    private lateinit var tvMetricSpeed: TextView
-    private lateinit var tvMetricRpm: TextView
     private lateinit var tvMetricCoolant: TextView
     private lateinit var tvMetricOutside: TextView
     private lateinit var tvMetricVoltage: TextView
@@ -333,11 +330,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvClimateModes: TextView
     private lateinit var tvClimateStatus: TextView
     private lateinit var pbClimateFan: android.widget.ProgressBar
-    private lateinit var tvSportCoolant: TextView
-    private lateinit var tvSportVoltage: TextView
-    private lateinit var tvSportOutside: TextView
-    private lateinit var tvSportFuel: TextView
-    private lateinit var tvSportAlerts: TextView
     private var selectedSettingsTab: View? = null
     private lateinit var topVisorStrip: View
     private lateinit var vTopAccentBar: View
@@ -362,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         themeEngine = CockpitThemeEngine(findViewById(android.R.id.content))
 
         settingsStore = DriveSettingsStore(this)
+        pendingHostImportRollback = settingsStore.pendingHostImport()
         settings = settingsStore.load().let { loaded ->
             if (loaded.hideStatusBar) loaded.copy(hideStatusBar = false).also { settingsStore.save(it) } else loaded
         }
@@ -474,6 +467,17 @@ class MainActivity : AppCompatActivity() {
             val modeChanged = previous?.motionMode != state.motionMode
             renderedState = state
             if (previous?.transactionPhase?.inProgress == true && !state.transactionPhase.inProgress) {
+                pendingHostImportRollback?.let { prior ->
+                    val committed = state.transactionPhase == TransactionPhase.COMMITTED
+                    if (settingsStore.finishHostImport(if (committed) null else prior)) {
+                        pendingHostImportRollback = null
+                        if (!committed) {
+                            settings = prior
+                            snapBackHandler.post { if (!isDestroyed) recreate() }
+                            return@addListener
+                        }
+                    }
+                }
                 pendingImportRollback?.takeIf {
                     pendingImportRollbackGeneration == null ||
                         pendingImportRollbackGeneration == state.transactionGeneration
@@ -589,6 +593,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySystemPriority(previous: ShellStateV3?, state: ShellStateV3) {
+        if (::telemetryController.isInitialized && state.accSleeping != previous?.accSleeping) {
+            telemetryController.setAccSleeping(state.accSleeping)
+        }
         val wasSuspended = previous?.windowChangesSuspended == true
         if (state.cameraLaunchPending && previous?.cameraLaunchPending != true) {
             cameraRequestAtMs = android.os.SystemClock.uptimeMillis()
@@ -607,6 +614,7 @@ class MainActivity : AppCompatActivity() {
                 displayWasTakenOver = true
             }
             if (state.accSleeping && previous?.accSleeping != true) {
+                iEventServiceBridge.setMonitoringEnabled(false)
                 if (::preferredWifi.isInitialized) preferredWifi.stop()
                 restoreAfterPriority = restoreAfterPriority && settings.autoRestoreAfterAcc
                 mediaController.pause()
@@ -740,14 +748,24 @@ class MainActivity : AppCompatActivity() {
             val command = if (initialSceneDispatched) {
                 CockpitCommand.ReturnToCockpit
             } else {
-                val scene = if (settings.startupMode == StartupMode.DRIVING_7030) {
+                val scene = if (pendingHostImportRollback == null && settings.startupMode == StartupMode.DRIVING_7030) {
                     BuiltInProfiles.ID_CITY_70_30
                 } else {
                     settings.activeProfileId
                 }
                 CockpitCommand.SwitchScene(scene)
             }
-            commandRouter.dispatch(command)
+            val result = commandRouter.dispatch(command)
+            if (command is CockpitCommand.SwitchScene &&
+                (result.progress == CommandProgress.FAILED || result.progress == CommandProgress.BLOCKED)) {
+                pendingHostImportRollback?.let { prior ->
+                    if (settingsStore.finishHostImport(prior)) {
+                        pendingHostImportRollback = null
+                        settings = prior
+                        recreate()
+                    }
+                }
+            }
         }
         pendingForegroundRestore = restore
         snapBackHandler.post(restore)
@@ -965,15 +983,12 @@ class MainActivity : AppCompatActivity() {
         btnToggleWifiAdb = findViewById(R.id.btnToggleWifiAdb)
         btnRestartZoneApp = findViewById(R.id.btnRestartZoneApp)
         tvSettingsTopBarHeight = findViewById(R.id.tvSettingsTopBarHeight)
-        sportCockpitOverlay = findViewById(R.id.sportCockpitOverlay)
         sportCockpitGauge = findViewById(R.id.sportCockpitGauge)
         nightDriveOverlay = findViewById(R.id.nightDriveOverlay)
         tvNightDriveClock = findViewById(R.id.tvNightDriveClock)
         tvNightDriveSpeed = findViewById(R.id.tvNightDriveSpeed)
         seekQuickBrightness = findViewById(R.id.seekQuickBrightness)
         tvQuickBrightnessVal = findViewById(R.id.tvQuickBrightnessVal)
-        tvMetricSpeed = findViewById(R.id.tvMetricSpeed)
-        tvMetricRpm = findViewById(R.id.tvMetricRpm)
         tvMetricCoolant = findViewById(R.id.tvMetricCoolant)
         tvMetricOutside = findViewById(R.id.tvMetricOutside)
         tvMetricVoltage = findViewById(R.id.tvMetricVoltage)
@@ -984,11 +999,6 @@ class MainActivity : AppCompatActivity() {
         tvClimateModes = findViewById(R.id.tvClimateModes)
         tvClimateStatus = findViewById(R.id.tvClimateStatus)
         pbClimateFan = findViewById(R.id.pbClimateFan)
-        tvSportCoolant = findViewById(R.id.tvSportCoolant)
-        tvSportVoltage = findViewById(R.id.tvSportVoltage)
-        tvSportOutside = findViewById(R.id.tvSportOutside)
-        tvSportFuel = findViewById(R.id.tvSportFuel)
-        tvSportAlerts = findViewById(R.id.tvSportAlerts)
         topVisorStrip = findViewById(R.id.topVisorStrip)
         vTopAccentBar = findViewById(R.id.vTopAccentBar)
 
@@ -1170,7 +1180,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleCockpitBack(): Boolean {
         val state = cockpitStore.state
         if (state.windowChangesSuspended || waitingForDisplayReturn) return false
-        if (nightDriveVisible || sportCockpitVisible) {
+        if (nightDriveVisible) {
             hideTransientFullscreenOverlays()
             return true
         }
@@ -1185,7 +1195,7 @@ class MainActivity : AppCompatActivity() {
             (searchQuery.isNotEmpty() || (catalogExpanded && !zoneCatalog))
         ) {
             catalogExpanded = zoneCatalog
-            catalogTab = "FREQ"
+            catalogTab = settings.fullCatalogTab.name
             hideCatalogKeyboard()
             etStartSearch.setText("")
             refreshAppCatalog()
@@ -1265,7 +1275,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.dockBack).setOnClickListener { view ->
             overlayHost.setDockKeyFocus(false)
             motion.pulseAnchorTap(view, motionFrames.modeFor(cockpitStore.state.motionMode))
-            if (nightDriveVisible || sportCockpitVisible) {
+            if (nightDriveVisible) {
                 hideTransientFullscreenOverlays()
             } else if (!cockpitStore.onBackPressed()) {
                 sendBackToActiveZone()
@@ -1343,15 +1353,15 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnToggleEvtCallbacks)?.apply {
             val refresh = {
-                text = if (iEventServiceBridge.pushCallbacksEnabled) "CAN-колбэки: вкл" else "CAN-колбэки: выкл"
+                text = if (iEventServiceBridge.monitoringEnabled) "SysVar: наблюдение" else "Наблюдать SysVar"
             }
             refresh()
             setOnClickListener {
-                iEventServiceBridge.setPushCallbacksEnabled(!iEventServiceBridge.pushCallbacksEnabled)
+                iEventServiceBridge.setMonitoringEnabled(!iEventServiceBridge.monitoringEnabled)
                 refresh()
                 Toast.makeText(
                     this@MainActivity,
-                    if (iEventServiceBridge.pushCallbacksEnabled) "CAN-колбэки включены (диагностика)" else "CAN-колбэки выключены",
+                    if (iEventServiceBridge.monitoringEnabled) "Пассивное наблюдение включено" else "Наблюдение выключено",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -1479,7 +1489,7 @@ class MainActivity : AppCompatActivity() {
         btnCatalogFloatingClose.setOnClickListener(closeCatalog)
         startMenuPanel.findViewById<Button>(R.id.btnAllApps).setOnClickListener {
             catalogExpanded = true
-            catalogTab = "FREQ"
+            catalogTab = settings.fullCatalogTab.name
             refreshAppCatalog()
         }
         btnCatalogSearchToggle.setOnClickListener {
@@ -1526,12 +1536,6 @@ class MainActivity : AppCompatActivity() {
     private fun setupVehicleCenterListeners() {
         findViewById<ImageButton>(R.id.btnCloseVehicleCenter).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
-        }
-        findViewById<Button>(R.id.btnOpenSportCockpit).setOnClickListener {
-            showSportCockpit()
-        }
-        findViewById<ImageButton>(R.id.btnCloseSportCockpit).setOnClickListener {
-            hideTransientFullscreenOverlays()
         }
         nightDriveOverlay.setOnClickListener {
             hideTransientFullscreenOverlays()
@@ -2103,7 +2107,11 @@ class MainActivity : AppCompatActivity() {
             }
             preview.findViewById<TextView>(R.id.tvThemePreviewTitle).text = title
             preview.findViewById<TextView>(R.id.tvThemePreviewDetail).text =
-                if (modern) "Графит и шампанское" else "Знакомый интерфейс v3"
+                when (chosenAccent) {
+                    AccentTheme.NTG_AMBER -> "Шампань"
+                    AccentTheme.AMG_ICE -> "Лёд"
+                    AccentTheme.POLAR_WHITE -> "Белый"
+                }
             motionButton.text = when (chosenMotion) {
                 MotionMode.FULL -> "Анимации · Полные"
                 MotionMode.REDUCED -> "Анимации · Сокращённые"
@@ -2302,6 +2310,14 @@ class MainActivity : AppCompatActivity() {
                 is ContentSpec.MiniMedia -> getString(R.string.scene_mini_media)
                 else -> getString(R.string.scene_vehicle_widget)
             }
+            val current = cockpitStore.state
+            val canManage = profile.id == current.appliedSceneId &&
+                presentedProfile(settings.profile(current.appliedSceneId), current.maximizedZoneId).zones.any { it.id == zone.id }
+            preview.setOnLongClickListener(if (canManage) View.OnLongClickListener {
+                openNestedPanel(it, CockpitCommand.OpenZoneActions(zone.id))
+                true
+            } else null)
+            preview.isLongClickable = canManage
             dimensions[index].text = "${zone.fractionPercent} %"
             preview.requestLayout()
         }
@@ -2331,7 +2347,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         workspaceStudioPanel.findViewById<Button>(R.id.btnStudioApply).isEnabled = validation.valid
-        tvStudioValidation.setText(if (validation.valid) R.string.scene_layout_valid else R.string.scene_layout_too_small)
+        if (validation.valid && profile.id == cockpitStore.state.appliedSceneId) {
+            tvStudioValidation.text = "Удерживайте зону для действий"
+        } else tvStudioValidation.setText(if (validation.valid) R.string.scene_layout_valid else R.string.scene_layout_too_small)
         tvStudioValidation.setTextColor(getColor(if (validation.valid) R.color.text_secondary else R.color.warning))
     }
 
@@ -2673,6 +2691,7 @@ class MainActivity : AppCompatActivity() {
         val panelChanged = p != renderedPanel
         val previousPanel = renderedPanel
         renderedPanel = p
+        if (panelChanged && previousPanel == ShellPanel.DIAGNOSTICS) iEventServiceBridge.setMonitoringEnabled(false)
         if (panelChanged && previousPanel == ShellPanel.SCENE_EDITOR) studioAppsPopup?.dismiss()
         val allPanels = listOf(
             startMenuPanel,
@@ -2721,7 +2740,7 @@ class MainActivity : AppCompatActivity() {
             }
             motion.hideAllPanels(allPanels, overlayScrim, transitionMotionMode(state.motionMode)) {
                 val current = cockpitStore.state
-                if (!sportCockpitVisible && !nightDriveVisible && current.activePanel == ShellPanel.NONE) {
+                if (!nightDriveVisible && current.activePanel == ShellPanel.NONE) {
                     overlayHost.setPanelsVisible(false)
                     syncZoneFrames()
                     pendingSceneAfterPanel?.let { apply ->
@@ -2741,6 +2760,7 @@ class MainActivity : AppCompatActivity() {
             if (p == ShellPanel.VEHICLE_CENTER) renderVehicleState(telemetryController.currentVehicleState())
             if (p == ShellPanel.QUICK_CONTROLS && panelChanged) refreshQuickBrightness?.invoke()
             if (p == ShellPanel.DIAGNOSTICS) {
+                diagnosticsPanel.findViewById<Button>(R.id.btnToggleEvtCallbacks).text = if (iEventServiceBridge.monitoringEnabled) "SysVar: наблюдение" else "Наблюдать SysVar"
                 updateDiagnosticsView()
                 renderDiagnosticEvents()
             }
@@ -2759,7 +2779,7 @@ class MainActivity : AppCompatActivity() {
                 if (previousPanel != ShellPanel.APP_TARGET_PICKER) {
                     catalogExpanded = state.zoneActionsTargetId != null
                     catalogSearchOpen = false
-                    catalogTab = "FREQ"
+                    catalogTab = settings.fullCatalogTab.name
                     etStartSearch.setText("")
                     loadCuratedApps()
                 }
@@ -3619,7 +3639,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderVehicleState(state: VehicleState) {
         latestVehicleState = state
-        val status = VehicleStatus.from(state)
+        val status = VehicleStatus.from(state, android.os.SystemClock.elapsedRealtime())
         val shownSpeed = status.displaySpeed
         val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
         val voltStr = status.batteryVoltage?.let { "%.1f В".format(it) }
@@ -3640,9 +3660,9 @@ class MainActivity : AppCompatActivity() {
         // Grey only after the 2-minute hold expires: a stable idle reading stays
         // white, a value unconfirmed for minutes dims without disappearing.
         tvZone3Speed.text = shownSpeed?.toString() ?: "—"
-        tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
+        tvZone3Speed.alpha = if (status.speedMuted) 0.55f else 1f
         tvZone3Rpm.text = shownRpm?.toString() ?: "—"
-        tvZone3Rpm.alpha = if (status.rpmStale) 0.55f else 1f
+        tvZone3Rpm.alpha = if (status.rpmMuted) 0.55f else 1f
         fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean) {
             val leftCell = left.parent as View
             val rightCell = right.parent as View
@@ -3655,6 +3675,7 @@ class MainActivity : AppCompatActivity() {
         val temps = listOfNotNull(status.coolantTempC?.let { "$it°" }, status.outsideTempC?.let { "%.0f°".format(it) })
         val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" })
         tvZone3Temps.text = temps.joinToString("  /  ")
+        tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null) 0.55f else 1f
         tvZone3Power.text = power.joinToString("  /  ")
         ((tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text = when {
             status.coolantTempC != null && status.outsideTempC != null -> "ОЖ / УЛИЦА"
@@ -3687,10 +3708,8 @@ class MainActivity : AppCompatActivity() {
             pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
         }
         val warnings = listOfNotNull(
-            // Field note: the factory cluster's park-brake state can be wrong,
-            // so the same MCU bit is shown as unconfirmed here.
-            "Ручник: включён (?)".takeIf { status.parkGear == true },
-            "Последняя скорость".takeIf { status.speedStale && shownSpeed != null }
+            "Последняя скорость".takeIf { status.speedStale && shownSpeed != null },
+            "Последние обороты".takeIf { status.rpmStale && shownRpm != null }
         ).joinToString("  ·  ")
         tvZone3CanStatus.text = warnings
         tvVehicleBadges.text = listOfNotNull(status.gearLabel, warnings.takeIf(String::isNotBlank)).joinToString("   ·   ")
@@ -3702,11 +3721,9 @@ class MainActivity : AppCompatActivity() {
             if (row.visibility != visibility) row.visibility = visibility
             if (label != null && view.text != label) view.text = label
         }
-        metric(tvMetricSpeed, shownSpeed?.let { "$it км/ч" })
-        tvMetricSpeed.alpha = if (status.speedStale) 0.55f else 1f
-        metric(tvMetricRpm, shownRpm?.let { "$it об/мин" })
         metric(tvMetricCoolant, status.coolantTempC?.let { "$it °C" })
         metric(tvMetricOutside, outsideStr)
+        tvMetricOutside.alpha = if (status.outsideMuted) 0.55f else 1f
         metric(tvMetricVoltage, voltStr)
         metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
 
@@ -3731,12 +3748,7 @@ class MainActivity : AppCompatActivity() {
             pbClimateFan.progress = clim.fanLevel ?: 0
         }
 
-        sportCockpitGauge.updateMetrics(shownSpeed, shownRpm, status.gearLabel, status.speedStale)
-        tvSportCoolant.text = status.coolantTempC?.let { "$it°C" } ?: "—"
-        tvSportVoltage.text = voltStr ?: "—"
-        tvSportOutside.text = outsideStr ?: "—"
-        tvSportFuel.text = status.fuelPercent?.let { "$it%" } ?: "—"
-        tvSportAlerts.text = warnings
+        sportCockpitGauge.updateMetrics(status.speed ?: shownSpeed?.takeIf { it == 0 && !status.speedFromGps }, shownRpm, status.gearLabel, status.speedMuted, status.rpmMuted)
         tvNightDriveSpeed.text = if (status.speedStale) "— км/ч" else status.speed?.let { "$it км/ч" } ?: "— км/ч"
         if (settings.clockShowsSpeed) updateTopClockAndConn()
     }
@@ -3833,7 +3845,7 @@ class MainActivity : AppCompatActivity() {
         val zone = state.zoneActionsTargetId.takeIf { state.activePanel == ShellPanel.APPLICATIONS }
         val browsing = zone != null || catalogExpanded || searchQuery.isNotEmpty()
         val query = searchQuery
-        val pinned = settingsStore.pinnedApps(defaultPinnedApps())
+        val pinned = settings.favoritePackages ?: defaultPinnedApps()
         val eligible = when {
             browsing -> curatedApps.filter { item ->
                 (zone == null || zone in appPlacementTargets(item.packageName, state)) &&
@@ -3924,7 +3936,9 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(getColor(if (isPinned) R.color.accent_amber else R.color.text_secondary))
                     contentDescription = if (isPinned) "Убрать из избранного" else "В избранное"
                     setOnClickListener {
-                        settingsStore.togglePinnedApp(app.packageName, defaultPinnedApps())
+                        val next = if (isPinned) pinned - app.packageName else pinned + app.packageName
+                        val updated = settings.copy(favoritePackages = next)
+                        if (settingsStore.saveConfirmed(updated)) settings = updated
                         refreshAppCatalog()
                     }
                 }
@@ -4080,6 +4094,8 @@ class MainActivity : AppCompatActivity() {
                 themeEngine.styleControl(this, "catalogTab", R.drawable.bg_dock_item_v3)
                 setOnClickListener {
                     catalogTab = key
+                    settings = settings.copy(fullCatalogTab = FullCatalogTab.valueOf(key))
+                    settingsStore.saveConfirmed(settings)
                     catalogGrid.scrollTo(0, 0)
                     refreshAppCatalog()
                 }
@@ -4103,7 +4119,7 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         val st = cockpitStore.state
-        val overlayOpen = st.activePanel != ShellPanel.NONE || sportCockpitVisible || nightDriveVisible ||
+        val overlayOpen = st.activePanel != ShellPanel.NONE || nightDriveVisible ||
             st.windowChangesSuspended || st.isSceneTransitionActive || waitingForDisplayReturn
         if (!overlayOpen) {
             when (ev.actionMasked) {
@@ -4229,7 +4245,7 @@ class MainActivity : AppCompatActivity() {
         tvNightDriveClock.text = timeText
         val status = VehicleStatus.from(latestVehicleState)
         val clockText = if (settings.clockShowsSpeed) {
-            status.displaySpeed?.let { "$it км/ч" } ?: "— км/ч"
+            status.speed?.let { "$it км/ч" } ?: "— км/ч"
         } else timeText
         if (tvDockClock.text != clockText) tvDockClock.text = clockText
         tvDockClock.alpha = if (settings.clockShowsSpeed && status.speedStale) 0.55f else 1f
@@ -4272,7 +4288,7 @@ class MainActivity : AppCompatActivity() {
             loaded.sceneContent(loaded.activeProfileId) != previous.sceneContent(previous.activeProfileId) ||
             loaded.activeZoneApps != previous.activeZoneApps
         val saved = runCatching {
-            settingsStore.saveConfirmed(loaded)
+            if (hostChanged) settingsStore.saveHostImport(previous, loaded) else settingsStore.saveConfirmed(loaded)
         }.getOrDefault(false)
         if (!saved) {
             Toast.makeText(this, "Не удалось сохранить импортированные настройки — прежние сохранены", Toast.LENGTH_LONG).show()
@@ -4405,19 +4421,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSportCockpit() {
-        cockpitStore.dispatch(ShellEvent.ClosePanels)
-        nightDriveVisible = false
-        nightDriveOverlay.visibility = View.GONE
-        sportCockpitVisible = true
-        sportCockpitOverlay.visibility = View.VISIBLE
-        overlayHost.setPanelsVisible(true)
+        hideTransientFullscreenOverlays()
+        openPanelFromDock(dockVehicle, CockpitCommand.OpenVehicleCenter)
         renderVehicleState(latestVehicleState)
     }
 
     private fun showNightDrive() {
         cockpitStore.dispatch(ShellEvent.ClosePanels)
-        sportCockpitVisible = false
-        sportCockpitOverlay.visibility = View.GONE
         nightDriveVisible = true
         // Keep the top overlay window solid black so Android 14 stock StatusBar stays hidden.
         overlayHost.setDockNightMask(true)
@@ -4433,7 +4443,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hideTransientFullscreenOverlays() {
-        val hadAny = sportCockpitVisible || nightDriveVisible
+        val hadAny = nightDriveVisible
         if (nightDriveVisible && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
             overlayHost.setDockNightMask(false)
             overlayHost.setDockVisible(true)
@@ -4442,9 +4452,7 @@ class MainActivity : AppCompatActivity() {
                     .show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
             }
         }
-        sportCockpitVisible = false
         nightDriveVisible = false
-        sportCockpitOverlay.visibility = View.GONE
         nightDriveOverlay.visibility = View.GONE
         if (hadAny && cockpitStore.state.activePanel == ShellPanel.NONE) {
             overlayHost.setPanelsVisible(false)

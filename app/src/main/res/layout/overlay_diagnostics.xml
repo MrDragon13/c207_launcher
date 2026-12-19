@@ -68,7 +68,7 @@
             android:background="@drawable/bg_tile_oem"
             android:paddingStart="20px"
             android:paddingEnd="20px"
-            android:text="CAN-колбэки: выкл"
+            android:text="Наблюдать SysVar"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />

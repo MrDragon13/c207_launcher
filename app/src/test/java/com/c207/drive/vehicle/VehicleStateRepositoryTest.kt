@@ -42,17 +42,17 @@ class VehicleStateRepositoryTest {
     }
 
     @Test
-    fun loneZeroDashboardFrameDoesNotOverwriteRealSpeedOrRpm() {
+    fun dashboardZeroImmediatelyReplacesPreviousSpeedAndRpm() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanReading(CanReading.Dashboard(80, 2400, null))
         now += 300L
-        // A single zero frame between real values is a firmware gap: held.
+        // A received zero is a valid sample.
         val held = repo.onCanReading(CanReading.Dashboard(0, 0, null))
-        assertEquals(80, held.speedKmh.value)
-        assertEquals(2400, held.rpm.value)
+        assertEquals(0, held.speedKmh.value)
+        assertEquals(0, held.rpm.value)
         now += 300L
-        // Second consecutive zero means a genuine standstill: accepted.
+        // Subsequent zero remains valid.
         val stopped = repo.onCanReading(CanReading.Dashboard(0, 0, null))
         assertEquals(0, stopped.speedKmh.value)
         assertEquals(0, stopped.rpm.value)
@@ -67,10 +67,29 @@ class VehicleStateRepositoryTest {
         val held = repo.currentState()
         assertEquals(SignalQuality.VALID, held.speedKmh.quality)
         assertEquals(SignalQuality.VALID, held.rpm.quality)
-        now += VehicleStateRepository.DASHBOARD_HOLD_MS
+        now += VehicleStateRepository.DASHBOARD_FRESH_MS
         val stale = repo.currentState()
         assertEquals(SignalQuality.STALE, stale.speedKmh.quality)
         assertEquals(SignalQuality.STALE, stale.rpm.quality)
+    }
+
+    @Test
+    fun freshGpsReplacesExpiredDashboardAndAccClearsSamples() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onCanReading(CanReading.Dashboard(80, 2400, 6f))
+        now += VehicleStateRepository.DASHBOARD_FRESH_MS + 1
+        repo.onGpsSpeed(42)
+        val state = repo.currentState()
+        assertEquals(42, state.speedKmh.value)
+        assertEquals("gps", state.speedKmh.source)
+        assertEquals(SignalQuality.STALE, state.rpm.quality)
+        assertEquals(false, VehicleStatus.from(state, now).rpmMuted)
+        now += VehicleStateRepository.DISPLAY_DIM_MS
+        assertEquals(true, VehicleStatus.from(repo.currentState(), now).rpmMuted)
+        repo.resetVehicleReadings()
+        assertNull(repo.currentState().speedKmh.value)
+        assertNull(repo.currentState().rpm.value)
     }
 
     @Test

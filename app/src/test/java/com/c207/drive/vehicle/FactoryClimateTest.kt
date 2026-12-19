@@ -121,7 +121,7 @@ class FactoryClimateTest {
         assertEquals(0, active.speedKmh.value)
         assertEquals(SignalQuality.VALID, active.rpm.quality)
         assertEquals(SignalQuality.VALID, active.gearLabel.quality)
-        assertEquals(SignalQuality.VALID, active.parkGear.quality)
+        assertEquals(SignalQuality.UNVERIFIED, active.parkGear.quality)
         assertTrue(active.climate.value!!.hasVerifiedReading())
 
         // Advance past speed TTL -> STALE keeps last value, GPS fallback recovers
@@ -140,7 +140,7 @@ class FactoryClimateTest {
         now += 120_000L
         assertEquals(SignalQuality.STALE, repo.currentState().rpm.quality)
         assertEquals(SignalQuality.STALE, repo.currentState().gearLabel.quality)
-        assertEquals(SignalQuality.STALE, repo.currentState().parkGear.quality)
+        assertEquals(SignalQuality.UNVERIFIED, repo.currentState().parkGear.quality)
         assertEquals(SignalQuality.STALE, repo.currentState().climate.quality)
     }
 

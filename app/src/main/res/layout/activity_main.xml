@@ -469,7 +469,6 @@
 
             <include layout="@layout/overlay_app_target_picker" />
 
-            <include layout="@layout/overlay_sport_cockpit" />
 
             <include layout="@layout/overlay_night_drive" />
         </FrameLayout>

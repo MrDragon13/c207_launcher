@@ -29,9 +29,11 @@ class TelemetryController(
     private var started = false
     private var lastWeatherFetchMs = 0L
     private var publishedState: VehicleState? = null
-    private val expireReadings = Runnable(::emitState)
+    private val expireReadings = Runnable { emitState(force = true) }
+    private var suspended = false
 
     private val gpsListener = LocationListener { loc: Location ->
+        if (suspended) return@LocationListener
         // P0 fix: if Location.hasSpeed() is false, speed is unknown (null), never 0.
         // In urban canyons ignore coarse GPS fixes (>50m accuracy) so they don't overwrite speed with bogus 0.
         val accurate = !loc.hasAccuracy() || loc.accuracy <= 50f
@@ -67,7 +69,13 @@ class TelemetryController(
         emitState()
     }
 
+    fun setAccSleeping(sleeping: Boolean) {
+        suspended = sleeping
+        if (sleeping) { vehicleRepo.resetVehicleReadings(); emitState() }
+    }
+
     fun updateCanState(reading: CanReading) {
+        if (suspended) return
         vehicleRepo.onCanReading(reading)
         emitState()
     }
@@ -78,51 +86,59 @@ class TelemetryController(
     }
 
     fun onCoolantTemp(tempC: Int) {
+        if (suspended) return
         vehicleRepo.onCoolantTemp(tempC)
         emitState()
     }
 
     fun onOutsideTemp(tempC: Float) {
+        if (suspended) return
         vehicleRepo.onOutsideTemp(tempC)
         emitState()
     }
 
     fun onBatteryVoltage(volts: Float) {
+        if (suspended) return
         vehicleRepo.onBatteryVoltage(volts)
         emitState()
     }
 
     fun onGearLabel(gear: String?) {
+        if (suspended) return
         vehicleRepo.onGearLabel(gear)
         emitState()
     }
 
     fun onParkBrake(engaged: Boolean) {
+        if (suspended) return
         vehicleRepo.onParkBrake(engaged)
         emitState()
     }
 
     fun onClimate(climate: com.c207.drive.vehicle.ClimateState) {
+        if (suspended) return
         vehicleRepo.onClimate(climate)
         emitState()
     }
 
     fun onCanSpeed(kmh: Int) {
+        if (suspended) return
         vehicleRepo.onCanSpeed(kmh)
         emitState()
     }
 
     fun onCanRpm(rpm: Int) {
+        if (suspended) return
         vehicleRepo.onCanRpm(rpm)
         emitState()
     }
 
     fun currentVehicleState(): VehicleState = vehicleRepo.currentState()
 
-    private fun emitState() {
+    private fun emitState(force: Boolean = false) {
         if (!started) return
         val state = vehicleRepo.currentState()
-        if (state != publishedState) {
+        if (force || state != publishedState) {
             publishedState = state
             onVehicleStateChanged(state)
         }

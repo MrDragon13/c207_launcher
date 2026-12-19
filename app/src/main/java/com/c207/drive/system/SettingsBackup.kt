@@ -302,6 +302,8 @@ object SettingsBackup {
             wifiAdbAutoStart = false,
             preferredWifiAutoConnect = reqBool("preferredWifiAutoConnect") ?: fallback.preferredWifiAutoConnect,
             catalogSort = reqEnumName("catalogSort", com.c207.drive.AppSort.values())?.let(com.c207.drive.AppSort::valueOf) ?: fallback.catalogSort,
+            fullCatalogTab = reqEnumName("fullCatalogTab", com.c207.drive.FullCatalogTab.values())?.let(com.c207.drive.FullCatalogTab::valueOf) ?: fallback.fullCatalogTab,
+            favoritePackages = reqString("favoritePackages")?.split(',')?.filter(String::isNotBlank)?.distinct()?.also { packages -> packages.forEach { validatePackage("favoritePackages", it) } } ?: fallback.favoritePackages,
             thirdPartyMediaBroadcast = reqBool("thirdPartyMediaBroadcast") ?: fallback.thirdPartyMediaBroadcast
         ).also {
             // Still touch explicit wifiAdbAutoStart key so wrong type like "true" is rejected.

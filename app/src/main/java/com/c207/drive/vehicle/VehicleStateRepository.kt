@@ -22,21 +22,14 @@ class VehicleStateRepository(
         const val RPM_TTL_MS = 2500L
         const val TELEMETRY_TTL_MS = 15000L
         const val CAMERA_TTL_MS = 30000L
-        /**
-         * The 8902MOD channel is a shared event bus: the dashboard subtype is not
-         * guaranteed every second. Holding its last value briefly avoids the
-         * 2.5s TTL blink between frames while keeping the display honest.
-         */
-        const val DASHBOARD_HOLD_MS = 120000L
+        // Observed subtype-25 intervals can reach 6 seconds.
+        const val DASHBOARD_FRESH_MS = 10000L
+        const val DISPLAY_DIM_MS = 120000L
     }
 
     private var canSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("zxw_can_speed")
     private var gpsSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("gps")
     private var state: VehicleState = VehicleState()
-    private var lastDashboardSpeed: Int? = null
-    private var lastDashboardRpm: Int? = null
-    private var zeroSpeedStreak = 0
-    private var zeroRpmStreak = 0
 
     fun currentState(): VehicleState {
         refreshStaleness(clockMs())
@@ -47,21 +40,10 @@ class VehicleStateRepository(
         is CanReading.Dashboard -> {
             val now = clockMs()
             reading.speedKmh?.let { value ->
-                val accept = acceptDashboardInt(value, lastDashboardSpeed, zeroSpeedStreak)
-                zeroSpeedStreak = if (accept) 0 else zeroSpeedStreak + 1
-                if (accept) {
-                    lastDashboardSpeed = value
-                    canSpeed = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25")
-                }
+                canSpeed = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25")
             }
             reading.rpm?.let { value ->
-                val current = state.rpm.value.takeIf { state.rpm.isUsable() }
-                val accept = acceptDashboardInt(value, lastDashboardRpm ?: current, zeroRpmStreak)
-                zeroRpmStreak = if (accept) 0 else zeroRpmStreak + 1
-                if (accept) {
-                    lastDashboardRpm = value
-                    state = state.copy(rpm = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25"))
-                }
+                state = state.copy(rpm = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25"))
             }
             reading.outsideTempC?.let { state = state.copy(outsideTempC = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25")) }
             recomputeSpeed()
@@ -72,16 +54,15 @@ class VehicleStateRepository(
         is CanReading.Raw -> onRawCanBytes(reading.bytes)
     }
 
-    /**
-     * A lone zero between real dashboard values is a firmware gap, not a
-     * measurement: require a second consecutive zero before replacing a
-     * non-zero speed/RPM. Genuine standstill sends zeros continuously.
-     */
-    private fun acceptDashboardInt(value: Int, previous: Int?, zeroStreak: Int): Boolean =
-        !(value == 0 && (previous ?: 0) > 0 && zeroStreak < 1)
-
     private fun ttlFor(signal: VehicleSignal<*>, baseTtl: Long): Long =
-        if (signal.source == "zxw_8902_dashboard") maxOf(baseTtl, DASHBOARD_HOLD_MS) else baseTtl
+        if (signal.source == "zxw_8902_dashboard") maxOf(baseTtl, DASHBOARD_FRESH_MS) else baseTtl
+
+    /** New ACC session: do not carry a previous journey's measurements into it. */
+    fun resetVehicleReadings() {
+        canSpeed = VehicleSignal.unavailable("zxw_can_speed")
+        gpsSpeed = VehicleSignal.unavailable("gps")
+        state = VehicleState(weatherTempC = state.weatherTempC, weatherLabel = state.weatherLabel)
+    }
 
     fun nextExpiryElapsedMs(): Long? = listOfNotNull(
         expiry(canSpeed, ttlFor(canSpeed, SPEED_TTL_MS)),
@@ -92,12 +73,16 @@ class VehicleStateRepository(
         expiry(state.parkGear, TELEMETRY_TTL_MS),
         expiry(state.coolantTempC, TELEMETRY_TTL_MS),
         expiry(state.outsideTempC, TELEMETRY_TTL_MS),
+        visualExpiry(canSpeed), visualExpiry(gpsSpeed), visualExpiry(state.rpm), visualExpiry(state.outsideTempC),
         expiry(state.batteryVoltage, TELEMETRY_TTL_MS),
         expiry(state.camera360Active, CAMERA_TTL_MS)
     ).minOrNull()
 
     private fun expiry(signal: VehicleSignal<*>, ttlMs: Long): Long? =
         if (signal.isUsable()) signal.observedAtElapsedMs + ttlMs + 1 else null
+
+    private fun visualExpiry(signal: VehicleSignal<*>): Long? =
+        if (signal.quality == SignalQuality.STALE) (signal.observedAtElapsedMs + DISPLAY_DIM_MS + 1).takeIf { it > clockMs() } else null
 
     fun updateSpeedSource(source: SpeedSource): VehicleState {
         speedSource = source
@@ -121,7 +106,7 @@ class VehicleStateRepository(
         } else {
             VehicleSignal.unavailable("gps")
         }
-        return recomputeSpeed()
+        return currentState()
     }
 
     fun onCanRpm(rawRpm: Int): VehicleState {
@@ -177,7 +162,7 @@ class VehicleStateRepository(
     }
 
     fun onParkBrake(engaged: Boolean): VehicleState {
-        state = state.copy(parkGear = VehicleSignal.valid(engaged, "zxw_event_park", clockMs(), "ntg45_v1"))
+        state = state.copy(parkGear = VehicleSignal.unverified(engaged, "zxw_event_park", clockMs()))
         return state
     }
 

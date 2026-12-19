@@ -17,7 +17,9 @@ class SettingsBackupTest {
             clockShowsSpeed = true,
             wifiAdbAutoStart = true,
             thirdPartyMediaBroadcast = true,
-            customPrimaryPercent = 65
+            customPrimaryPercent = 65,
+            fullCatalogTab = com.c207.drive.FullCatalogTab.ALPHA,
+            favoritePackages = (1..9).map { "com.example.app" + it }
         )
         val exported = SettingsBackup.exportToFile(original, tmp)
         assertTrue(exported.isSuccess)
@@ -27,6 +29,8 @@ class SettingsBackupTest {
         assertEquals(true, imported.clockShowsSpeed)
         assertEquals(true, imported.thirdPartyMediaBroadcast)
         assertEquals(65, imported.customPrimaryPercent)
+        assertEquals(original.fullCatalogTab, imported.fullCatalogTab)
+        assertEquals(original.favoritePackages, imported.favoritePackages)
         // Security invariant: remote debugging must NEVER be enabled by importing a backup file.
         assertFalse(imported.wifiAdbAutoStart)
     }

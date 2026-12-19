@@ -13,6 +13,7 @@ enum class AccentTheme(val hexColor: Int) {
     POLAR_WHITE(0xFFEDF1F3.toInt())
 }
 enum class SpeedSource { AUTO_CAN_GPS, GPS_ONLY, HIDDEN }
+enum class FullCatalogTab { FAV, FREQ, RECENT, ALPHA }
 enum class WindowHostMode { VIRTUAL_DISPLAY, FREEFORM }
 
 data class DriveSettings(
@@ -44,6 +45,8 @@ data class DriveSettings(
     val wifiAdbAutoStart: Boolean = false,
     val preferredWifiAutoConnect: Boolean = true,
     val catalogSort: AppSort = AppSort.FREQUENT,
+    val fullCatalogTab: FullCatalogTab = FullCatalogTab.FREQ,
+    val favoritePackages: List<String>? = null,
     val thirdPartyMediaBroadcast: Boolean = true
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
@@ -112,6 +115,8 @@ object DriveSettingsCodec {
         append(",\"wifiAdbAutoStart\":").append(s.wifiAdbAutoStart)
         append(",\"preferredWifiAutoConnect\":").append(s.preferredWifiAutoConnect)
         append(",\"catalogSort\":\"").append(s.catalogSort.name).append('\"')
+        append(",\"fullCatalogTab\":\"").append(s.fullCatalogTab.name).append('\"')
+        s.favoritePackages?.let { append(",\"favoritePackages\":\"").append(escape(it.joinToString(","))).append('"') }
         append(",\"thirdPartyMediaBroadcast\":").append(s.thirdPartyMediaBroadcast)
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
@@ -194,6 +199,8 @@ object DriveSettingsCodec {
             wifiAdbAutoStart = map["wifiAdbAutoStart"]?.toBooleanStrictOrNull() ?: fallback.wifiAdbAutoStart,
             preferredWifiAutoConnect = map["preferredWifiAutoConnect"]?.toBooleanStrictOrNull() ?: fallback.preferredWifiAutoConnect,
             catalogSort = parseEnum(map["catalogSort"], fallback.catalogSort),
+            fullCatalogTab = parseEnum(map["fullCatalogTab"], fallback.fullCatalogTab),
+            favoritePackages = map["favoritePackages"]?.split(',')?.filter(String::isNotBlank)?.distinct() ?: fallback.favoritePackages,
             thirdPartyMediaBroadcast = map["thirdPartyMediaBroadcast"]?.toBooleanStrictOrNull() ?: fallback.thirdPartyMediaBroadcast
         )
     }

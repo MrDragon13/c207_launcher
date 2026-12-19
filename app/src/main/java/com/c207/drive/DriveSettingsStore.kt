@@ -10,7 +10,8 @@ class DriveSettingsStore(context: Context) {
             cockpitTheme = CockpitTheme.MODERN, cockpitAppearance = CockpitAppearance.NIGHT,
             musicArtworkBackground = true, musicArtworkBlur = true, musicBackgroundTexture = true
         )
-        return DriveSettingsCodec.fromJson(raw, DriveSettings())
+        val loaded = DriveSettingsCodec.fromJson(raw, DriveSettings())
+        return if (loaded.favoritePackages == null) loaded.copy(favoritePackages = legacyPinnedApps()) else loaded
     }
 
     fun save(settings: DriveSettings) {
@@ -20,18 +21,23 @@ class DriveSettingsStore(context: Context) {
     fun saveConfirmed(settings: DriveSettings): Boolean =
         prefs.edit().putString("settings_json", DriveSettingsCodec.toJson(settings)).commit()
 
+    fun saveHostImport(previous: DriveSettings, next: DriveSettings): Boolean =
+        prefs.edit().putString("host_import_rollback", DriveSettingsCodec.toJson(previous))
+            .putString("settings_json", DriveSettingsCodec.toJson(next)).commit()
+
+    fun pendingHostImport(): DriveSettings? = prefs.getString("host_import_rollback", null)
+        ?.let { DriveSettingsCodec.fromJson(it) }
+
+    fun finishHostImport(rollback: DriveSettings?): Boolean {
+        val editor = prefs.edit().remove("host_import_rollback")
+        if (rollback != null) editor.putString("settings_json", DriveSettingsCodec.toJson(rollback))
+        return editor.commit()
+    }
+
     fun appUseCount(packageName: String): Long = prefs.getLong("use_count_$packageName", 0L)
 
-    fun pinnedApps(defaults: List<String>): List<String> =
-        prefs.getString("pinned_apps", null)?.split('|')?.filter(String::isNotBlank)?.distinct()?.take(6) ?: defaults.take(6)
-
-    fun togglePinnedApp(packageName: String, defaults: List<String>): Boolean {
-        val current = pinnedApps(defaults)
-        val next = if (packageName in current) current - packageName else (current + packageName).takeLast(6)
-        // commit(): pinned/recent statistics must survive an immediate process kill.
-        prefs.edit().putString("pinned_apps", next.joinToString("|")).commit()
-        return packageName in next
-    }
+    private fun legacyPinnedApps(): List<String>? =
+        prefs.getString("pinned_apps", null)?.split('|')?.filter(String::isNotBlank)?.distinct()
 
     fun recentApps(): List<String> =
         prefs.getString("recent_apps", null).orEmpty().split('|').filter(String::isNotBlank)

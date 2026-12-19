@@ -25,21 +25,6 @@
             android:textSize="26sp"
             android:textStyle="bold" />
 
-        <Button android:tag="cockpit:catalogFooter|accent"
-            android:id="@+id/btnOpenSportCockpit"
-            android:layout_width="wrap_content"
-            android:layout_height="78px"
-            android:layout_marginEnd="14px"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:paddingStart="24px"
-            android:paddingEnd="24px"
-            android:text="Приборка"
-            android:textAllCaps="false"
-            android:textColor="@color/accent_amber"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
         <ImageButton android:tag="cockpit:tile|icon"
             android:id="@+id/btnCloseVehicleCenter"
             android:layout_width="78px"
@@ -60,51 +45,42 @@
 
         <FrameLayout android:layout_width="0dp" android:layout_weight="57" android:layout_height="match_parent">
             <com.c207.drive.CarRenderView android:tag="cockpit:car|" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/navigation_e_coupe" android:importantForAccessibility="no"/>
-            <TextView android:tag="cockpit:|accent" android:id="@+id/tvVehicleBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="30px" android:layout_gravity="bottom|center_horizontal"/>
+            <TextView android:tag="cockpit:|accent" android:id="@+id/tvVehicleBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="25px" android:layout_gravity="bottom|center_horizontal"/>
         </FrameLayout>
-        <LinearLayout android:tag="cockpit:vehicleDivider|" android:layout_width="0dp" android:layout_weight="43" android:layout_height="match_parent" android:gravity="center_vertical" android:paddingHorizontal="36px" android:orientation="vertical">
-            <TextView android:tag="cockpit:|primary" android:id="@+id/tvVehicleStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Нет данных автомобиля" android:textSize="46px" />
+        <LinearLayout android:tag="cockpit:vehicleDivider|" android:layout_width="0dp" android:layout_weight="43" android:layout_height="match_parent" android:gravity="center" android:paddingHorizontal="36px" android:orientation="vertical">
+            <TextView android:tag="cockpit:|primary" android:id="@+id/tvVehicleStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Нет данных автомобиля" android:textSize="28px" />
+            <com.c207.drive.ui.SportCockpitView android:id="@+id/sportCockpitGauge" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             <GridLayout android:id="@+id/vehicleMetrics" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="2">
 
-                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="130px" android:orientation="vertical">
-                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Скорость" android:textSize="30px" />
-                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="56px" android:fontFamily="sans-serif-medium"/>
+                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="78px" android:orientation="vertical">
+                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Температура ОЖ" android:textSize="25px" />
+                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricCoolant" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="34px" android:fontFamily="sans-serif-medium"/>
                     <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
                 </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="130px" android:orientation="vertical">
-                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Обороты" android:textSize="30px" />
-                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricRpm" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="56px" android:fontFamily="sans-serif-medium"/>
+                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="78px" android:orientation="vertical">
+                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="За бортом" android:textSize="25px" />
+                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricOutside" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="34px" android:fontFamily="sans-serif-medium"/>
                     <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
                 </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="130px" android:orientation="vertical">
-                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Температура ОЖ" android:textSize="30px" />
-                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricCoolant" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="56px" android:fontFamily="sans-serif-medium"/>
+                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="78px" android:orientation="vertical">
+                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Напряжение" android:textSize="25px" />
+                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricVoltage" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="34px" android:fontFamily="sans-serif-medium"/>
                     <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
                 </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="130px" android:orientation="vertical">
-                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="За бортом" android:textSize="30px" />
-                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricOutside" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="56px" android:fontFamily="sans-serif-medium"/>
-                    <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
-                </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="130px" android:orientation="vertical">
-                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Напряжение" android:textSize="30px" />
-                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricVoltage" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="56px" android:fontFamily="sans-serif-medium"/>
-                    <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
-                </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="130px" android:orientation="vertical">
-                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Топливо" android:textSize="30px" />
-                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricFuel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="56px" android:fontFamily="sans-serif-medium"/>
+                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="78px" android:orientation="vertical">
+                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Топливо" android:textSize="25px" />
+                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricFuel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="34px" android:fontFamily="sans-serif-medium"/>
                     <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
                 </LinearLayout>
             </GridLayout>
-            <LinearLayout android:id="@+id/vehicleClimate" android:tag="cockpit:mediaConsole|" android:layout_width="match_parent" android:layout_height="156px" android:layout_marginTop="22px" android:paddingHorizontal="36px" android:gravity="center_vertical">
-                <TextView android:tag="cockpit:|primary" android:id="@+id/tvClimateTempLeft" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—°" android:textSize="53px" />
+            <LinearLayout android:id="@+id/vehicleClimate" android:tag="cockpit:mediaConsole|" android:layout_width="match_parent" android:layout_height="96px" android:layout_marginTop="8px" android:paddingHorizontal="36px" android:gravity="center_vertical">
+                <TextView android:tag="cockpit:|primary" android:id="@+id/tvClimateTempLeft" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—°" android:textSize="38px" />
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
                     <TextView android:tag="cockpit:|accent" android:id="@+id/tvClimateModes" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="28px" />
                     <TextView android:tag="cockpit:|secondary" android:id="@+id/tvClimateStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="25px" />
                     <ProgressBar style="?android:attr/progressBarStyleHorizontal" android:id="@+id/pbClimateFan" android:layout_width="300px" android:layout_height="12px" android:max="12"/>
                 </LinearLayout>
-                <TextView android:tag="cockpit:|primary" android:id="@+id/tvClimateTempRight" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—°" android:textSize="53px" />
+                <TextView android:tag="cockpit:|primary" android:id="@+id/tvClimateTempRight" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—°" android:textSize="38px" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

@@ -21,6 +21,7 @@ class SportCockpitView @JvmOverloads constructor(
     private var rpmValue: Int? = null
     var motionEnabled = true
     private var speedStale = false
+    private var rpmStale = false
     private var needle = 0f
     private var animator: android.animation.ValueAnimator? = null
     private val dial = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -69,11 +70,12 @@ class SportCockpitView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun updateMetrics(speed: Int?, rpm: Int?, gear: String?, speedStale: Boolean = false) {
+    fun updateMetrics(speed: Int?, rpm: Int?, gear: String?, speedStale: Boolean = false, rpmStale: Boolean = false) {
         val nextSpeed = speed?.toString() ?: "—"
         val nextGear = gear ?: "—"
-        if (nextSpeed != speedText || rpm != rpmValue || nextGear != gearText || this.speedStale != speedStale) {
+        if (nextSpeed != speedText || rpm != rpmValue || nextGear != gearText || this.speedStale != speedStale || this.rpmStale != rpmStale) {
             this.speedStale = speedStale
+            this.rpmStale = rpmStale
             if (rpmValue != rpm) {
                 val target = (rpm ?: 0).coerceIn(0, 7000).toFloat()
                 animator?.cancel()
@@ -165,6 +167,7 @@ class SportCockpitView @JvmOverloads constructor(
         if (rpm != null && needle > 0) {
             val frac = (needle / 7000f).coerceIn(0f, 1f)
             activePaint.color = if (rpm >= 6000) redlineColor else accentColor
+            activePaint.alpha = if (rpmStale) 100 else 255
             canvas.drawArc(arcRect, startAngle, totalSweep * frac, false, activePaint)
         }
 
@@ -177,6 +180,7 @@ class SportCockpitView @JvmOverloads constructor(
         canvas.drawText("км/ч", cx, cy + radius * 0.34f, unitPaint)
 
         val rpmLabel = if (rpm != null) "$rpm об/мин" else "— об/мин"
+        unitPaint.alpha = if (rpmStale) 120 else 255
         canvas.drawText(rpmLabel, cx, cy + radius * 0.70f, unitPaint)
 
         gearPaint.color = accentColor
