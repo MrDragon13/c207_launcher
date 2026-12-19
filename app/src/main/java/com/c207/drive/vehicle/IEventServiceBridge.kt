@@ -230,7 +230,7 @@ class IEventServiceBridge(
     }
 
     fun summaryStatus(): String =
-        if (isConnected()) "IEventService · подключён · " + info else "IEventService · нет связи"
+        if (isConnected()) "IEventService (пассивный Binder) · подключён · " + info else "IEventService (пассивный Binder) · нет связи"
 
     private fun transactString(txCode: Int): String? {
         val svc = binder ?: return null

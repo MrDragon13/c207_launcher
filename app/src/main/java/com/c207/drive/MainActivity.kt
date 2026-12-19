@@ -103,8 +103,7 @@ class MainActivity : AppCompatActivity() {
     private var lastThirdPartyMediaActive: Boolean? = null
     private var sportCockpitVisible = false
     private var nightDriveVisible = false
-    private var twoFingerStartX = 0f
-    private var twoFingerSwiped = false
+    private val twoFingerSwipe = com.c207.drive.ui.TwoFingerSwipeDetector(180f)
 
     private var layoutSnapshot = DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE
     private val musicVisibilityHysteresis = VisibilityHysteresis(holdMs = 220L, initial = ObservedVisibility.VISIBLE)
@@ -268,6 +267,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvZone3ClimR: TextView
     private lateinit var tvZone3ClimStatus: TextView
     private lateinit var pbZone3ClimFan: android.widget.ProgressBar
+    private lateinit var zone3GearContainer: View
+    private lateinit var zone3TelemetryContainer: View
+    private lateinit var zone3ClimateContainer: View
+    private lateinit var tvZone3EmptyStatus: TextView
+    private lateinit var btnToggleAccRestore: Button
+    @Volatile private var lastAdbReachable: Boolean? = null
+    private var lastAdbProbeMs: Long = 0L
     private lateinit var tvDiagnosticEvents: TextView
     private lateinit var tvDiagnosticsInfo: TextView
     private var lastDiagReport: java.io.File? = null
@@ -364,6 +370,9 @@ class MainActivity : AppCompatActivity() {
                 if (zoneId in settings.activeZoneApps) {
                     settings = settings.copy(activeZoneApps = settings.activeZoneApps - zoneId)
                     settingsStore.save(settings)
+                }
+                if (zoneId == "media" && cockpitStore.state.activeZoneId == "media" && vdHost.activePackageForZone("nav") != null) {
+                    cockpitStore.dispatch(ShellEvent.FocusZone("nav"))
                 }
                 updateObservedMusicVisibility(immediate = true)
                 updateDiagnosticsView()
@@ -813,6 +822,11 @@ class MainActivity : AppCompatActivity() {
         tvZone3ClimR = findViewById(R.id.tvZone3ClimR)
         tvZone3ClimStatus = findViewById(R.id.tvZone3ClimStatus)
         pbZone3ClimFan = findViewById(R.id.pbZone3ClimFan)
+        zone3GearContainer = findViewById(R.id.zone3GearContainer)
+        zone3TelemetryContainer = findViewById(R.id.zone3TelemetryContainer)
+        zone3ClimateContainer = findViewById(R.id.zone3ClimateContainer)
+        tvZone3EmptyStatus = findViewById(R.id.tvZone3EmptyStatus)
+        btnToggleAccRestore = findViewById(R.id.btnToggleAccRestore)
         tvDiagnosticEvents = findViewById(R.id.tvDiagnosticEvents)
         tvDiagnosticsInfo = findViewById(R.id.tvDiagnosticsInfo)
 
@@ -1252,26 +1266,6 @@ class MainActivity : AppCompatActivity() {
         vehicleZoneCard.setOnClickListener {
             commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
         }
-        findViewById<View>(R.id.workspaceLayer).setOnTouchListener { _, ev ->
-            if (ev.pointerCount == 2) {
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_POINTER_DOWN -> {
-                        twoFingerStartX = (ev.getX(0) + ev.getX(1)) / 2f
-                        twoFingerSwiped = false
-                    }
-                    MotionEvent.ACTION_MOVE -> if (!twoFingerSwiped) {
-                        val curX = (ev.getX(0) + ev.getX(1)) / 2f
-                        val dx = curX - twoFingerStartX
-                        if (abs(dx) > 180f) {
-                            twoFingerSwiped = true
-                            cycleScenePreset(if (dx < 0) 1 else -1)
-                            return@setOnTouchListener true
-                        }
-                    }
-                }
-            }
-            false
-        }
         findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { commandRouter.dispatch(CockpitCommand.MediaPrev) }
         btnPlayPause.setOnClickListener {
             updateObservedMusicVisibility(immediate = true)
@@ -1649,20 +1643,65 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { Toast.makeText(this, if (ok) "Команда отправлена в MCU" else "IEventService недоступен", Toast.LENGTH_SHORT).show() }
             }
         }
+        btnToggleAccRestore.setOnClickListener {
+            settings = settings.copy(autoRestoreAfterAcc = !settings.autoRestoreAfterAcc)
+            settingsStore.save(settings)
+            applyThemeAndLabels()
+        }
         findViewById<Button>(R.id.btnBackupSettings).setOnClickListener {
-            val res = SettingsBackup.exportToFile(settings, SettingsBackup.backupFile())
-            Toast.makeText(this, res.fold({ "Бэкап: Download/${it.name}" }, { "Ошибка: ${it.message}" }), Toast.LENGTH_LONG).show()
+            val snapshot = settings
+            deviceWorker.execute {
+                val res = SettingsBackup.exportToFile(snapshot, SettingsBackup.backupFile())
+                runOnUiThread {
+                    if (!isDestroyed) Toast.makeText(
+                        this,
+                        res.fold({ "Бэкап: Download/${it.name}" }, { "Ошибка: ${it.message}" }),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
         findViewById<Button>(R.id.btnRestoreSettings).setOnClickListener {
-            val res = SettingsBackup.importFromFile(SettingsBackup.backupFile(), settings)
-            res.onSuccess { loaded ->
-                settings = loaded
-                settingsStore.save(settings)
-                vdHost.setDensityDpi(settings.vdDpi)
-                applyThemeAndLabels()
-                Toast.makeText(this, "Настройки восстановлены", Toast.LENGTH_SHORT).show()
-            }.onFailure { err ->
-                Toast.makeText(this, "Ошибка: ${err.message}", Toast.LENGTH_LONG).show()
+            val fallback = settings
+            deviceWorker.execute {
+                val res = SettingsBackup.importFromFile(SettingsBackup.backupFile(), fallback)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    res.onSuccess { loaded ->
+                        settings = loaded
+                        settingsStore.save(settings)
+                        vdHost.setDensityDpi(settings.vdDpi)
+                        applyThemeAndLabels()
+                        updateSceneLayout(settings.profile(settings.activeProfileId))
+                        Toast.makeText(this, "Настройки строго проверены и восстановлены", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(this, "Импорт отклонён: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        findViewById<Button>(R.id.btnCheckLocalApk).setOnClickListener {
+            deviceWorker.execute {
+                val latest = SettingsBackup.findLatestDownloadedApk(this)
+                if (latest == null) {
+                    runOnUiThread {
+                        if (!isDestroyed) Toast.makeText(this, "APK E Coupé / C207 в Download не найден", Toast.LENGTH_SHORT).show()
+                    }
+                    return@execute
+                }
+                val verified = SettingsBackup.verifyCandidateApk(this, latest)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    verified.onSuccess { info ->
+                        Toast.makeText(
+                            this,
+                            "Проверен: ${info.versionName} (code ${info.versionCode}), подпись OK",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(this, "APK отклонён: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
         findViewById<ImageButton>(R.id.btnCloseDiagnostics).setOnClickListener { handleCockpitBack() }
@@ -1680,16 +1719,52 @@ class MainActivity : AppCompatActivity() {
             R.id.settingsTabAppearance to R.id.settingsPageAppearance,
             R.id.settingsTabMusic to R.id.settingsPageMusic,
             R.id.settingsTabStartup to R.id.settingsPageStartup,
-            R.id.settingsTabSystem to R.id.settingsPageSystem
+            R.id.settingsTabCar to R.id.settingsPageCar,
+            R.id.settingsTabSystem to R.id.settingsPageSystem,
+            R.id.settingsTabService to R.id.settingsPageService
         ).map { (button, page) -> panel.findViewById<View>(button) to panel.findViewById<View>(page) }
         val background = panel.findViewById<Switch>(R.id.switchMusicArtworkBackground)
         val blur = panel.findViewById<Switch>(R.id.switchMusicArtworkBlur)
         val center = panel.findViewById<Switch>(R.id.switchMusicArtworkCenter)
         val texture = panel.findViewById<Switch>(R.id.switchMusicBackgroundTexture)
+        val previewBg = panel.findViewById<ImageView>(R.id.ivMusicPreviewBg)
+        val previewTexture = panel.findViewById<View>(R.id.ivMusicPreviewTexture)
+        val previewArt = panel.findViewById<ImageView>(R.id.ivMusicPreviewArt)
+        val previewTrackTitle = panel.findViewById<TextView>(R.id.tvMusicPreviewTitle)
+        val previewTrackSub = panel.findViewById<TextView>(R.id.tvMusicPreviewSub)
+        fun updateMusicSettingsPreview() {
+            val hasArt = backdropSource != null
+            val showBg = settings.musicArtworkBackground && hasArt
+            previewBg.visibility = if (showBg) View.VISIBLE else View.GONE
+            if (showBg) {
+                previewBg.setImageBitmap(backdropSource)
+                previewBg.alpha = if (settings.blurMusicArtwork) 0.28f else 0.42f
+            }
+            previewTexture.visibility = if (settings.musicBackgroundTexture) View.VISIBLE else View.GONE
+            previewArt.visibility = if (settings.showCenteredMusicArtwork) View.VISIBLE else View.INVISIBLE
+            if (settings.showCenteredMusicArtwork) {
+                if (hasArt) {
+                    previewArt.setImageBitmap(backdropSource)
+                    previewArt.scaleType = ImageView.ScaleType.CENTER_CROP
+                } else {
+                    previewArt.setImageResource(R.drawable.ic_music_note)
+                    previewArt.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                }
+            }
+            val currentTitle = tvTitle.text?.toString()?.takeIf { it.isNotBlank() } ?: "Превью виджета"
+            previewTrackTitle.text = currentTitle
+            previewTrackSub.text = buildString {
+                append(if (settings.musicArtworkBackground) "Фон: арт" else "Фон: тема")
+                if (settings.musicArtworkBackground && settings.blurMusicArtwork) append(" · размытие")
+                append(if (settings.showCenteredMusicArtwork) " · обложка" else " · без обложки")
+                if (settings.musicBackgroundTexture) append(" · текстура")
+            }
+        }
         fun saveMusicOptions(updated: DriveSettings) {
             settings = updated
             settingsStore.save(updated)
             updateMediaArtworkPresentation()
+            updateMusicSettingsPreview()
         }
         background.isChecked = settings.musicArtworkBackground
         blur.isChecked = settings.blurMusicArtwork
@@ -1709,6 +1784,7 @@ class MainActivity : AppCompatActivity() {
                 tab.isSelected = tab === selected
                 page.visibility = if (tab.isSelected) View.VISIBLE else View.GONE
             }
+            if (selected.id == R.id.settingsTabMusic) updateMusicSettingsPreview()
         }
         for ((button, _) in tabs) button.setOnClickListener { selectTab(button) }
         selectTab(tabs.first().first)
@@ -2687,6 +2763,9 @@ class MainActivity : AppCompatActivity() {
                             if (!keepsTemporaryMusic(origin, profile.id)) {
                                 temporaryMusicSceneId = profile.id.takeIf { opensTemporaryMusic }
                             }
+                            if (opensTemporaryMusic) {
+                                cockpitStore.dispatch(ShellEvent.FocusZone("media"))
+                            }
                             settings = settings.copy(
                                 activeProfileId = profile.id,
                                 lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
@@ -2994,6 +3073,7 @@ class MainActivity : AppCompatActivity() {
         btnToggleWindowHost.text = if (useVirtualDisplay) "Окна: VirtualDisplay" else "Окна: Freeform"
         btnToggleVdDpi.text = "VD DPI: ${settings.vdDpi}"
         btnToggleWifiAdbAuto.text = if (settings.wifiAdbAutoStart) "Авто Wi-Fi ADB: вкл" else "Авто Wi-Fi ADB: выкл"
+        btnToggleAccRestore.text = if (settings.autoRestoreAfterAcc) "После ACC: восстановить" else "После ACC: не трогать"
         updateWifiAdbLabel()
         btnToggleSpeedSource.text = when (settings.speedSource) {
             SpeedSource.AUTO_CAN_GPS -> "Скорость: CAN + GPS"
@@ -3158,37 +3238,38 @@ class MainActivity : AppCompatActivity() {
         val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
         val voltStr = status.batteryVoltage?.let { "%.1f В".format(it) }
         val gearTxtShort = status.gearLabel ?: "—"
-        val brakeTxtShort = when (status.parkGear) { true -> "вкл"; false -> "выкл"; null -> "—" }
+        val verifiedClim = status.climate?.takeIf { it.hasVerifiedReading() }
+        val hasAnyCarData = status.hasCarReadings || shownSpeed != null || status.fuelPercent != null || verifiedClim != null
+
+        // Zone 3 (50/25/25): show clean empty state when no real telemetry exists; zero fake "--" clutter.
+        zone3GearContainer.visibility = if (status.gearLabel != null) View.VISIBLE else View.GONE
         tvZone3Gear.text = gearTxtShort
-        tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""}" } ?: "--"
+        zone3TelemetryContainer.visibility = if (hasAnyCarData) View.VISIBLE else View.GONE
+        tvZone3EmptyStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
+        tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""}" } ?: "—"
         tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
-        tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "--"
-        val coolantShort = status.coolantTempC?.let { "$it°" } ?: "--"
-        val outShort = status.outsideTempC?.let { "%.0f°".format(it) } ?: "--"
+        tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "—"
+        val coolantShort = status.coolantTempC?.let { "$it°" } ?: "—"
+        val outShort = status.outsideTempC?.let { "%.0f°".format(it) } ?: "—"
         tvZone3Temps.text = "$coolantShort  /  $outShort"
-        val voltShort = status.batteryVoltage?.let { "%.1fВ".format(it) } ?: "--"
-        val fuelShort = status.fuelPercent?.let { "$it%" } ?: "--"
+        val voltShort = status.batteryVoltage?.let { "%.1fВ".format(it) } ?: "—"
+        val fuelShort = status.fuelPercent?.let { "$it%" } ?: "—"
         tvZone3Power.text = "$voltShort  /  $fuelShort"
-        val z3Clim = status.climate
-        if (z3Clim != null && z3Clim.hasAnyReading()) {
-            tvZone3ClimL.text = climateLabel(z3Clim.leftTempC, z3Clim.leftLimit)
-            tvZone3ClimR.text = climateLabel(z3Clim.rightTempC, z3Clim.rightLimit)
+        zone3ClimateContainer.visibility = if (verifiedClim != null) View.VISIBLE else View.GONE
+        if (verifiedClim != null) {
+            tvZone3ClimL.text = climateLabel(verifiedClim.leftTempC, verifiedClim.leftLimit)
+            tvZone3ClimR.text = climateLabel(verifiedClim.rightTempC, verifiedClim.rightLimit)
             val flags = listOfNotNull(
-                "AC".takeIf { z3Clim.acOn == true },
-                "AUTO".takeIf { z3Clim.autoOn == true },
-                "DUAL".takeIf { z3Clim.dualOn == true }
-            ).joinToString(" · ").ifEmpty { "ВЕНТ. ${z3Clim.fanLevel ?: "--"}" }
+                "AC".takeIf { verifiedClim.acOn == true },
+                "AUTO".takeIf { verifiedClim.autoOn == true },
+                "DUAL".takeIf { verifiedClim.dualOn == true }
+            ).joinToString(" · ").ifEmpty { "ВЕНТ. ${verifiedClim.fanLevel ?: "—"}" }
             tvZone3ClimStatus.text = flags
-            pbZone3ClimFan.progress = (z3Clim.fanLevel ?: 0).coerceIn(0, 12)
-        } else {
-            tvZone3ClimL.text = "--°"
-            tvZone3ClimR.text = "--°"
-            tvZone3ClimStatus.text = "Климат недоступен"
-            pbZone3ClimFan.progress = 0
+            pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
         }
         val warnings = listOfNotNull(
             "Ручник включён".takeIf { status.parkGear == true },
-            "Последняя скорость".takeIf { status.speedStale }
+            "Последняя скорость".takeIf { status.speedStale && shownSpeed != null }
         ).joinToString("  ·  ")
         tvZone3CanStatus.text = warnings
         tvVehicleBadges.text = listOfNotNull(status.gearLabel, warnings.takeIf(String::isNotBlank)).joinToString("   ·   ")
@@ -3208,8 +3289,8 @@ class MainActivity : AppCompatActivity() {
         metric(tvMetricVoltage, voltStr)
         metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
 
-        val clim = status.climate?.takeIf { it.hasAnyReading() }
-        tvVehicleStatus.visibility = if (status.hasCarReadings || shownSpeed != null || status.fuelPercent != null) View.GONE else View.VISIBLE
+        val clim = verifiedClim
+        tvVehicleStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
         vehicleCenterPanel.findViewById<View>(R.id.vehicleClimate).visibility = if (clim != null) View.VISIBLE else View.GONE
         if (clim != null) {
             tvClimateTempLeft.text = climateLabel(clim.leftTempC, clim.leftLimit)
@@ -3446,13 +3527,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val st = cockpitStore.state
+        val overlayOpen = st.activePanel != ShellPanel.NONE || sportCockpitVisible || nightDriveVisible
+        if (!overlayOpen) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount == 2) {
+                    val inWorkspace = ev.rawY >= layoutSnapshot.effectiveInsetTop
+                    if (inWorkspace) {
+                        twoFingerSwipe.onPointerDown2(
+                            ev.getPointerId(0), ev.getX(0), ev.getY(0),
+                            ev.getPointerId(1), ev.getX(1), ev.getY(1)
+                        )
+                    } else {
+                        twoFingerSwipe.reset()
+                    }
+                } else {
+                    twoFingerSwipe.reset()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dir = twoFingerSwipe.onMove(ev.pointerCount) { id ->
+                        val idx = ev.findPointerIndex(id)
+                        if (idx >= 0) ev.getX(idx) to ev.getY(idx) else null
+                    }
+                    if (dir != null) {
+                        val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        cycleScenePreset(if (dir == com.c207.drive.ui.TwoFingerSwipeDetector.SwipeDirection.LEFT) 1 else -1)
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> twoFingerSwipe.reset()
+            }
+        } else {
+            twoFingerSwipe.reset()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     private fun updateDiagnosticsView() {
         if (cockpitStore.state.activePanel != ShellPanel.DIAGNOSTICS) return
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        if (nowMs - lastAdbProbeMs > 4000L) {
+            lastAdbProbeMs = nowMs
+            deviceWorker.execute {
+                val probe = WifiAdbController.probeStatus(checkSocket = true)
+                val changed = probe.portReachable != lastAdbReachable
+                lastAdbReachable = probe.portReachable
+                if (changed) runOnUiThread {
+                    if (!isDestroyed && cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) {
+                        updateDiagnosticsView()
+                    }
+                }
+            }
+        }
         val lastRes = if (useVirtualDisplay) vdHost.lastPlacementResult() else taskController.lastPlacementResult()
         val st = cockpitStore.state
+        val rawClimate = latestVehicleState.climate.value
         val diagText = buildString {
-            appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine()} | NL: ${mediaController.isListenerGranted()}")
+            appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbReachable)} | NL: ${mediaController.isListenerGranted()}")
             appendLine(iEventServiceBridge.summaryStatus())
+            if (rawClimate != null && !rawClimate.verified && rawClimate.rawHex.isNotEmpty()) {
+                appendLine("Climate[UNVERIFIED]: L=${rawClimate.leftTempC ?: rawClimate.leftLimit} R=${rawClimate.rightTempC ?: rawClimate.rightLimit} fan=${rawClimate.fanLevel} hex=${rawClimate.rawHex.take(40)}")
+            }
             appendLine(SensorProbe.memorySummary(this@MainActivity))
             if (useVirtualDisplay) appendLine(vdHost.diagnosticsSummary())
             appendLine("Scene: ${st.appliedSceneId} (${st.transactionPhase}) | NavZone: $navZoneBounds | Dock: ${layoutSnapshot.topCommandBarBounds()}")

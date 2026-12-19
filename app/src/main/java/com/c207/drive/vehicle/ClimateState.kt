@@ -13,17 +13,22 @@ data class ClimateState(
     val fanLevel: Int? = null,
     val airflowMode: Int? = null,
     val rawHex: String = "",
-    val leftLimit: String? = null, val rightLimit: String? = null, val sync: Boolean? = null
+    val leftLimit: String? = null,
+    val rightLimit: String? = null,
+    val sync: Boolean? = null,
+    val verified: Boolean = false
 ) {
     fun hasAnyReading(): Boolean =
         powerOn != null || leftTempC != null || rightTempC != null || fanLevel != null || acOn != null
+
+    fun hasVerifiedReading(): Boolean = verified && hasAnyReading()
 }
 
 object Ntg45TelemetrySanitizer {
     fun sanitizeCoolantTempC(raw: Int?): Int? = raw?.takeIf { it in -60..200 }
     fun sanitizeOutsideTempC(raw: Float?): Float? = raw?.takeIf { it.isFinite() && it in -60f..80f }
     fun sanitizeBatteryVoltage(raw: Float?): Float? = raw?.takeIf { it.isFinite() && it in 5.0f..20.0f }
-    fun sanitizeClimateTempC(raw: Float?): Float? = raw?.takeIf { it.isFinite() && it in 14.0f..32.0f }
+    fun sanitizeClimateTempC(raw: Float?): Float? = raw?.takeIf { it.isFinite() && it in 14.0f..35.0f }
     fun sanitizeFanLevel(raw: Int?): Int? = raw?.takeIf { it in 0..12 }
     fun sanitizeGearLabel(raw: String?): String? {
         val cleaned = raw?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: return null
@@ -57,6 +62,7 @@ object FactoryClimate {
             leftTempC = temperature(7), rightTempC = temperature(8),
             leftLimit = limit(7), rightLimit = limit(8),
             fanLevel = Ntg45TelemetrySanitizer.sanitizeFanLevel(byte(9) and 15),
-            rawHex = frame.take(32).joinToString(" ") { "%02X".format(it) })
+            rawHex = frame.take(32).joinToString(" ") { "%02X".format(it) },
+            verified = false)
     }
 }

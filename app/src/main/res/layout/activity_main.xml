@@ -93,10 +93,12 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/zone3GearContainer"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:gravity="center_horizontal"
-                        android:orientation="vertical">
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
                         <TextView android:tag="cockpit:|secondary"
                             android:layout_width="wrap_content"
@@ -119,11 +121,29 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Calm empty state when no vehicle telemetry is available -->
+                <TextView android:tag="cockpit:|secondary"
+                    android:id="@+id/tvZone3EmptyStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18px"
+                    android:gravity="center"
+                    android:text="Нет данных автомобиля"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+
                 <!-- Airy top spacing before symmetric 2x2 AMG/Porsche-style crosshair -->
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="0.5" />
+
+                <LinearLayout
+                    android:id="@+id/zone3TelemetryContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
                 <!-- Primary Telemetry Row (strictly centered 50/50 split) -->
                 <LinearLayout
@@ -265,6 +285,8 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                </LinearLayout>
+
                 <!-- Balanced air above the glass Climate Console -->
                 <View
                     android:layout_width="match_parent"
@@ -273,6 +295,7 @@
 
                 <!-- Signature Glass Climate Console (matching Media Widget control deck) -->
                 <LinearLayout android:tag="cockpit:mediaConsole|"
+                    android:id="@+id/zone3ClimateContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_capsule_action"
@@ -281,7 +304,8 @@
                     android:paddingStart="24px"
                     android:paddingTop="16px"
                     android:paddingEnd="24px"
-                    android:paddingBottom="16px">
+                    android:paddingBottom="16px"
+                    android:visibility="gone">
 
                     <TextView
                         android:id="@+id/tvZone3ClimL"
@@ -338,8 +362,9 @@
 
                 <!-- Car positioned cleanly on the carStage light pool without clipping -->
                 <com.c207.drive.CarRenderView android:tag="cockpit:carWidget|"
+                    android:id="@+id/ivZone3Car"
                     android:layout_width="match_parent"
-                    android:layout_height="220px"
+                    android:layout_height="280px"
                     android:layout_marginTop="16px"
                     android:importantForAccessibility="no"
                     android:scaleType="fitCenter"

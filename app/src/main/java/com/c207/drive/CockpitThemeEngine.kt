@@ -165,7 +165,7 @@ class CockpitThemeEngine(root: View) {
                 "sceneMenu" -> 880
                 "quickMenu" -> 850
                 "studioMenu" -> 1680
-                "settingsMenu" -> 1200
+                "settingsMenu" -> 1640
                 "diagnosticsMenu" -> 1640
                 "targetMenu" -> 760
                 "zoneMenu" -> 750

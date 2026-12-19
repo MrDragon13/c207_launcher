@@ -1,0 +1,146 @@
+package com.c207.drive.vehicle
+
+import com.c207.drive.SpeedSource
+import com.c207.drive.core.model.SignalQuality
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FactoryClimateTest {
+
+    private fun frame(
+        flags5: Int = 0,
+        flags6: Int = 0,
+        leftRaw: Int = 13,
+        rightRaw: Int = 14,
+        fanRaw: Int = 4,
+        lenOverride: Int? = null,
+        header0: Int = 0xF2,
+        cmd4: Int = 0x1C
+    ): ByteArray {
+        val body = byteArrayOf(
+            header0.toByte(), 0x00, 0xA1.toByte(),
+            (lenOverride ?: 6).toByte(),
+            cmd4.toByte(),
+            flags5.toByte(),
+            flags6.toByte(),
+            leftRaw.toByte(),
+            rightRaw.toByte(),
+            fanRaw.toByte(),
+            0x00 // checksum placeholder (total 11 bytes = 6 + 5)
+        )
+        return body
+    }
+
+    @Test
+    fun rejectsNullShortOversizedWrongHeaderAndBadLength() {
+        assertNull(FactoryClimate.decode(null))
+        assertNull(FactoryClimate.decode(byteArrayOf()))
+        assertNull(FactoryClimate.decode(ByteArray(10)))
+        assertNull(FactoryClimate.decode(ByteArray(257)))
+        assertNull(FactoryClimate.decode(frame(header0 = 0xAA)))
+        assertNull(FactoryClimate.decode(frame(cmd4 = 0x1D)))
+        assertNull(FactoryClimate.decode(frame(lenOverride = 5)))
+        assertNull(FactoryClimate.decode(frame(lenOverride = 7)))
+    }
+
+    @Test
+    fun decodesIndependentFlagsAndStaysUnverified() {
+        val c = FactoryClimate.decode(
+            frame(flags5 = 0b1110_1011, flags6 = (0b101 shl 5) or 0b10000, fanRaw = 0xF6)
+        )!!
+        assertEquals(true, c.powerOn)
+        assertEquals(true, c.acOn)
+        assertEquals(true, c.recircOn)
+        assertEquals(true, c.frontDefrost)
+        assertEquals(true, c.rearDefrost)
+        assertEquals(true, c.sync)
+        assertEquals(true, c.autoOn)
+        assertEquals(5, c.airflowMode)
+        assertEquals(6, c.fanLevel) // masked with & 15
+        assertFalse(c.verified)
+        assertTrue(c.hasAnyReading())
+        assertFalse(c.hasVerifiedReading())
+
+        val off = FactoryClimate.decode(frame(flags5 = 0, flags6 = 0, fanRaw = 0))!!
+        assertEquals(false, off.powerOn)
+        assertEquals(false, off.acOn)
+        assertEquals(false, off.recircOn)
+        assertEquals(false, off.frontDefrost)
+        assertEquals(false, off.rearDefrost)
+        assertEquals(false, off.sync)
+        assertEquals(false, off.autoOn)
+        assertEquals(0, off.airflowMode)
+        assertEquals(0, off.fanLevel)
+    }
+
+    @Test
+    fun decodesLoHiHalfDegreeStepsAndMatchesSanitizerRange() {
+        val loHi = FactoryClimate.decode(frame(leftRaw = 0, rightRaw = 255))!!
+        assertNull(loHi.leftTempC)
+        assertEquals("LO", loHi.leftLimit)
+        assertNull(loHi.rightTempC)
+        assertEquals("HI", loHi.rightLimit)
+
+        val steps = FactoryClimate.decode(frame(leftRaw = 1, rightRaw = 39))!!
+        assertEquals(16.0f, steps.leftTempC)
+        assertEquals(35.0f, steps.rightTempC)
+        assertEquals(35.0f, Ntg45TelemetrySanitizer.sanitizeClimateTempC(steps.rightTempC))
+        assertNull(Ntg45TelemetrySanitizer.sanitizeClimateTempC(35.5f))
+
+        val mid = FactoryClimate.decode(frame(leftRaw = 13, rightRaw = 14))!!
+        assertEquals(22.0f, mid.leftTempC)
+        assertEquals(22.5f, mid.rightTempC)
+
+        val garbage = FactoryClimate.decode(frame(leftRaw = 40, rightRaw = 200))!!
+        assertNull(garbage.leftTempC)
+        assertNull(garbage.leftLimit)
+        assertNull(garbage.rightTempC)
+        assertNull(garbage.rightLimit)
+    }
+
+    @Test
+    fun repositoryTracksFreshZeroVsMissingAndExpiresSignalsWithFakeClock() {
+        var now = 10_000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+
+        assertEquals(SignalQuality.UNAVAILABLE, repo.currentState().speedKmh.quality)
+        assertNull(VehicleStatus.from(repo.currentState()).displaySpeed)
+
+        // Fresh CAN 0 is VALID (distinct from UNAVAILABLE!)
+        repo.onCanSpeed(0)
+        repo.onCanRpm(750)
+        repo.onGearLabel("P")
+        repo.onParkBrake(true)
+        repo.onClimate(ClimateState(powerOn = true, leftTempC = 22.0f, verified = true))
+
+        val active = repo.currentState()
+        assertEquals(SignalQuality.VALID, active.speedKmh.quality)
+        assertEquals(0, active.speedKmh.value)
+        assertEquals(SignalQuality.VALID, active.rpm.quality)
+        assertEquals(SignalQuality.VALID, active.gearLabel.quality)
+        assertEquals(SignalQuality.VALID, active.parkGear.quality)
+        assertTrue(active.climate.value!!.hasVerifiedReading())
+
+        // Advance past speed TTL -> STALE keeps last value, GPS fallback recovers
+        now += VehicleStateRepository.SPEED_TTL_MS + 500L
+        assertEquals(SignalQuality.STALE, repo.currentState().speedKmh.quality)
+        repo.onGpsSpeed(42)
+        assertEquals(42, repo.currentState().speedKmh.value)
+        assertEquals("gps", repo.currentState().speedKmh.source)
+
+        // CAN returns -> takes priority over GPS again
+        repo.onCanSpeed(48)
+        assertEquals(48, repo.currentState().speedKmh.value)
+        assertEquals("zxw_can_speed", repo.currentState().speedKmh.source)
+
+        // Advance way past all TTLs -> signals expire cleanly
+        now += 120_000L
+        assertEquals(SignalQuality.STALE, repo.currentState().rpm.quality)
+        assertEquals(SignalQuality.STALE, repo.currentState().gearLabel.quality)
+        assertEquals(SignalQuality.STALE, repo.currentState().parkGear.quality)
+        assertEquals(SignalQuality.STALE, repo.currentState().climate.quality)
+    }
+}

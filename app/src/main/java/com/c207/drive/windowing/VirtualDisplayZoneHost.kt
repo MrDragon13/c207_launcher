@@ -121,6 +121,7 @@ class VirtualDisplayZoneHost(
         var graceUntil = 0L
         var pendingLaunch = false
         var lastError: String? = null
+        var backPollToken = 0
 
         init {
             container.addView(
@@ -205,10 +206,11 @@ class VirtualDisplayZoneHost(
         val offsetY = parentLoc[1]
         val results = LinkedHashMap<String, TaskPlacementResult>()
 
-        // Hide zones not in expected (keep VD alive for instant resume).
+        // Hide zones not in expected (keep VD alive for instant resume, pause rendering).
         for ((zoneId, holder) in zones) {
-            if (zoneId !in expected) {
+            if (zoneId !in expected && holder.container.visibility != View.GONE) {
                 holder.container.visibility = View.GONE
+                holder.virtualDisplay?.let { invokeSetDisplayState(it, false) }
             }
         }
 
@@ -232,20 +234,28 @@ class VirtualDisplayZoneHost(
             val needsLaunch = holder.activePackage != pkg ||
                 zoneId in forceRelaunchZones ||
                 (holder.displayId <= 0)
+            val wasGone = holder.container.visibility != View.VISIBLE
+            val geometryChanged = holder.surfaceW != targetW || holder.surfaceH != targetH ||
+                holder.measured != bounds
+            val keepVerified = !needsLaunch && !wasGone && !geometryChanged && holder.checkedTask != null
             holder.activePackage = pkg
             holder.activeActivity = activityName
             holder.lastBounds = Rect(bounds)
+            holder.backPollToken++
 
-            holder.checkedTask = null
-            holder.measured = null
+            if (!keepVerified) {
+                holder.checkedTask = null
+                holder.measured = null
+            }
             holder.misses = 0
             holder.graceUntil = SystemClock.uptimeMillis() + 1400
-            val wasGone = holder.container.visibility != View.VISIBLE
             if (wasGone) holder.container.visibility = View.VISIBLE
 
             val ok = if (holder.virtualDisplay != null && holder.displayId > 0) {
+                holder.virtualDisplay?.let { invokeSetDisplayState(it, true) }
                 if (holder.surfaceW != targetW || holder.surfaceH != targetH) {
                     runCatching { holder.virtualDisplay?.resize(targetW, targetH, densityDpi) }
+                        .onFailure { holder.lastError = "resize:${it.javaClass.simpleName}" }
                 }
                 if (needsLaunch || wasGone) {
                     launchOnDisplay(holder, pkg, activityName)
@@ -260,9 +270,17 @@ class VirtualDisplayZoneHost(
             results[zoneId] = TaskPlacementResult(
                 zoneId = zoneId,
                 packageName = pkg,
-                taskId = null, requested = Rect(bounds), observed = null,
-                observedWindowingMode = null, success = false, error = holder.lastError,
-                phase = if (ok) PlacementPhase.PENDING else PlacementPhase.FAILED
+                taskId = holder.checkedTask,
+                requested = Rect(bounds),
+                observed = holder.measured,
+                observedWindowingMode = null,
+                success = keepVerified && holder.lastError == null,
+                error = holder.lastError,
+                phase = when {
+                    !ok -> PlacementPhase.FAILED
+                    keepVerified && holder.lastError == null -> PlacementPhase.VERIFIED
+                    else -> PlacementPhase.PENDING
+                }
             )
         }
         return results
@@ -319,9 +337,12 @@ class VirtualDisplayZoneHost(
             if (keyCode == KeyEvent.KEYCODE_BACK) {
                 holder.graceUntil = 0L
                 val id = holder.displayId
+                val token = ++holder.backPollToken
                 for (delay in listOf(300L, 560L, 960L, 1700L, 2900L)) {
                     parentContainer.postDelayed({
-                        if (zones[zoneId] === holder && holder.displayId == id) hideIfEmpty(zoneId)
+                        if (zones[zoneId] === holder && holder.displayId == id && holder.backPollToken == token) {
+                            hideIfEmpty(zoneId)
+                        }
                     }, delay)
                 }
             }
@@ -354,9 +375,14 @@ class VirtualDisplayZoneHost(
     }
 
     private fun closeZone(holder: ZoneHolder) {
+        holder.backPollToken++
         holder.pendingLaunch = false
         holder.container.visibility = View.GONE
+        holder.virtualDisplay?.let { invokeSetDisplayState(it, false) }
         holder.checkedTask = null
+        holder.measured = null
+        holder.misses = 0
+        holder.lastError = null
         holder.activePackage = null
         onZoneClosed(holder.zoneId)
     }
@@ -478,10 +504,13 @@ class VirtualDisplayZoneHost(
         val toRemove = zones.keys.filter { it !in keepZones }
         for (zoneId in toRemove) {
             val holder = zones.remove(zoneId) ?: continue
+            holder.backPollToken++
             runCatching { holder.virtualDisplay?.release() }
             holder.virtualDisplay = null
             holder.displayId = -1
             holder.activePackage = null
+            holder.checkedTask = null
+            holder.measured = null
             holder.pendingLaunch = false
             runCatching { parentContainer.removeView(holder.container) }
         }
@@ -489,10 +518,13 @@ class VirtualDisplayZoneHost(
 
     fun release() {
         for (holder in zones.values) {
+            holder.backPollToken++
             runCatching { holder.virtualDisplay?.release() }
             holder.virtualDisplay = null
             holder.displayId = -1
             holder.activePackage = null
+            holder.checkedTask = null
+            holder.measured = null
             holder.pendingLaunch = false
             runCatching { parentContainer.removeView(holder.container) }
         }
