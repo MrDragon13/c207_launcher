@@ -47,7 +47,13 @@ class OemActionGate(private val context: Context) {
 
     fun triggerScreenOff(): OemActionResult {
         return runCatching {
-            context.sendBroadcast(Intent(BroadcastSanitizer.ACTION_SHOW_BLACK_SCREEN))
+            // Verified in GT7HPro-CAR EventCenter.apk (EvtModel) -> EventService.backLightOff()
+            // -> sendKSW_0x00_0x6CSwitch(false) + MipiModeUtil.startMode("MODE_RESTING").
+            context.sendBroadcast(
+                Intent("com.android.quicksetting.BROADCAST")
+                    .setPackage("com.szchoiceway.eventcenter")
+                    .putExtra("msg", "backlight")
+            )
             OemActionResult("SCREEN_OFF", true)
         }.getOrElse {
             OemActionResult("SCREEN_OFF", false, it.message)

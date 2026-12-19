@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
     private var sportCockpitVisible = false
     private var nightDriveVisible = false
     private val twoFingerSwipe = com.c207.drive.ui.TwoFingerSwipeDetector(180f)
+    private val threeFingerSwipeDown = com.c207.drive.ui.ThreeFingerSwipeDownDetector(140f)
 
     private var layoutSnapshot = DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE
     private val musicVisibilityHysteresis = VisibilityHysteresis(holdMs = 220L, initial = ObservedVisibility.VISIBLE)
@@ -363,7 +364,10 @@ class MainActivity : AppCompatActivity() {
         vdHost = VirtualDisplayZoneHost(
             this,
             findViewById(R.id.workspaceLayer),
-            onZoneTouched = { zoneId -> cockpitStore.dispatch(ShellEvent.FocusZone(zoneId)) },
+            onZoneTouched = { zoneId ->
+                cockpitStore.dispatch(ShellEvent.FocusZone(zoneId))
+                vdHost.setFocusedZone(zoneId)
+            },
             onZoneClosed = { zoneId ->
                 if (zoneId == "media" && temporaryMusicSceneId != null) {
                     temporaryMusicSceneId = null
@@ -376,6 +380,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (zoneId == "media" && cockpitStore.state.activeZoneId == "media" && vdHost.activePackageForZone("nav") != null) {
                     cockpitStore.dispatch(ShellEvent.FocusZone("nav"))
+                    vdHost.setFocusedZone("nav")
+                } else if (zoneId == "nav" && cockpitStore.state.activeZoneId == "nav" && vdHost.activePackageForZone("media") != null) {
+                    cockpitStore.dispatch(ShellEvent.FocusZone("media"))
+                    vdHost.setFocusedZone("media")
+                } else {
+                    vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
                 }
                 updateObservedMusicVisibility(immediate = true)
                 updateDiagnosticsView()
@@ -473,7 +483,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (useVirtualDisplay && !cockpitStore.state.accSleeping) vdHost.setDisplayAwake("nav", true)
+        if (useVirtualDisplay && !cockpitStore.state.accSleeping) {
+            vdHost.setDisplayAwake("nav", true)
+            vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
+        }
         applyThemeAndLabels()
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val currentHome = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
@@ -1522,32 +1535,64 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnNightDrive).setOnClickListener {
             showNightDrive()
         }
-        var nightSetting: Int? = null
         var brightnessKnown = false
         var lastApplied = 0
         tvQuickBrightnessVal.text = "—"
         seekQuickBrightness.isEnabled = false
+        seekQuickBrightness.max = 100
         deviceWorker.execute {
             val day = SysVarProbe.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
             val night = SysVarProbe.readInt(this, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+            val smallLightOn = SysVarProbe.readInt(this, "KSW_DATA_SMALL_LIGHT_ON") == 1
+            val sysRaw = runCatching {
+                android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
+            }.getOrNull()
+            val initial = when {
+                smallLightOn && night != null && night in 0..100 -> night
+                !smallLightOn && day != null && day in 0..100 -> day
+                sysRaw != null && sysRaw in 0..255 -> ((sysRaw * 100f) / 255f).toInt().coerceIn(5, 100)
+                else -> null
+            }
             runOnUiThread {
-                if (!isDestroyed && day != null && day in 0..100 && night != null && night in 0..100) {
-                    nightSetting = night
-                    lastApplied = day
+                if (!isDestroyed && initial != null) {
+                    val clamped = initial.coerceIn(5, 100)
+                    lastApplied = clamped
                     brightnessKnown = true
-                    seekQuickBrightness.progress = day
-                    tvQuickBrightnessVal.text = "$day%"
+                    seekQuickBrightness.progress = clamped
+                    tvQuickBrightnessVal.text = "$clamped%"
                     seekQuickBrightness.isEnabled = true
                 }
             }
         }
         seekQuickBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             val commit = Runnable {
-                val night = nightSetting ?: return@Runnable
-                val value = seekQuickBrightness.progress
+                val value = seekQuickBrightness.progress.coerceIn(5, 100)
                 if (!brightnessKnown || value == lastApplied) return@Runnable
                 deviceWorker.execute {
-                    val ok = iEventServiceBridge.setBacklight(value, night)
+                    val sysValue = ((value * 255f) / 100f).toInt().coerceIn(10, 255)
+                    val sysOk = runCatching {
+                        android.provider.Settings.System.putInt(
+                            contentResolver,
+                            android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                            sysValue
+                        )
+                    }.getOrDefault(false)
+                    runCatching {
+                        sendBroadcast(
+                            Intent("ZXW_ACTION_CHANGE_BRIGHTNESS_SYSTEM")
+                                .putExtra("ZXW_ACTION_CHANGE_BRIGHTNESS_EXTRA", value)
+                        )
+                    }
+                    val smallLightOn = SysVarProbe.readInt(this@MainActivity, "KSW_DATA_SMALL_LIGHT_ON") == 1
+                    val curDay = SysVarProbe.readInt(this@MainActivity, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
+                    val curNight = SysVarProbe.readInt(this@MainActivity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+                    val nextDay = if (smallLightOn) (curDay ?: value) else value
+                    val nextNight = if (smallLightOn) value else (curNight ?: value)
+                    val key = if (smallLightOn) "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT" else "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
+                    val sysVarOk = iEventServiceBridge.putSettingInt(key, value)
+                    if (sysVarOk) iEventServiceBridge.commitSetting()
+                    val mcuOk = iEventServiceBridge.setBacklight(nextDay, nextNight)
+                    val ok = sysOk || sysVarOk || mcuOk
                     runOnUiThread {
                         if (isDestroyed) return@runOnUiThread
                         if (ok) lastApplied = value
@@ -1559,10 +1604,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                tvQuickBrightnessVal.text = "$progress%"
+                val clamped = progress.coerceIn(5, 100)
+                if (fromUser && clamped != progress && sb != null) sb.progress = clamped
+                tvQuickBrightnessVal.text = "$clamped%"
                 if (fromUser) {
                     snapBackHandler.removeCallbacks(commit)
-                    snapBackHandler.postDelayed(commit, 180L)
+                    snapBackHandler.postDelayed(commit, 120L)
                 }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) = Unit
@@ -2188,8 +2235,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun screenOff() {
-            deviceWorker.execute {
-                if (!iEventServiceBridge.setBlackScreen(true)) runOnUiThread { if (!isDestroyed) oemGate.triggerScreenOff() }
+            // Verified in EventCenter.apk (EvtModel -> EventService.backLightOff() -> MODE_RESTING).
+            // Raw IEventService.SendBlackState(true) only sends [0x1F, 0x00] and does not blank the display.
+            val res = oemGate.triggerScreenOff()
+            if (!res.success && !isDestroyed) {
+                Toast.makeText(this@MainActivity, "Не удалось погасить экран", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -2813,6 +2863,9 @@ class MainActivity : AppCompatActivity() {
                             }
                             if (opensTemporaryMusic) {
                                 cockpitStore.dispatch(ShellEvent.FocusZone("media"))
+                                vdHost.setFocusedZone("media")
+                            } else {
+                                vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
                             }
                             settings = settings.copy(
                                 activeProfileId = profile.id,
@@ -3581,21 +3634,52 @@ class MainActivity : AppCompatActivity() {
         val overlayOpen = st.activePanel != ShellPanel.NONE || sportCockpitVisible || nightDriveVisible
         if (!overlayOpen) {
             when (ev.actionMasked) {
-                MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount == 2) {
-                    val inWorkspace = ev.rawY >= layoutSnapshot.effectiveInsetTop
-                    if (inWorkspace) {
-                        twoFingerSwipe.onPointerDown2(
-                            ev.getPointerId(0), ev.getX(0), ev.getY(0),
-                            ev.getPointerId(1), ev.getX(1), ev.getY(1)
-                        )
-                    } else {
-                        twoFingerSwipe.onPointerUpOrExtraFinger()
+                MotionEvent.ACTION_POINTER_DOWN -> when (ev.pointerCount) {
+                    2 -> {
+                        val inWorkspace = ev.rawY >= layoutSnapshot.effectiveInsetTop
+                        if (inWorkspace) {
+                            twoFingerSwipe.onPointerDown2(
+                                ev.getPointerId(0), ev.getX(0), ev.getY(0),
+                                ev.getPointerId(1), ev.getX(1), ev.getY(1)
+                            )
+                        } else {
+                            twoFingerSwipe.onPointerUpOrExtraFinger()
+                        }
                     }
-                } else {
-                    twoFingerSwipe.onPointerUpOrExtraFinger()
+                    3 -> {
+                        twoFingerSwipe.onPointerUpOrExtraFinger()
+                        threeFingerSwipeDown.onPointerDown3(
+                            ev.getPointerId(0), ev.getX(0), ev.getY(0),
+                            ev.getPointerId(1), ev.getX(1), ev.getY(1),
+                            ev.getPointerId(2), ev.getX(2), ev.getY(2)
+                        )
+                    }
+                    else -> {
+                        twoFingerSwipe.onPointerUpOrExtraFinger()
+                        threeFingerSwipeDown.lockUntilAllUp()
+                    }
                 }
-                MotionEvent.ACTION_POINTER_UP -> twoFingerSwipe.onPointerUpOrExtraFinger()
+                MotionEvent.ACTION_POINTER_UP -> {
+                    twoFingerSwipe.onPointerUpOrExtraFinger()
+                    threeFingerSwipeDown.lockUntilAllUp()
+                }
                 MotionEvent.ACTION_MOVE -> {
+                    if (ev.pointerCount == 3 && threeFingerSwipeDown.onMove(3) { id ->
+                            val idx = ev.findPointerIndex(id)
+                            if (idx >= 0) ev.getX(idx) to ev.getY(idx) else null
+                        }
+                    ) {
+                        val targetZone = if (useVirtualDisplay) {
+                            vdHost.visibleZoneAt(threeFingerSwipeDown.anchorX, threeFingerSwipeDown.anchorY)
+                        } else null
+                        if (targetZone != null) {
+                            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            vdHost.closeZoneExplicit(targetZone)
+                            return true
+                        }
+                    }
                     val dir = twoFingerSwipe.onMove(ev.pointerCount) { id ->
                         val idx = ev.findPointerIndex(id)
                         if (idx >= 0) ev.getX(idx) to ev.getY(idx) else null
@@ -3608,10 +3692,14 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> twoFingerSwipe.onGestureEnd()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    twoFingerSwipe.onGestureEnd()
+                    threeFingerSwipeDown.reset()
+                }
             }
         } else {
             twoFingerSwipe.onGestureEnd()
+            threeFingerSwipeDown.reset()
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -3843,7 +3931,8 @@ class MainActivity : AppCompatActivity() {
         sportCockpitVisible = false
         sportCockpitOverlay.visibility = View.GONE
         nightDriveVisible = true
-        overlayHost.setDockVisible(false)
+        // Keep the top overlay window solid black so Android 14 stock StatusBar stays hidden.
+        overlayHost.setDockNightMask(true)
         androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
             .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         val hint = nightDriveOverlay.findViewById<TextView>(R.id.nightHint)
@@ -3858,6 +3947,7 @@ class MainActivity : AppCompatActivity() {
     private fun hideTransientFullscreenOverlays() {
         val hadAny = sportCockpitVisible || nightDriveVisible
         if (nightDriveVisible && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
+            overlayHost.setDockNightMask(false)
             overlayHost.setDockVisible(true)
             if (!settings.hideStatusBar) {
                 androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)

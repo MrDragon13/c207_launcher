@@ -47,7 +47,13 @@ class EventCenterBridge(
         }
 
         fun triggerScreenOff(context: Context) {
-            runCatching { context.sendBroadcast(Intent(ACTION_SHOW_BLACK_SCREEN)) }
+            runCatching {
+                context.sendBroadcast(
+                    Intent("com.android.quicksetting.BROADCAST")
+                        .setPackage("com.szchoiceway.eventcenter")
+                        .putExtra("msg", "backlight")
+                )
+            }
         }
 
         fun notifyThirdPartyMediaActive(context: Context, active: Boolean) {

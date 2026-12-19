@@ -38,6 +38,8 @@ class IEventServiceBridge(
         // Verified against GT7HPro-CAR EventCenter.apk Stub$Proxy bytecode:
         private const val TX_SEND_SYSTEM_KEY = 4
         private const val TX_GET_MCU_VER = 32
+        private const val TX_PUT_SETTING_INT = 34
+        private const val TX_COMMIT_SETTING = 38
         private const val TX_SEND_SYS_RTC_TIME_MCU = 65
         private const val TX_SEND_BL_VAL = 68
         private const val TX_SEND_BLACK_STATE = 72
@@ -125,6 +127,42 @@ class IEventServiceBridge(
     fun readParkBrake(): Boolean? = transactBool(TX_GET_PARK)
     fun readGearType(): Int? = transactInt(TX_GET_GEAR_TYPE)
     fun readCurrentDim(): Int? = transactInt(TX_GET_CURR_DIM)
+
+    fun putSettingInt(key: String, value: Int): Boolean {
+        val svc = binder ?: return false
+        return runCatching {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DESCRIPTOR_SERVICE)
+                data.writeString(key)
+                data.writeInt(value)
+                check(svc.transact(TX_PUT_SETTING_INT, data, reply, 0))
+                reply.readException()
+                true
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+        }.getOrDefault(false)
+    }
+
+    fun commitSetting(): Boolean {
+        val svc = binder ?: return false
+        return runCatching {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DESCRIPTOR_SERVICE)
+                check(svc.transact(TX_COMMIT_SETTING, data, reply, 0))
+                reply.readException()
+                true
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+        }.getOrDefault(false)
+    }
 
     fun setBacklight(day: Int, night: Int): Boolean {
         val svc = binder ?: return false

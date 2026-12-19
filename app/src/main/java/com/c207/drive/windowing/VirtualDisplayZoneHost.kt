@@ -80,7 +80,10 @@ class VirtualDisplayZoneHost(
 
     private var cornerRadiusPx = DEFAULT_CORNER_RADIUS_PX
     private var borderColor = Color.argb(96, 196, 167, 122)
+    private var focusedBorderColor = Color.argb(220, 214, 184, 134)
+    private var inactiveBorderColor = Color.argb(68, 196, 167, 122)
     private var borderStrokePx = 2
+    private var focusedZoneId: String? = null
     private val zones = LinkedHashMap<String, ZoneHolder>()
 
     private inner class ZoneHolder(val zoneId: String) {
@@ -187,13 +190,46 @@ class VirtualDisplayZoneHost(
 
     fun setBorderStyle(color: Int, radiusPx: Float = DEFAULT_CORNER_RADIUS_PX, strokePx: Int = 2) {
         borderColor = color
+        focusedBorderColor = Color.argb(225, Color.red(color), Color.green(color), Color.blue(color))
+        inactiveBorderColor = Color.argb(68, Color.red(color), Color.green(color), Color.blue(color))
         cornerRadiusPx = radiusPx
         borderStrokePx = strokePx
-        for (holder in zones.values) {
-            holder.borderDrawable.cornerRadius = radiusPx
-            holder.borderDrawable.setStroke(strokePx, color)
+        updateBorderVisuals()
+    }
+
+    /** Highlights the currently focused VD zone so Back target is always obvious. */
+    fun setFocusedZone(zoneId: String?) {
+        if (focusedZoneId == zoneId) return
+        focusedZoneId = zoneId
+        updateBorderVisuals()
+    }
+
+    private fun updateBorderVisuals() {
+        val activeCount = zones.values.count { it.container.visibility == View.VISIBLE }
+        for ((id, holder) in zones) {
+            val isFocused = activeCount > 1 && id == focusedZoneId
+            holder.borderDrawable.cornerRadius = cornerRadiusPx
+            holder.borderDrawable.setStroke(
+                if (isFocused) (borderStrokePx + 2).coerceAtLeast(3) else borderStrokePx,
+                if (isFocused) focusedBorderColor else if (activeCount > 1) inactiveBorderColor else borderColor
+            )
             holder.container.invalidateOutline()
         }
+    }
+
+    /** Returns the visible VD zone ID containing the given activity-window point, or null. */
+    fun visibleZoneAt(windowX: Float, windowY: Float): String? {
+        val loc = IntArray(2)
+        for ((id, holder) in zones) {
+            if (holder.container.visibility != View.VISIBLE || holder.activePackage == null) continue
+            holder.container.getLocationInWindow(loc)
+            if (windowX >= loc[0] && windowX <= loc[0] + holder.container.width &&
+                windowY >= loc[1] && windowY <= loc[1] + holder.container.height
+            ) {
+                return id
+            }
+        }
+        return null
     }
 
     fun applyZones(
@@ -299,23 +335,27 @@ class VirtualDisplayZoneHost(
                 }
             )
         }
+        updateBorderVisuals()
         return results
     }
 
     fun hideZone(zoneId: String) {
         zones[zoneId]?.container?.visibility = View.GONE
+        updateBorderVisuals()
     }
 
     fun hideAll() {
         for (holder in zones.values) {
             holder.container.visibility = View.GONE
         }
+        updateBorderVisuals()
     }
 
     fun setContainersVisible(visible: Boolean, activeZones: Set<String>) {
         for ((zoneId, holder) in zones) {
             holder.container.visibility = if (visible && zoneId in activeZones) View.VISIBLE else View.GONE
         }
+        updateBorderVisuals()
     }
 
     fun activePackageForZone(zoneId: String): String? =
@@ -401,6 +441,7 @@ class VirtualDisplayZoneHost(
         // Preserve diagnostic failure reason before clearing active package.
         if (holder.lastError != null) holder.lastClosedError = holder.lastError
         holder.activePackage = null
+        updateBorderVisuals()
         onZoneClosed(holder.zoneId)
     }
 

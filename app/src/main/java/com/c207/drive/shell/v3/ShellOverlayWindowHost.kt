@@ -39,6 +39,7 @@ class ShellOverlayWindowHost(
 
     private var panelFrame: SafeArea? = null
     private var alignDockToWorkspace = false
+    private var dockNightMasked = false
     private val dockUnderlay by lazy {
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(0xFF111214.toInt(), 0xFF090A0C.toInt()))
@@ -192,8 +193,28 @@ class ShellOverlayWindowHost(
         }
         // The full-width host still masks the stock bar through the inset and transparent corners.
         dockWindow?.let { wrapper ->
-            val background = if (alignDockToWorkspace) dockUnderlay else null
+            val background = when {
+                dockNightMasked -> android.graphics.drawable.ColorDrawable(0xFF000000.toInt())
+                alignDockToWorkspace -> dockUnderlay
+                else -> null
+            }
             if (wrapper.background !== background) wrapper.background = background
+        }
+    }
+
+    /** Keeps the top overlay window solid black during Night Drive so the stock StatusBar stays hidden. */
+    fun setDockNightMask(masked: Boolean) {
+        dockNightMasked = masked
+        val dv = dockWindow ?: return
+        val content = dockView
+        if (masked) {
+            setDockKeyFocus(false)
+            dv.visibility = View.VISIBLE
+            dv.setBackgroundColor(0xFF000000.toInt())
+            content?.visibility = View.INVISIBLE
+        } else {
+            content?.visibility = View.VISIBLE
+            dv.background = if (alignDockToWorkspace) dockUnderlay else null
         }
     }
 
@@ -239,7 +260,11 @@ class ShellOverlayWindowHost(
 
     fun setDockVisible(visible: Boolean) {
         val dv = dockWindow ?: return
-        if (!visible) setDockKeyFocus(false)
+        if (!visible) {
+            setDockKeyFocus(false)
+        } else if (dockNightMasked) {
+            setDockNightMask(false)
+        }
         dv.visibility = if (visible) View.VISIBLE else View.GONE
         if (!visible) {
             setPanelsVisible(false)
