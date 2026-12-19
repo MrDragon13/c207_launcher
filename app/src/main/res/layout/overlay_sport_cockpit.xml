@@ -6,12 +6,12 @@
     android:background="@color/canvas"
     android:clickable="true"
     android:orientation="vertical"
-    android:padding="28px"
+    android:paddingHorizontal="58px" android:paddingVertical="16px" android:layout_margin="14px"
     android:visibility="gone">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56px"
+        android:layout_height="74px"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -29,15 +29,15 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="16px"
             android:layout_weight="1"
-            android:text="Спортивная приборка"
+            android:text="Приборка"
             android:textColor="@color/text_primary"
             android:textSize="18sp"
             android:textStyle="bold" />
 
         <ImageButton android:tag="cockpit:tile|icon"
             android:id="@+id/btnCloseSportCockpit"
-            android:layout_width="56px"
-            android:layout_height="56px"
+            android:layout_width="74px"
+            android:layout_height="74px"
             android:background="@drawable/bg_tile_oem"
             android:contentDescription="Закрыть приборку"
             android:scaleType="centerInside"
@@ -65,7 +65,7 @@
                 android:layout_height="wrap_content"
                 android:text="ТЕМПЕРАТУРА ОЖ"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="15sp" />
             <TextView android:tag="cockpit:|primary"
                 android:id="@+id/tvSportCoolant"
                 android:layout_width="wrap_content"
@@ -81,7 +81,7 @@
                 android:layout_marginTop="28px"
                 android:text="НАПРЯЖЕНИЕ АКБ"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="15sp" />
             <TextView android:tag="cockpit:|primary"
                 android:id="@+id/tvSportVoltage"
                 android:layout_width="wrap_content"
@@ -112,7 +112,7 @@
                 android:layout_height="wrap_content"
                 android:text="ЗА БОРТОМ"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="15sp" />
             <TextView android:tag="cockpit:|primary"
                 android:id="@+id/tvSportOutside"
                 android:layout_width="wrap_content"
@@ -128,7 +128,7 @@
                 android:layout_marginTop="28px"
                 android:text="ТОПЛИВО"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="15sp" />
             <TextView android:tag="cockpit:|primary"
                 android:id="@+id/tvSportFuel"
                 android:layout_width="wrap_content"
@@ -145,7 +145,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:text="Ручник: —   •   Двери: ожидание CAN   •   Нажмите × или Назад"
+        android:text=""
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 </LinearLayout>

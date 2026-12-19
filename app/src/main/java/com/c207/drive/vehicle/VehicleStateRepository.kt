@@ -43,6 +43,9 @@ class VehicleStateRepository(
         expiry(canSpeed, SPEED_TTL_MS),
         expiry(gpsSpeed, SPEED_TTL_MS),
         expiry(state.rpm, RPM_TTL_MS),
+        expiry(state.climate, 120000L),
+        expiry(state.gearLabel, TELEMETRY_TTL_MS),
+        expiry(state.parkGear, TELEMETRY_TTL_MS),
         expiry(state.coolantTempC, TELEMETRY_TTL_MS),
         expiry(state.outsideTempC, TELEMETRY_TTL_MS),
         expiry(state.batteryVoltage, TELEMETRY_TTL_MS),
@@ -171,6 +174,9 @@ class VehicleStateRepository(
         gpsSpeed = applyTtl(gpsSpeed, nowElapsedMs, SPEED_TTL_MS)
         state = state.copy(
             rpm = applyTtl(state.rpm, nowElapsedMs, RPM_TTL_MS),
+            climate = applyTtl(state.climate, nowElapsedMs, 120000L),
+            gearLabel = applyTtl(state.gearLabel, nowElapsedMs, TELEMETRY_TTL_MS),
+            parkGear = applyTtl(state.parkGear, nowElapsedMs, TELEMETRY_TTL_MS),
             coolantTempC = applyTtl(state.coolantTempC, nowElapsedMs, TELEMETRY_TTL_MS),
             outsideTempC = applyTtl(state.outsideTempC, nowElapsedMs, TELEMETRY_TTL_MS),
             batteryVoltage = applyTtl(state.batteryVoltage, nowElapsedMs, TELEMETRY_TTL_MS),

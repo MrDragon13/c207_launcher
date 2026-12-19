@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var eventBridge: EventCenterBridge
+    private val deviceWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private lateinit var telemetryController: TelemetryController
     private var latestVehicleState: VehicleState = VehicleState()
@@ -355,6 +356,11 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.workspaceLayer),
             onZoneTouched = { zoneId -> cockpitStore.dispatch(ShellEvent.FocusZone(zoneId)) },
             onZoneClosed = { zoneId ->
+                if (zoneId == "media" && temporaryMusicSceneId != null) {
+                    temporaryMusicSceneId = null
+                    openingMusicFrameGeneration = null
+                    if (!cockpitStore.state.isSceneTransitionActive) updateSceneLayout(settings.profile(settings.activeProfileId))
+                }
                 if (zoneId in settings.activeZoneApps) {
                     settings = settings.copy(activeZoneApps = settings.activeZoneApps - zoneId)
                     settingsStore.save(settings)
@@ -455,6 +461,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (useVirtualDisplay && !cockpitStore.state.accSleeping) vdHost.setDisplayAwake("nav", true)
         applyThemeAndLabels()
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val currentHome = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
@@ -652,6 +659,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false)
         cockpitStarted = false
         displayManager.unregisterDisplayListener(displayListener)
         if (waitingForDisplayReturn) displayWasTakenOver = true
@@ -686,6 +694,7 @@ class MainActivity : AppCompatActivity() {
         mediaController.stop()
         eventBridge.stop()
         iEventServiceBridge.stop()
+        deviceWorker.shutdownNow()
         telemetryController.stop()
         overlayHost.release()
         veilOverlay.hideAllImmediate()
@@ -921,6 +930,13 @@ class MainActivity : AppCompatActivity() {
         )
         eventBridge = EventCenterBridge(
             context = this,
+            onAccPrepare = { settingsStore.save(settings) },
+            onFactoryFrame = { bytes ->
+                val climate = com.c207.drive.vehicle.FactoryClimate.decode(bytes)
+                iEventServiceBridge.recordExternal(com.c207.drive.vehicle.RawEventRecord(
+                    if (climate != null) "AIR" else "MCU", 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, android.os.SystemClock.elapsedRealtime()))
+                climate?.let(telemetryController::onClimate)
+            },
             onCanUpdated = { can -> telemetryController.updateCanState(can) },
             onAccSleepChanged = { sleeping ->
                 cockpitStore.dispatch(ShellEvent.AccSleepChanged(sleeping))
@@ -964,38 +980,18 @@ class MainActivity : AppCompatActivity() {
         )
         iEventServiceBridge = IEventServiceBridge(
             context = this,
-            onDashBoardEvt = { rec ->
-                runOnUiThread {
-                    if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
-                }
-            },
-            onAirDataEvt = { rec ->
-                val bytes = rec.hexData.split(' ').filter { it.isNotBlank() }.mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
-                Ntg45TelemetrySanitizer.captureUnverifiedClimate(bytes)?.let { climate ->
-                    runOnUiThread { telemetryController.onClimate(climate) }
-                }
-            },
-            onKnobEvt = { rec ->
-                runOnUiThread {
-                    if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
-                }
-            },
-            onOriginalVehicleEvt = { _ ->
-                runOnUiThread {
-                    if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
-                }
-            },
             onConnectionChanged = { connected ->
                 runOnUiThread {
                     if (connected) {
-                        Thread {
+                        deviceWorker.execute {
+                            iEventServiceBridge.refreshInfo()
                             val park = iEventServiceBridge.readParkBrake()
-                            val gear = iEventServiceBridge.readGearType()
+                            if (isDestroyed) return@execute
                             runOnUiThread {
                                 park?.let(telemetryController::onParkBrake)
-                                if (gear != null && cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
+                                if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
                             }
-                        }.start()
+                        }
                     }
                     if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
                 }
@@ -1338,6 +1334,10 @@ class MainActivity : AppCompatActivity() {
             refreshAppCatalog()
         }
         catalogRows.itemsCanFocus = true
+        etStartSearch.setOnFocusChangeListener { _, focused ->
+            (etStartSearch.parent as LinearLayout).getChildAt(0).visibility = if (focused) View.GONE else View.VISIBLE
+            refreshAppCatalog()
+        }
         etStartSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -1517,7 +1517,7 @@ class MainActivity : AppCompatActivity() {
             commandRouter.dispatch(CockpitCommand.SetMotionMode(next))
         }
         findViewById<Button>(R.id.btnQuickDsp).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.OpenApp("com.szchoiceway.dsp", Destination.Fullscreen))
+            showSportCockpit()
         }
         findViewById<Button>(R.id.btnQuickHeadUnitSettings).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.OpenApp("com.szchoiceway.settings", Destination.Fullscreen))
@@ -1525,19 +1525,54 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnNightDrive).setOnClickListener {
             showNightDrive()
         }
-        val initialBri = SysVarProbe.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")?.coerceIn(0, 100) ?: 80
-        seekQuickBrightness.progress = initialBri
-        tvQuickBrightnessVal.text = "$initialBri%"
+        var nightSetting: Int? = null
+        var brightnessKnown = false
+        var lastApplied = 0
+        tvQuickBrightnessVal.text = "—"
+        seekQuickBrightness.isEnabled = false
+        deviceWorker.execute {
+            val day = SysVarProbe.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
+            val night = SysVarProbe.readInt(this, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+            runOnUiThread {
+                if (!isDestroyed && day != null && day in 0..100 && night != null && night in 0..100) {
+                    nightSetting = night
+                    lastApplied = day
+                    brightnessKnown = true
+                    seekQuickBrightness.progress = day
+                    tvQuickBrightnessVal.text = "$day%"
+                    seekQuickBrightness.isEnabled = true
+                }
+            }
+        }
         seekQuickBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            val commit = Runnable {
+                val night = nightSetting ?: return@Runnable
+                val value = seekQuickBrightness.progress
+                if (!brightnessKnown || value == lastApplied) return@Runnable
+                deviceWorker.execute {
+                    val ok = iEventServiceBridge.setBacklight(value, night)
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        if (ok) lastApplied = value
+                        else if (seekQuickBrightness.progress == value) {
+                            seekQuickBrightness.progress = lastApplied
+                            Toast.makeText(this@MainActivity, "ГУ не приняло яркость", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 tvQuickBrightnessVal.text = "$progress%"
                 if (fromUser) {
-                    val night = SysVarProbe.readInt(this@MainActivity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT") ?: progress
-                    iEventServiceBridge.setBacklight(progress, night)
+                    snapBackHandler.removeCallbacks(commit)
+                    snapBackHandler.postDelayed(commit, 180L)
                 }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) = Unit
-            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                snapBackHandler.removeCallbacks(commit)
+                commit.run()
+            }
         })
         findViewById<Button>(R.id.btnOpenAllSettings).setOnClickListener {
             updateDiagnosticsView()
@@ -1606,11 +1641,13 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Время системы невалидно ($year) — пропуск", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            deviceWorker.execute {
             val ok = iEventServiceBridge.sendRtcTime(
                 year, cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH),
                 cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND)
             )
-            Toast.makeText(this, if (ok) "Время передано в MCU" else "IEventService недоступен", Toast.LENGTH_SHORT).show()
+            runOnUiThread { Toast.makeText(this, if (ok) "Команда отправлена в MCU" else "IEventService недоступен", Toast.LENGTH_SHORT).show() }
+            }
         }
         findViewById<Button>(R.id.btnBackupSettings).setOnClickListener {
             val res = SettingsBackup.exportToFile(settings, SettingsBackup.backupFile())
@@ -1880,9 +1917,7 @@ class MainActivity : AppCompatActivity() {
                 is ContentSpec.MiniMedia -> getString(R.string.scene_mini_media)
                 else -> getString(R.string.scene_vehicle_widget)
             }
-            dimensions[index].text = getString(
-                R.string.scene_preview_dimensions, zone.fractionPercent, rect.widthPx, rect.heightPx
-            )
+            dimensions[index].text = "${zone.fractionPercent} %"
             preview.requestLayout()
         }
 
@@ -2029,8 +2064,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun screenOff() {
-            if (!iEventServiceBridge.setBlackScreen(true)) {
-                oemGate.triggerScreenOff()
+            deviceWorker.execute {
+                if (!iEventServiceBridge.setBlackScreen(true)) runOnUiThread { if (!isDestroyed) oemGate.triggerScreenOff() }
             }
         }
 
@@ -2642,47 +2677,48 @@ class MainActivity : AppCompatActivity() {
             workspaceLayerBoundsPost {
                 if (!isCurrentSceneOperation(generation)) return@workspaceLayerBoundsPost
                 val results = vdHost.applyZones(expected, activities)
-                val verified = results.values.all { it.success }
-                if (verified) {
-                    if (!temporaryLayout) {
-                        if (draft != null && !temporaryApp) settings = settings.withSceneContent(profile.id, draft.content)
-                        val opensTemporaryMusic = temporaryApp &&
-                            (origin as? CockpitCommand.OpenApp)?.destination == Destination.Zone("media") &&
-                            settings.sceneContent(profile.id).mediaPackage == null
-                        if (!keepsTemporaryMusic(origin, profile.id)) {
-                            temporaryMusicSceneId = profile.id.takeIf { opensTemporaryMusic }
+                vdHost.awaitPlacement(results, { isCurrentSceneOperation(generation) }) { verified ->
+                    if (verified) {
+                        if (!temporaryLayout) {
+                            if (draft != null && !temporaryApp) settings = settings.withSceneContent(profile.id, draft.content)
+                            val opensTemporaryMusic = temporaryApp &&
+                                (origin as? CockpitCommand.OpenApp)?.destination == Destination.Zone("media") &&
+                                settings.sceneContent(profile.id).mediaPackage == null
+                            if (!keepsTemporaryMusic(origin, profile.id)) {
+                                temporaryMusicSceneId = profile.id.takeIf { opensTemporaryMusic }
+                            }
+                            settings = settings.copy(
+                                activeProfileId = profile.id,
+                                lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
+                                customPrimaryPercent = draft?.primaryPercent?.takeIf { profile.id == BuiltInProfiles.ID_CUSTOM }
+                                    ?: settings.customPrimaryPercent,
+                                activeZoneApps = if (temporaryMusicSceneId == profile.id) expected.keys - "media" else expected.keys.toSet()
+                            )
+                            settingsStore.save(settings)
                         }
-                        settings = settings.copy(
-                            activeProfileId = profile.id,
-                            lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
-                            customPrimaryPercent = draft?.primaryPercent?.takeIf { profile.id == BuiltInProfiles.ID_CUSTOM }
-                                ?: settings.customPrimaryPercent,
-                            activeZoneApps = expected.keys.toSet()
+                        (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
+                        motion.animateSceneZoneCards(
+                            listOfNotNull(
+                                musicCompanionPanel.takeIf { profile.zones.any { zone -> zone.content is ContentSpec.MiniMedia } },
+                                vehicleZoneCard.takeIf { profile.zones.any { zone -> zone.id == "vehicle" } }
+                            ),
+                            transitionMotionMode(cockpitStore.state.motionMode)
                         )
-                        settingsStore.save(settings)
+                        cockpitStore.dispatch(ShellEvent.TransactionUpdated(
+                            generation, TransactionPhase.COMMITTED, profile.id,
+                            presentation = scenePresentation(profile, maximizeZone)
+                        ))
+                    } else {
+                        cockpitStore.dispatch(ShellEvent.TransactionUpdated(
+                            generation, TransactionPhase.DEGRADED,
+                            detail = "vd_launch_failed",
+                            retry = retry
+                        ))
+                        Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
                     }
-                    (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
-                    motion.animateSceneZoneCards(
-                        listOfNotNull(
-                            musicCompanionPanel.takeIf { profile.zones.any { zone -> zone.content is ContentSpec.MiniMedia } },
-                            vehicleZoneCard.takeIf { profile.zones.any { zone -> zone.id == "vehicle" } }
-                        ),
-                        transitionMotionMode(cockpitStore.state.motionMode)
-                    )
-                    cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                        generation, TransactionPhase.COMMITTED, profile.id,
-                        presentation = scenePresentation(profile, maximizeZone)
-                    ))
-                } else {
-                    cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                        generation, TransactionPhase.DEGRADED,
-                        detail = "vd_launch_failed",
-                        retry = retry
-                    ))
-                    Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
+                    updateObservedMusicVisibility(immediate = true)
+                    updateDiagnosticsView()
                 }
-                updateObservedMusicVisibility(immediate = true)
-                updateDiagnosticsView()
             }
             return
         }
@@ -2989,6 +3025,9 @@ class MainActivity : AppCompatActivity() {
         val accentTint = android.content.res.ColorStateList.valueOf(color)
         seekQuickBrightness.progressTintList = accentTint
         seekQuickBrightness.thumbTintList = accentTint
+        seekZoneRatio.progressTintList = accentTint
+        seekZoneRatio.thumbTintList = accentTint
+        sportCockpitGauge.motionEnabled = settings.motionMode != MotionMode.OFF
         pbClimateFan.progressTintList = accentTint
         pbZone3ClimFan.progressTintList = accentTint
         val isLight = settings.cockpitAppearance == CockpitAppearance.DAY
@@ -3061,6 +3100,7 @@ class MainActivity : AppCompatActivity() {
         ivModernAlbum.visibility = if (showCenter) View.VISIBLE else View.GONE
         ivCover.visibility = if (background != null) View.VISIBLE else View.INVISIBLE
         ivMediaPlaceholder.visibility = if (background != null || showCenter) View.INVISIBLE else View.VISIBLE
+        mediaPresentation.centerArtwork(showCenter || ivMediaPlaceholder.visibility == View.VISIBLE)
         val backdropAlpha = if (modern && showCenter) 0.38f else 1f
         if (kotlin.math.abs(ivCover.alpha - backdropAlpha) > 0.01f) {
             ivCover.animate().cancel()
@@ -3108,21 +3148,15 @@ class MainActivity : AppCompatActivity() {
         motion.animateVisibility(btnDislike, state.hasDislike, mode)
     }
 
+    private fun climateLabel(value: Float?, limit: String?): String =
+        limit ?: value?.let { if (it % 1f == 0f) it.toInt().toString() + "°" else "%.1f°".format(it) } ?: "—°"
+
     private fun renderVehicleState(state: VehicleState) {
         latestVehicleState = state
         val status = VehicleStatus.from(state)
         val shownSpeed = status.displaySpeed
-        val speed = shownSpeed?.let {
-            val label = getString(if (status.speedFromGps) R.string.vehicle_speed_gps else R.string.vehicle_speed_can, it)
-            if (status.speedStale) "$label (уст.)" else label
-        }
-        val rpm = status.rpm?.let { getString(R.string.vehicle_rpm, it) }
-        val outsideStr = status.outsideTempC?.let { "%.1f°C".format(it) }
+        val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
         val voltStr = status.batteryVoltage?.let { "%.1f В".format(it) }
-        val noData = getString(R.string.vehicle_no_data)
-        val summary = listOfNotNull(speed, rpm, outsideStr, voltStr).joinToString("   /   ").ifEmpty { noData }
-        val vehicleText = if (status.hasCarReadings || shownSpeed == null) summary else "$noData\n$speed"
-        if (tvVehicleStatus.text != vehicleText) tvVehicleStatus.text = vehicleText
         val gearTxtShort = status.gearLabel ?: "—"
         val brakeTxtShort = when (status.parkGear) { true -> "вкл"; false -> "выкл"; null -> "—" }
         tvZone3Gear.text = gearTxtShort
@@ -3137,8 +3171,8 @@ class MainActivity : AppCompatActivity() {
         tvZone3Power.text = "$voltShort  /  $fuelShort"
         val z3Clim = status.climate
         if (z3Clim != null && z3Clim.hasAnyReading()) {
-            tvZone3ClimL.text = z3Clim.leftTempC?.let { "%.0f°".format(it) } ?: "--°"
-            tvZone3ClimR.text = z3Clim.rightTempC?.let { "%.0f°".format(it) } ?: "--°"
+            tvZone3ClimL.text = climateLabel(z3Clim.leftTempC, z3Clim.leftLimit)
+            tvZone3ClimR.text = climateLabel(z3Clim.rightTempC, z3Clim.rightLimit)
             val flags = listOfNotNull(
                 "AC".takeIf { z3Clim.acOn == true },
                 "AUTO".takeIf { z3Clim.autoOn == true },
@@ -3149,41 +3183,50 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvZone3ClimL.text = "--°"
             tvZone3ClimR.text = "--°"
-            tvZone3ClimStatus.text = "КЛИМАТ · ОЖИДАНИЕ CAN"
+            tvZone3ClimStatus.text = "Климат недоступен"
             pbZone3ClimFan.progress = 0
         }
-        val zone3Text = "Ручник: $brakeTxtShort  •  Двери: ожидание CAN"
-        if (tvZone3CanStatus.text != zone3Text) tvZone3CanStatus.text = zone3Text
+        val warnings = listOfNotNull(
+            "Ручник включён".takeIf { status.parkGear == true },
+            "Последняя скорость".takeIf { status.speedStale }
+        ).joinToString("  ·  ")
+        tvZone3CanStatus.text = warnings
+        tvVehicleBadges.text = listOfNotNull(status.gearLabel, warnings.takeIf(String::isNotBlank)).joinToString("   ·   ")
+        tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
 
-        tvMetricSpeed.text = shownSpeed?.let { "$it км/ч" } ?: "—"
+        fun metric(view: TextView, label: String?) {
+            val row = view.parent as View
+            val visibility = if (label == null) View.GONE else View.VISIBLE
+            if (row.visibility != visibility) row.visibility = visibility
+            if (label != null && view.text != label) view.text = label
+        }
+        metric(tvMetricSpeed, shownSpeed?.let { "$it км/ч" })
         tvMetricSpeed.alpha = if (status.speedStale) 0.55f else 1f
-        tvMetricRpm.text = status.rpm?.toString() ?: "—"
-        tvMetricCoolant.text = status.coolantTempC?.let { "$it°C" } ?: "—"
-        tvMetricOutside.text = outsideStr ?: "—"
-        tvMetricVoltage.text = voltStr ?: "—"
-        tvMetricFuel.text = status.fuelPercent?.let { "$it%" } ?: "—"
-        val gearTxt = status.gearLabel ?: "—"
-        val brakeTxt = when (status.parkGear) { true -> "вкл"; false -> "выкл"; null -> "—" }
-        tvVehicleBadges.text = "КПП: $gearTxt   •   Ручник: $brakeTxt   •   Двери: ожидание CAN"
+        metric(tvMetricRpm, status.rpm?.let { "$it об/мин" })
+        metric(tvMetricCoolant, status.coolantTempC?.let { "$it °C" })
+        metric(tvMetricOutside, outsideStr)
+        metric(tvMetricVoltage, voltStr)
+        metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
 
-        val clim = status.climate
-        if (clim != null && clim.hasAnyReading()) {
-            tvClimateTempLeft.text = clim.leftTempC?.let { "%.1f°".format(it) } ?: "—°"
-            tvClimateTempRight.text = clim.rightTempC?.let { "%.1f°".format(it) } ?: "—°"
-            val ac = if (clim.acOn == true) "ON" else if (clim.acOn == false) "OFF" else "—"
-            val auto = if (clim.autoOn == true) "ON" else if (clim.autoOn == false) "OFF" else "—"
-            val dual = if (clim.dualOn == true) "ON" else if (clim.dualOn == false) "OFF" else "—"
-            tvClimateModes.text = "AC $ac  •  AUTO $auto  •  DUAL $dual"
-            pbClimateFan.progress = (clim.fanLevel ?: 0).coerceIn(0, 12)
-            tvClimateStatus.text = "Вентилятор: ${clim.fanLevel ?: "—"}"
-        } else {
-            tvClimateTempLeft.text = "—°"
-            tvClimateTempRight.text = "—°"
-            tvClimateModes.text = "AC —  •  AUTO —  •  DUAL —"
-            pbClimateFan.progress = 0
-            tvClimateStatus.text = if (clim?.rawHex?.isNotEmpty() == true) {
-                "RAW климата (NTG 4.5): ${clim.rawHex.take(23)}"
-            } else "Ожидание данных климата (NTG 4.5)"
+        val clim = status.climate?.takeIf { it.hasAnyReading() }
+        tvVehicleStatus.visibility = if (status.hasCarReadings || shownSpeed != null || status.fuelPercent != null) View.GONE else View.VISIBLE
+        vehicleCenterPanel.findViewById<View>(R.id.vehicleClimate).visibility = if (clim != null) View.VISIBLE else View.GONE
+        if (clim != null) {
+            tvClimateTempLeft.text = climateLabel(clim.leftTempC, clim.leftLimit)
+            tvClimateTempRight.text = climateLabel(clim.rightTempC, clim.rightLimit)
+            tvClimateModes.text = if (clim.powerOn == false) "Климат выключен" else listOfNotNull(
+                "AUTO".takeIf { clim.autoOn == true }, "A/C".takeIf { clim.acOn == true },
+                "SYNC".takeIf { clim.sync == true }, "DUAL".takeIf { clim.dualOn == true },
+                "Рециркуляция".takeIf { clim.recircOn == true }
+            ).joinToString("  ·  ")
+            tvClimateStatus.text = listOfNotNull(
+                "Стекло".takeIf { clim.frontDefrost == true || (clim.airflowMode ?: 0) and 4 != 0 },
+                "Лицо".takeIf { (clim.airflowMode ?: 0) and 2 != 0 },
+                "Ноги".takeIf { (clim.airflowMode ?: 0) and 1 != 0 },
+                "Обогрев".takeIf { clim.rearDefrost == true }
+            ).joinToString(" · ")
+            pbClimateFan.visibility = if (clim.fanLevel != null && clim.powerOn != false) View.VISIBLE else View.GONE
+            pbClimateFan.progress = clim.fanLevel ?: 0
         }
 
         sportCockpitGauge.updateMetrics(shownSpeed, status.rpm, status.gearLabel, status.speedStale)
@@ -3191,8 +3234,8 @@ class MainActivity : AppCompatActivity() {
         tvSportVoltage.text = voltStr ?: "—"
         tvSportOutside.text = outsideStr ?: "—"
         tvSportFuel.text = status.fuelPercent?.let { "$it%" } ?: "—"
-        tvSportAlerts.text = "Ручник: $brakeTxt   •   Двери: ожидание CAN   •   Нажмите × или Назад"
-        tvNightDriveSpeed.text = shownSpeed?.let { "$it км/ч" } ?: "— км/ч"
+        tvSportAlerts.text = warnings
+        tvNightDriveSpeed.text = if (status.speedStale) "— км/ч" else status.speed?.let { "$it км/ч" } ?: "— км/ч"
         if (settings.clockShowsSpeed) updateTopClockAndConn()
     }
 
@@ -3306,9 +3349,9 @@ class MainActivity : AppCompatActivity() {
         )
         startMenuPanel.findViewById<Button>(R.id.btnAllApps).apply {
             setText(R.string.catalog_show_all)
-            visibility = if (browsing) View.GONE else View.VISIBLE
+            visibility = if (browsing || etStartSearch.hasFocus()) View.GONE else View.VISIBLE
         }
-        startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility = if (zone == null) View.VISIBLE else View.GONE
+        startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility = if (zone == null && !etStartSearch.hasFocus()) View.VISIBLE else View.GONE
         if (zone == null) refreshCatalogFilters(browsing)
         startMenuPanel.findViewById<TextView>(R.id.tvAppsEmpty).apply {
             setText(if (!browsing && showRecentApps) R.string.catalog_no_recent else R.string.catalog_no_results)
@@ -3572,6 +3615,11 @@ class MainActivity : AppCompatActivity() {
         sportCockpitVisible = false
         sportCockpitOverlay.visibility = View.GONE
         nightDriveVisible = true
+        overlayHost.setDockVisible(false)
+        val hint = nightDriveOverlay.findViewById<TextView>(R.id.nightHint)
+        hint.animate().cancel()
+        hint.alpha = 1f
+        hint.animate().alpha(0f).setStartDelay(2800L).setDuration(350L).start()
         nightDriveOverlay.visibility = View.VISIBLE
         overlayHost.setPanelsVisible(true)
         updateTopClockAndConn()
@@ -3579,6 +3627,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideTransientFullscreenOverlays() {
         val hadAny = sportCockpitVisible || nightDriveVisible
+        if (nightDriveVisible && cockpitStarted && !cockpitStore.state.windowChangesSuspended) overlayHost.setDockVisible(true)
         sportCockpitVisible = false
         nightDriveVisible = false
         sportCockpitOverlay.visibility = View.GONE

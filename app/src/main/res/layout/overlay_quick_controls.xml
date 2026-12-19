@@ -98,7 +98,7 @@
             android:layout_marginStart="12px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
-            android:text="@string/quick_controls_audio"
+            android:text="Приборка"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />

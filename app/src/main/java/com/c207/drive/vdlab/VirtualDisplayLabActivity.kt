@@ -79,7 +79,7 @@ class VirtualDisplayLabActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0B0F14"))
-            setPadding(24, 24, 24, 24)
+            setPadding(24, 126, 24, 24)
         }
 
         // Top control bar

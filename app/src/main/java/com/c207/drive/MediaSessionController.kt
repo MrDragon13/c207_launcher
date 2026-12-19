@@ -143,7 +143,7 @@ class MediaSessionController(
         val st = cachedPlaybackState
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: "Без названия"
+            ?.takeIf { it.isNotBlank() } ?: if (ctrl.packageName == "ru.yandex.music") "Яндекс Музыка" else "Музыка"
         val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""

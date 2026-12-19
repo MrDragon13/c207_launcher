@@ -17,6 +17,14 @@ import androidx.core.graphics.ColorUtils
 
 /** Adapts the native media controls to the width of their own scene zone. */
 internal class GrandTouringMedia(root: View) {
+    private val album = root.findViewById<View>(R.id.ivModernAlbum)
+    private val note = root.findViewById<View>(R.id.ivMediaPlaceholder)
+    private var hasCenter = false
+    fun centerArtwork(enabled: Boolean) {
+        if (hasCenter == enabled) return
+        hasCenter = enabled
+        layout()
+    }
     val console: View = root.findViewById(R.id.mediaConsole)
     private val deck = root.findViewById<View>(R.id.mediaControlDeck)
     private val title = root.findViewById<TextView>(R.id.tvTitle)
@@ -64,6 +72,7 @@ internal class GrandTouringMedia(root: View) {
     fun updateDuration(milliseconds: Long) {
         seek.isEnabled = milliseconds > 0
         val visibility = if (modern && !seek.isEnabled) View.INVISIBLE else View.VISIBLE
+        seek.visibility = visibility
         elapsed.visibility = visibility
         duration.visibility = visibility
     }
@@ -76,7 +85,24 @@ internal class GrandTouringMedia(root: View) {
             width <= 760 -> Dimensions(29, 23, 134, 104, 76, 78, 25, 28, 23, 44f, 26f, 21f)
             else -> Dimensions(36, 26, 148, 116, 88, 90, 35, 31, 26, 52f, 29f, 23f)
         }
-        deck.layoutParams = deck.layoutParams.apply { width = this@GrandTouringMedia.width.coerceAtMost(980.takeIf { modern } ?: 880) }
+        val wide = modern && width >= 1120 && (hasCenter || note.visibility == View.VISIBLE)
+        val artSize = if (wide) (width * .36f).toInt().coerceAtMost(568) else 280
+        val deckWidth = if (wide) (width - artSize - 68).coerceAtMost(1100) else width.coerceAtMost(if (modern) 1040 else 880)
+        val inset = (width - artSize - deckWidth) / 2
+        deck.layoutParams = (deck.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+            width = deckWidth
+            gravity = if (wide) Gravity.CENTER_VERTICAL or Gravity.END else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            marginEnd = if (wide) inset else 0
+        }
+        for (face in listOf(album, note)) {
+            face.layoutParams = (face.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                width = if (face === album) artSize else if (wide) 198 else 120
+                height = width
+                gravity = if (wide) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                marginStart = if (wide) inset + (artSize - width) / 2 else 0
+                topMargin = if (wide) 0 else if (face === album) 48 else 147
+            }
+        }
         deck.setPadding(dimensions.inset, 0, dimensions.inset, dimensions.bottom)
         console.layoutParams = (console.layoutParams as MarginLayoutParams).apply {
             height = dimensions.console

@@ -11,8 +11,8 @@ android {
         applicationId = "com.c207.drive"
         minSdk = 34
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "4.0-rc1"
     }
 
     buildTypes {

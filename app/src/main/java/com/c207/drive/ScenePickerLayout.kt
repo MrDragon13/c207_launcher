@@ -23,7 +23,7 @@ class ScenePickerLayout(context: Context, attrs: AttributeSet?) : LinearLayout(c
         val column = ((available - GAP) / 2).coerceAtLeast(0)
         val shown = buttons.filter { it.visibility != View.GONE }
         shown.forEach {
-            it.measure(MeasureSpec.makeMeasureSpec(column, MeasureSpec.EXACTLY),
+            it.measure(MeasureSpec.makeMeasureSpec(if (shown.size % 2 == 1 && it === shown.last()) available else column, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(ROW, MeasureSpec.EXACTLY))
         }
         val rows = (shown.size + 1) / 2

@@ -12,6 +12,8 @@ import java.util.ArrayDeque
 
 class EventCenterBridge(
     private val context: Context,
+    private val onFactoryFrame: (ByteArray) -> Unit,
+    private val onAccPrepare: () -> Unit,
     private val onCanUpdated: (CanReading) -> Unit,
     private val onAccSleepChanged: (Boolean) -> Unit,
     private val onSystemCallChanged: (Boolean) -> Unit,
@@ -120,6 +122,12 @@ class EventCenterBridge(
                             ?: intent.getByteArrayExtra("CAR_CAN_DATA")
                     )
                     if (bytes != null) onCanUpdated(CanReading.Raw(bytes))
+                }
+                BroadcastSanitizer.ACC_BEFORE -> onAccPrepare()
+                BroadcastSanitizer.ACC_DISCONNECTED -> onAccSleepChanged(true)
+                BroadcastSanitizer.FACTORY_FRAME -> {
+                    runCatching { intent.getByteArrayExtra("data") }.getOrNull()
+                        ?.takeIf { it.size in 1..256 }?.let(onFactoryFrame)
                 }
                 ACTION_ACC_SLEEP -> {
                     val status = runCatching { intent.getIntExtra(BroadcastSanitizer.EXTRA_ACC_STATUS, -1) }.getOrNull()

@@ -39,7 +39,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="40px"
-            android:text="Коснитесь экрана, чтобы вернуться"
+            android:id="@+id/nightHint" android:text="Коснитесь экрана, чтобы вернуться"
             android:textColor="#28FFFFFF"
             android:textSize="12sp" />
     </LinearLayout>

@@ -23,6 +23,9 @@ object BroadcastSanitizer {
     const val ACTION_CAN_WHEEL_TRACK = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_WHEEL_TRACK_EVT"
     const val ACTION_CAN_SHOW_AIR_INFO = "com.choiceway.eventcenter.CanUtils.CAN_SHOW_AIR_INFO_EVT"
     const val ACTION_CMD_CAR_AIR = "com.choiceway.eventcenter.EventUtils.CMD_CAR_AIR"
+    const val FACTORY_FRAME = "ZXW_ACTION_SEND_MCU_DATA_FROM_EVENTCENTER"
+    const val ACC_DISCONNECTED = "com.choiceway.eventcenter.EventUtils.MCU_MSG_ACC_DISCONNECTED_EVT"
+    const val ACC_BEFORE = "com.choiceway.eventcenter.EventUtils.KSW_ZXW_ACC_CONTROL_BEFORE"
     const val ACTION_SEND_AIR_DATA = "ZXW_ACTION_SEND_AIR_DATA"
     const val EXTRA_SEND_AIR_DATA = "ZXW_ACTION_SEND_AIR_DATA_KEY"
     const val ACTION_SHOW_AIR_DIALOG = "ZXW_ACTION_SHOW_AIR_DIALOG"
@@ -38,7 +41,7 @@ object BroadcastSanitizer {
         ACTION_INTERFACE_STATUS_CHANGED,
         ACTION_BT_HFP_STATUS,
         ACTION_BT_STATUS_CHANGED,
-        ACTION_ACC_SLEEP,
+        ACTION_ACC_SLEEP, FACTORY_FRAME, ACC_DISCONNECTED, ACC_BEFORE,
         ACTION_360_CAM,
         ACTION_MCU_CAN,
         ACTION_CAN_SPEED,

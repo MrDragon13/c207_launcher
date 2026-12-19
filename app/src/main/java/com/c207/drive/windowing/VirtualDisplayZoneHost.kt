@@ -115,6 +115,10 @@ class VirtualDisplayZoneHost(
         var activePackage: String? = null
         var activeActivity: String? = null
         var lastBounds: Rect? = null
+        var checkedTask: Int? = null
+        var measured: Rect? = null
+        var misses = 0
+        var graceUntil = 0L
         var pendingLaunch = false
         var lastError: String? = null
 
@@ -232,6 +236,10 @@ class VirtualDisplayZoneHost(
             holder.activeActivity = activityName
             holder.lastBounds = Rect(bounds)
 
+            holder.checkedTask = null
+            holder.measured = null
+            holder.misses = 0
+            holder.graceUntil = SystemClock.uptimeMillis() + 1400
             val wasGone = holder.container.visibility != View.VISIBLE
             if (wasGone) holder.container.visibility = View.VISIBLE
 
@@ -252,13 +260,9 @@ class VirtualDisplayZoneHost(
             results[zoneId] = TaskPlacementResult(
                 zoneId = zoneId,
                 packageName = pkg,
-                taskId = holder.displayId.takeIf { it > 0 },
-                requested = Rect(bounds),
-                observed = Rect(bounds),
-                observedWindowingMode = 1,
-                success = ok,
-                error = holder.lastError,
-                phase = if (ok) PlacementPhase.VERIFIED else PlacementPhase.FAILED
+                taskId = null, requested = Rect(bounds), observed = null,
+                observedWindowingMode = null, success = false, error = holder.lastError,
+                phase = if (ok) PlacementPhase.PENDING else PlacementPhase.FAILED
             )
         }
         return results
@@ -309,10 +313,17 @@ class VirtualDisplayZoneHost(
             val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
             setter.invoke(down, vdId)
             setter.invoke(up, vdId)
-            injector.invoke(inputManager, down, INJECT_INPUT_EVENT_MODE_ASYNC)
-            injector.invoke(inputManager, up, INJECT_INPUT_EVENT_MODE_ASYNC)
+            val pressed = injector.invoke(inputManager, down, INJECT_INPUT_EVENT_MODE_ASYNC) == true
+            val released = injector.invoke(inputManager, up, INJECT_INPUT_EVENT_MODE_ASYNC) == true
+            check(pressed && released)
             if (keyCode == KeyEvent.KEYCODE_BACK) {
-                parentContainer.postDelayed({ hideIfEmpty(zoneId) }, 450L)
+                holder.graceUntil = 0L
+                val id = holder.displayId
+                for (delay in listOf(300L, 560L, 960L, 1700L, 2900L)) {
+                    parentContainer.postDelayed({
+                        if (zones[zoneId] === holder && holder.displayId == id) hideIfEmpty(zoneId)
+                    }, delay)
+                }
             }
             true
         }.onFailure {
@@ -333,32 +344,75 @@ class VirtualDisplayZoneHost(
         val holder = zones[zoneId] ?: return false
         val vdId = holder.displayId
         if (holder.container.visibility != View.VISIBLE || vdId <= 0) return false
-        if (hasTaskOnDisplay(vdId)) return false
-        holder.container.visibility = View.GONE
-        holder.activePackage = null
-        onZoneClosed(zoneId)
+        if (holder.pendingLaunch || SystemClock.uptimeMillis() < holder.graceUntil) return false
+        val tasks = tasksOnDisplay(vdId) ?: return false
+        if (tasks.isEmpty()) android.util.Log.d("ZoneHost", "Empty display $vdId in $zoneId")
+        if (tasks.any { visibleTask(it) }) { holder.misses = 0; return false }
+        if (++holder.misses < 2) return false
+        closeZone(holder)
         return true
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun hasTaskOnDisplay(displayId: Int): Boolean {
-        val result = runCatching {
-            val atmClass = Class.forName("android.app.ActivityTaskManager")
-            val service = atmClass.getMethod("getService").invoke(null) ?: return@runCatching true
-            val getTasks = service.javaClass.getMethod(
-                "getTasks",
-                Int::class.javaPrimitiveType,
-                Boolean::class.javaPrimitiveType,
-                Boolean::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            )
-            val rawTasks = getTasks.invoke(service, 40, false, false, displayId) as? List<*> ?: return@runCatching true
-            rawTasks.any { info ->
-                if (info == null) return@any false
-                runCatching { info.javaClass.getField("displayId").getInt(info) == displayId }.getOrDefault(true)
+    private fun closeZone(holder: ZoneHolder) {
+        holder.pendingLaunch = false
+        holder.container.visibility = View.GONE
+        holder.checkedTask = null
+        holder.activePackage = null
+        onZoneClosed(holder.zoneId)
+    }
+
+    private val taskApi by lazy {
+        runCatching {
+            val svc = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!!
+            svc to svc.javaClass.getMethod("getTasks", Integer.TYPE, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, Integer.TYPE)
+        }.getOrNull()
+    }
+
+    private fun tasksOnDisplay(id: Int): List<android.app.ActivityManager.RunningTaskInfo>? = runCatching {
+        val (svc, method) = taskApi ?: return null
+        (method.invoke(svc, 40, false, false, id) as List<*>)
+            .filterIsInstance<android.app.ActivityManager.RunningTaskInfo>()
+            .filter { it.javaClass.getField("displayId").getInt(it) == id }
+    }.onFailure { android.util.Log.w("ZoneHost", "Task query", it) }.getOrNull()
+
+    private fun visibleTask(task: android.app.ActivityManager.RunningTaskInfo): Boolean =
+        task.topActivity != null && runCatching { task.javaClass.getField("isVisible").getBoolean(task) }.getOrDefault(true)
+
+    // Confirm the task, package and measured host separately from submitting startActivity.
+    fun awaitPlacement(requests: Map<String, TaskPlacementResult>, current: () -> Boolean, done: (Boolean) -> Unit) {
+        val deadline = SystemClock.uptimeMillis() + 6000L
+        fun checkPlacement() {
+            if (!current()) { android.util.Log.d("ZoneHost", "Superseded placement"); return }
+            var pending = false
+            var failed = false
+            for ((id, request) in requests) {
+                val h = zones[id]
+                if (h == null || h.activePackage != request.packageName) { failed = true; continue }
+                if (h.checkedTask != null) continue
+                val loc = IntArray(2)
+                h.surfaceView.getLocationOnScreen(loc)
+                val rect = Rect(loc[0], loc[1], loc[0]+h.surfaceView.width, loc[1]+h.surfaceView.height)
+                val task = if (h.displayId > 0 && h.surfaceView.holder.surface.isValid && !h.pendingLaunch)
+                    tasksOnDisplay(h.displayId)?.firstOrNull {
+                        visibleTask(it) && (it.baseActivity?.packageName == request.packageName || it.topActivity?.packageName == request.packageName)
+                    } else null
+                if (task != null && rect == request.requested) {
+                    android.util.Log.d("ZoneHost", "Verified $id on display ${h.displayId}")
+                    h.checkedTask = task.taskId
+                    h.measured = rect
+                    h.lastError = null
+                } else if (request.phase == PlacementPhase.FAILED || SystemClock.uptimeMillis() >= deadline) {
+                    h.lastError = h.lastError ?: "placement_timeout"
+                    failed = true
+                } else pending = true
+            }
+            if (pending) parentContainer.postDelayed({ checkPlacement() }, 110L)
+            else {
+                if (failed) requests.keys.mapNotNull(zones::get).filter { it.checkedTask == null }.forEach(::closeZone)
+                done(!failed)
             }
         }
-        return result.getOrDefault(true)
+        checkPlacement()
     }
 
     fun diagnosticsSummary(): String {
@@ -377,13 +431,14 @@ class VirtualDisplayZoneHost(
         return TaskPlacementResult(
             zoneId = holder.zoneId,
             packageName = pkg,
-            taskId = holder.displayId.takeIf { it > 0 },
-            requested = bounds,
-            observed = bounds,
-            observedWindowingMode = 1,
-            success = holder.lastError == null,
+            taskId = holder.checkedTask, requested = bounds, observed = holder.measured,
+            observedWindowingMode = null, success = holder.checkedTask != null && holder.lastError == null,
             error = holder.lastError,
-            phase = if (holder.lastError == null) PlacementPhase.VERIFIED else PlacementPhase.DEGRADED
+            phase = when {
+                holder.lastError != null -> PlacementPhase.DEGRADED
+                holder.checkedTask != null -> PlacementPhase.VERIFIED
+                else -> PlacementPhase.PENDING
+            }
         )
     }
 
@@ -476,7 +531,7 @@ class VirtualDisplayZoneHost(
         runCatching {
             vd.javaClass.getMethod("setDisplayState", Boolean::class.javaPrimitiveType)
                 .invoke(vd, awake)
-        }
+        }.onFailure { android.util.Log.w("C207.VD", "display state: $awake", it) }
     }
 
     private fun launchOnDisplay(holder: ZoneHolder, packageName: String, activityName: String?): Boolean {
@@ -561,8 +616,7 @@ class VirtualDisplayZoneHost(
         val copy = MotionEvent.obtain(event)
         return try {
             setter.invoke(copy, vdId)
-            injector.invoke(inputManager, copy, INJECT_INPUT_EVENT_MODE_ASYNC)
-            true
+            injector.invoke(inputManager, copy, INJECT_INPUT_EVENT_MODE_ASYNC) == true
         } catch (err: Throwable) {
             holder.lastError = "touch:${err.javaClass.simpleName}"
             false

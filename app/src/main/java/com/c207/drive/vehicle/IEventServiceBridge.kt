@@ -4,10 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
-import android.os.SystemClock
 import java.util.ArrayDeque
 
 data class RawEventRecord(
@@ -30,20 +28,14 @@ data class RawEventRecord(
  */
 class IEventServiceBridge(
     private val context: Context,
-    private val onDashBoardEvt: (RawEventRecord) -> Unit = {},
-    private val onAirDataEvt: (RawEventRecord) -> Unit = {},
-    private val onKnobEvt: (RawEventRecord) -> Unit = {},
-    private val onOriginalVehicleEvt: (RawEventRecord) -> Unit = {},
     private val onConnectionChanged: (Boolean) -> Unit = {}
 ) {
     companion object {
         private const val EVENT_PKG = "com.szchoiceway.eventcenter"
         private const val EVENT_ACTION = "com.szchoiceway.eventcenter.EventService"
         private const val DESCRIPTOR_SERVICE = "com.szchoiceway.eventcenter.IEventService"
-        private const val DESCRIPTOR_CALLBACK = "com.szchoiceway.eventcenter.ICallbackfn"
 
         // Verified against GT7HPro-CAR EventCenter.apk Stub$Proxy bytecode:
-        private const val TX_CB_NOTIFY_EVT = 1
         private const val TX_SEND_SYSTEM_KEY = 4
         private const val TX_GET_MCU_VER = 32
         private const val TX_SEND_SYS_RTC_TIME_MCU = 65
@@ -53,11 +45,7 @@ class IEventServiceBridge(
         private const val TX_GET_CURR_DIM = 112
         private const val TX_GET_TFT_VER = 113
         private const val TX_GET_PARK = 117
-        private const val TX_SET_DASHBOARD_CB = 120
-        private const val TX_SET_ORIGINAL_VEHICLE_CB = 150
-        private const val TX_SET_AIR_DATA_CB = 153
         private const val TX_GET_GEAR_TYPE = 154
-        private const val TX_SET_KNOB_CB = 156
 
         const val MAX_RING_SIZE = 120
 
@@ -73,46 +61,56 @@ class IEventServiceBridge(
     private val ringBuffer = ArrayDeque<RawEventRecord>(MAX_RING_SIZE)
     private val lock = Any()
 
-    private val dashBoardCb = makeCallback("DASH") { onDashBoardEvt(it) }
-    private val airDataCb = makeCallback("AIR") { onAirDataEvt(it) }
-    private val knobCb = makeCallback("KNOB") { onKnobEvt(it) }
-    private val origVehicleCb = makeCallback("ORIG") { onOriginalVehicleEvt(it) }
-
-    private val connection = object : ServiceConnection {
+    // The vendor service has single-slot callback setters. Never displace CustomerUI.
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var running = false
+    private var waitMs = 1000L
+    @Volatile private var info = "подключение"
+    private val retry = Runnable {
+        if (running && !isConnected()) {
+            if (bound) runCatching { context.unbindService(connection) }
+            bound = false
+            start()
+        }
+    }
+    private fun reconnect() {
+        main.removeCallbacks(retry)
+        if (running) main.postDelayed(retry, waitMs)
+        waitMs = (waitMs * 2).coerceAtMost(60000L)
+    }
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             binder = service
+            if (!running) { binder = null; return }
             if (service != null) {
-                registerCallback(service, TX_SET_DASHBOARD_CB, dashBoardCb)
-                registerCallback(service, TX_SET_AIR_DATA_CB, airDataCb)
-                registerCallback(service, TX_SET_KNOB_CB, knobCb)
-                registerCallback(service, TX_SET_ORIGINAL_VEHICLE_CB, origVehicleCb)
-            }
+                main.removeCallbacks(retry)
+                waitMs = 1000L
+            } else reconnect()
             onConnectionChanged(service != null)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             binder = null
             onConnectionChanged(false)
+            reconnect()
         }
+        override fun onBindingDied(name: ComponentName?) = onServiceDisconnected(name)
+        override fun onNullBinding(name: ComponentName?) = onServiceDisconnected(name)
     }
 
     fun start() {
+        running = true
         if (bound) return
         val intent = Intent(EVENT_ACTION).setPackage(EVENT_PKG)
         bound = runCatching {
             context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
-        if (!bound) onConnectionChanged(false)
+        if (!bound) { onConnectionChanged(false); reconnect() } else main.postDelayed(retry, 15000L)
     }
 
     fun stop() {
-        val svc = binder
-        if (svc != null) {
-            registerCallback(svc, TX_SET_DASHBOARD_CB, null)
-            registerCallback(svc, TX_SET_AIR_DATA_CB, null)
-            registerCallback(svc, TX_SET_KNOB_CB, null)
-            registerCallback(svc, TX_SET_ORIGINAL_VEHICLE_CB, null)
-        }
+        running = false
+        main.removeCallbacks(retry)
         if (bound) {
             runCatching { context.unbindService(connection) }
         }
@@ -124,7 +122,7 @@ class IEventServiceBridge(
 
     fun readMcuVersion(): String? = transactString(TX_GET_MCU_VER)
     fun readTftVersion(): String? = transactString(TX_GET_TFT_VER)
-    fun readParkBrake(): Boolean? = transactBool(TX_GET_PARK) ?: transactBool(TX_IS_BRAKE_CONNECTED)
+    fun readParkBrake(): Boolean? = transactBool(TX_GET_PARK)
     fun readGearType(): Int? = transactInt(TX_GET_GEAR_TYPE)
     fun readCurrentDim(): Int? = transactInt(TX_GET_CURR_DIM)
 
@@ -139,7 +137,7 @@ class IEventServiceBridge(
                 data.writeInterfaceToken(DESCRIPTOR_SERVICE)
                 data.writeByte(d)
                 data.writeByte(n)
-                svc.transact(TX_SEND_BL_VAL, data, reply, 0)
+                check(svc.transact(TX_SEND_BL_VAL, data, reply, 0))
                 reply.readException()
                 true
             } finally {
@@ -157,7 +155,7 @@ class IEventServiceBridge(
             try {
                 data.writeInterfaceToken(DESCRIPTOR_SERVICE)
                 data.writeInt(if (black) 1 else 0)
-                svc.transact(TX_SEND_BLACK_STATE, data, reply, 0)
+                check(svc.transact(TX_SEND_BLACK_STATE, data, reply, 0))
                 reply.readException()
                 true
             } finally {
@@ -183,7 +181,7 @@ class IEventServiceBridge(
                 data.writeInt(hour)
                 data.writeInt(minute)
                 data.writeInt(second)
-                svc.transact(TX_SEND_SYS_RTC_TIME_MCU, data, reply, 0)
+                check(svc.transact(TX_SEND_SYS_RTC_TIME_MCU, data, reply, 0))
                 reply.readException()
                 true
             } finally {
@@ -201,7 +199,7 @@ class IEventServiceBridge(
             try {
                 data.writeInterfaceToken(DESCRIPTOR_SERVICE)
                 data.writeInt(keyCode)
-                svc.transact(TX_SEND_SYSTEM_KEY, data, reply, 0)
+                check(svc.transact(TX_SEND_SYSTEM_KEY, data, reply, 0))
                 reply.readException()
                 true
             } finally {
@@ -226,63 +224,13 @@ class IEventServiceBridge(
         return items.joinToString("\n") { it.formatLine() }
     }
 
-    fun summaryStatus(): String {
-        if (!isConnected()) return "IEventService: disconnected"
-        val mcu = readMcuVersion() ?: "?"
-        val tft = readTftVersion() ?: "?"
-        val gear = readGearType()?.toString() ?: "?"
-        return "IEventService: CONNECTED | MCU=$mcu | TFT=$tft | gearType=$gear"
+    fun refreshInfo() {
+        info = "MCU=" + (readMcuVersion() ?: "—") + " · TFT=" + (readTftVersion() ?: "—") +
+            " · gearType=" + (readGearType()?.toString() ?: "—")
     }
 
-    private fun makeCallback(channel: String, handler: (RawEventRecord) -> Unit): Binder =
-        object : Binder() {
-            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-                if (code == INTERFACE_TRANSACTION) {
-                    reply?.writeString(DESCRIPTOR_CALLBACK)
-                    return true
-                }
-                if (code == TX_CB_NOTIFY_EVT) {
-                    runCatching {
-                        data.enforceInterface(DESCRIPTOR_CALLBACK)
-                        val p1 = data.readInt()
-                        val p2 = data.readInt()
-                        val p3 = data.readInt()
-                        val bytes = data.createByteArray()
-                        val extra = data.readString()
-                        val rec = RawEventRecord(
-                            channel = channel,
-                            param1 = p1,
-                            param2 = p2,
-                            param3 = p3,
-                            hexData = formatHex(bytes),
-                            extra = extra,
-                            elapsedMs = SystemClock.elapsedRealtime()
-                        )
-                        recordExternal(rec)
-                        handler(rec)
-                        reply?.writeNoException()
-                    }
-                    return true
-                }
-                return super.onTransact(code, data, reply, flags)
-            }
-        }
-
-    private fun registerCallback(svc: IBinder, txCode: Int, cb: IBinder?) {
-        runCatching {
-            val data = Parcel.obtain()
-            val reply = Parcel.obtain()
-            try {
-                data.writeInterfaceToken(DESCRIPTOR_SERVICE)
-                data.writeStrongBinder(cb)
-                svc.transact(txCode, data, reply, 0)
-                reply.readException()
-            } finally {
-                reply.recycle()
-                data.recycle()
-            }
-        }
-    }
+    fun summaryStatus(): String =
+        if (isConnected()) "IEventService · подключён · " + info else "IEventService · нет связи"
 
     private fun transactString(txCode: Int): String? {
         val svc = binder ?: return null
@@ -291,7 +239,7 @@ class IEventServiceBridge(
             val reply = Parcel.obtain()
             try {
                 data.writeInterfaceToken(DESCRIPTOR_SERVICE)
-                svc.transact(txCode, data, reply, 0)
+                check(svc.transact(txCode, data, reply, 0))
                 reply.readException()
                 reply.readString()?.takeIf { it.isNotBlank() }
             } finally {
@@ -308,7 +256,7 @@ class IEventServiceBridge(
             val reply = Parcel.obtain()
             try {
                 data.writeInterfaceToken(DESCRIPTOR_SERVICE)
-                svc.transact(txCode, data, reply, 0)
+                check(svc.transact(txCode, data, reply, 0))
                 reply.readException()
                 reply.readInt()
             } finally {
@@ -325,7 +273,7 @@ class IEventServiceBridge(
             val reply = Parcel.obtain()
             try {
                 data.writeInterfaceToken(DESCRIPTOR_SERVICE)
-                svc.transact(txCode, data, reply, 0)
+                check(svc.transact(txCode, data, reply, 0))
                 reply.readException()
                 reply.readInt() != 0
             } finally {
