@@ -120,6 +120,7 @@ class MainActivity : AppCompatActivity() {
     private var navigationGestureEntering = false
     private var pendingGestureClearGeneration: Long? = null
     private var pendingImportRollback: DriveSettings? = null
+    private var pendingImportRollbackGeneration: Long? = null
     private var gestureConsumed = false
     private val twoFingerSwipe = com.c207.drive.ui.TwoFingerSwipeDetector(180f)
     private val threeFingerSwipeDown = com.c207.drive.ui.ThreeFingerSwipeDownDetector(140f)
@@ -465,8 +466,12 @@ class MainActivity : AppCompatActivity() {
             val modeChanged = previous?.motionMode != state.motionMode
             renderedState = state
             if (previous?.transactionPhase?.inProgress == true && !state.transactionPhase.inProgress) {
-                pendingImportRollback?.let { prior ->
+                pendingImportRollback?.takeIf {
+                    pendingImportRollbackGeneration == null ||
+                        pendingImportRollbackGeneration == state.transactionGeneration
+                }?.let { prior ->
                     pendingImportRollback = null
+                    pendingImportRollbackGeneration = null
                     if (state.transactionPhase == TransactionPhase.COMMITTED) {
                         Toast.makeText(this, "Настройки применены", Toast.LENGTH_SHORT).show()
                     } else {
@@ -597,6 +602,12 @@ class MainActivity : AppCompatActivity() {
                 if (::preferredWifi.isInitialized) preferredWifi.stop()
                 restoreAfterPriority = restoreAfterPriority && settings.autoRestoreAfterAcc
                 mediaController.pause()
+                // ACC sleep pauses playback without a guaranteed MediaSession render;
+                // clear the third-party broadcast explicitly if it was announced active.
+                if (settings.thirdPartyMediaBroadcast && lastThirdPartyMediaActive == true) {
+                    lastThirdPartyMediaActive = false
+                    eventBridge.notifyThirdPartyMediaActive(false)
+                }
                 settingsStore.save(settings)
                 hideTransientFullscreenOverlays()
                 if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false)
@@ -767,6 +778,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::preferredWifi.isInitialized) preferredWifi.close()
+        // Never leave a stale "third-party media active" announcement behind.
+        if (::eventBridge.isInitialized && settings.thirdPartyMediaBroadcast && lastThirdPartyMediaActive == true) {
+            lastThirdPartyMediaActive = false
+            eventBridge.notifyThirdPartyMediaActive(false)
+        }
         motionFrames.release()
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
@@ -797,15 +813,18 @@ class MainActivity : AppCompatActivity() {
     private var lastHardwareSource = ""
     private var lastHardwareAt = 0L
 
-    private fun handleHardwareMedia(key: Int, source: String): Boolean {
+    private fun handleHardwareMedia(key: Int, source: String, scanCode: Int = -1, eventTimeMs: Long = 0L): Boolean {
         val state = cockpitStore.state
         if (state.windowChangesSuspended || waitingForDisplayReturn || mediaController.activePackage() == null) return false
         val now = android.os.SystemClock.elapsedRealtime()
+        // Cross-source dedupe: the same physical press can arrive via the Android
+        // key path and EventCenter CAN within ~100 ms; dispatch exactly once.
+        // Diagnostics log carries key/source/scanCode/eventTime only — never track names.
         if (lastHardwareKey == key && lastHardwareSource != source && now - lastHardwareAt <= 100) return true
         lastHardwareKey = key
         lastHardwareSource = source
         lastHardwareAt = now
-        android.util.Log.d("C207MediaKey", "key=$key source=$source session=${mediaController.activePackage()}")
+        android.util.Log.d("C207MediaKey", "key=$key source=$source scan=$scanCode t=$eventTimeMs session=${mediaController.activePackage()}")
         val command = when (key) {
             KeyEvent.KEYCODE_MEDIA_NEXT -> CockpitCommand.MediaNext
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CockpitCommand.MediaPrev
@@ -832,7 +851,7 @@ class MainActivity : AppCompatActivity() {
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 if ((event?.repeatCount ?: 0) > 0) return true
-                if (handleHardwareMedia(keyCode, "android")) return true
+                if (handleHardwareMedia(keyCode, "android", event?.scanCode ?: -1, event?.eventTime ?: 0L)) return true
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -1639,9 +1658,13 @@ class MainActivity : AppCompatActivity() {
             val sysRaw = runCatching {
                 android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
             }.getOrNull()
+            // Known light flag: show only that profile's stored value. Never present
+            // the current system level as the (missing) day/night profile — the
+            // slider stays unknown/disabled until the profile value itself is read.
+            // Unknown flag: generic system level is display-only, label stays neutral.
             val initial = when {
-                light == 1 && night != null && night in 0..100 -> night
-                light == 0 && day != null && day in 0..100 -> day
+                light == 1 -> night?.takeIf { it in 0..100 }
+                light == 0 -> day?.takeIf { it in 0..100 }
                 sysRaw != null && sysRaw in 0..255 -> ((sysRaw * 100f) / 255f).toInt().coerceIn(5, 100)
                 else -> null
             }
@@ -2285,7 +2308,8 @@ class MainActivity : AppCompatActivity() {
             cockpitStore.dispatch(ShellEvent.FocusZone(zoneId))
             if (configuredPackage == packageName && (if (useVirtualDisplay) vdHost.isZoneVisible(zoneId, packageName) else (freeformTasks.activePackageForZone(zoneId) == packageName && freeformTasks.areZonesVisible(mapOf(zoneId to (packageName to targetBounds)))))) {
                 if (!useVirtualDisplay) freeformTasks.bringZonesToFront(this@MainActivity, setOf(zoneId), focusZoneId = zoneId)
-                settingsStore.recordRecentApp(packageName)
+                // Already running and visible: this tap only refocuses the zone, it is
+                // not a new launch, so recent/frequency statistics stay untouched.
                 return CommandProgress.COMMITTED
             }
             val content = settings.sceneContent(sceneId)
@@ -3446,8 +3470,11 @@ class MainActivity : AppCompatActivity() {
             btnDockPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
         val thirdPartyActive = state.isPlaying && !state.activePackage.isNullOrBlank() && state.activePackage != packageName
-        if (settings.thirdPartyMediaBroadcast && thirdPartyActive != lastThirdPartyMediaActive) {
-            lastThirdPartyMediaActive = thirdPartyActive
+        // Track transitions regardless of the broadcast flag so enabling it later
+        // (e.g. via import) resyncs from the real state instead of a stale value.
+        val thirdPartyChanged = thirdPartyActive != lastThirdPartyMediaActive
+        lastThirdPartyMediaActive = thirdPartyActive
+        if (thirdPartyChanged && settings.thirdPartyMediaBroadcast) {
             eventBridge.notifyThirdPartyMediaActive(thirdPartyActive)
         }
         cockpitStore.dispatch(ShellEvent.MediaPlaybackChanged(state.isPlaying, state.title, state.subtitle))
@@ -3490,6 +3517,7 @@ class MainActivity : AppCompatActivity() {
             ivModernAlbum.setImageBitmap(state.cover)
             updateMediaArtworkPresentation()
             val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
+            if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs)
             motion.transitionArtwork(ivModernAlbum, oldAlbum, mode, move = true)
             motion.transitionArtwork(ivCover, oldBackground, mode, move = false)
         }
@@ -3729,8 +3757,6 @@ class MainActivity : AppCompatActivity() {
         val zone = state.zoneActionsTargetId.takeIf { state.activePanel == ShellPanel.APPLICATIONS }
         val browsing = zone != null || catalogExpanded || searchQuery.isNotEmpty()
         val query = searchQuery
-        val currentApps = curatedApps.associateBy { it.packageName }
-        val content = settings.sceneContent(cockpitStore.state.appliedSceneId)
         val eligible = when {
             browsing -> curatedApps.filter { item ->
                 (zone == null || zone in appPlacementTargets(item.packageName, state)) &&
@@ -4125,9 +4151,14 @@ class MainActivity : AppCompatActivity() {
             val result = commandRouter.dispatch(CockpitCommand.SwitchScene(settings.activeProfileId))
             if (result.progress == CommandProgress.BLOCKED || result.progress == CommandProgress.FAILED) {
                 pendingImportRollback = null
+                pendingImportRollbackGeneration = null
                 settings = previous
                 settingsStore.saveConfirmed(previous)
                 recreate()
+            } else {
+                // Success is confirmed only when this exact transaction commits;
+                // the store listener rolls back to `previous` on DEGRADED/FAILED.
+                pendingImportRollbackGeneration = cockpitStore.state.transactionGeneration
             }
         } else {
             recreate()
