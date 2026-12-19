@@ -76,6 +76,34 @@
     </LinearLayout>
 
     <Button android:tag="cockpit:sceneChoice|primary"
+        android:id="@+id/btnSceneMedia"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Музыка 100%"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="17sp" />
+
+    <Button android:tag="cockpit:sceneChoice|primary"
+        android:id="@+id/btnSceneFocus"
+        android:layout_width="match_parent"
+        android:layout_height="68px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Навигация 100%"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="17sp" />
+
+    <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnSceneCity"
         android:layout_width="match_parent"
         android:layout_height="80px"
@@ -117,33 +145,19 @@
         android:textColor="@color/text_primary"
         android:textSize="17sp" />
 
-    <Button android:tag="cockpit:sceneChoice|primary"
-        android:id="@+id/btnSceneFocus"
+    <Button android:tag="cockpit:catalogFooter|primary"
+        android:id="@+id/btnOpenSceneEditorFromPicker"
         android:layout_width="match_parent"
-        android:layout_height="68px"
+        android:layout_height="80px"
         android:layout_marginTop="8px"
-        android:background="@drawable/bg_tile_oem"
+        android:background="@drawable/btn_oem"
         android:focusable="true"
-        android:gravity="center_vertical|start"
-        android:paddingStart="18px"
-        android:text="Навигация 100%"
+        android:gravity="center"
+        android:text="Настройки"
         android:textAllCaps="false"
-        android:textColor="@color/text_primary"
-        android:textSize="17sp" />
-
-    <Button android:tag="cockpit:sceneChoice|primary"
-        android:id="@+id/btnSceneMedia"
-        android:layout_width="match_parent"
-        android:layout_height="68px"
-        android:layout_marginTop="8px"
-        android:background="@drawable/bg_tile_oem"
-        android:focusable="true"
-        android:gravity="center_vertical|start"
-        android:paddingStart="18px"
-        android:text="Музыка 100%"
-        android:textAllCaps="false"
-        android:textColor="@color/text_primary"
-        android:textSize="17sp" />
+        android:textColor="@color/accent_amber"
+        android:textSize="15sp"
+        android:textStyle="bold" />
 
     <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnSceneCustom"
@@ -205,16 +219,4 @@
             android:textSize="14sp" />
     </LinearLayout>
 
-    <Button android:tag="cockpit:catalogFooter|primary"
-        android:id="@+id/btnOpenSceneEditorFromPicker"
-        android:layout_width="match_parent"
-        android:layout_height="80px"
-        android:layout_marginTop="14px"
-        android:background="@drawable/btn_oem"
-        android:focusable="true"
-        android:text="Настроить сцены..."
-        android:textAllCaps="false"
-        android:textColor="@color/accent_amber"
-        android:textSize="12sp"
-        android:textStyle="bold" />
 </com.c207.drive.ScenePickerLayout>
