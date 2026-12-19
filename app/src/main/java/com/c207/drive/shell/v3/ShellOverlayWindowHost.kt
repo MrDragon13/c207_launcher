@@ -22,7 +22,8 @@ class ShellOverlayWindowHost(
     private val onBackPressed: () -> Boolean,
     private val onDockToWorkspace: () -> Unit,
     private val onBackLongPressed: () -> Unit = {},
-    private val onMediaKey: (Int) -> Boolean = { false }
+    private val onMediaKey: (Int) -> Boolean = { false },
+    private val onObservedKey: (KeyEvent) -> Unit = {}
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
@@ -53,7 +54,8 @@ class ShellOverlayWindowHost(
 
         val scrimWrapper = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                onObservedKey(event)
+                if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)) {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onMediaKey(event.keyCode)
                     return true
                 }
@@ -75,7 +77,8 @@ class ShellOverlayWindowHost(
 
         val dockWrapper = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                onObservedKey(event)
+                if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)) {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onMediaKey(event.keyCode)
                     return true
                 }

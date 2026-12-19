@@ -6,7 +6,14 @@ import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState
 
 sealed interface CanReading {
-    data class Dashboard(val speedKmh: Int?, val rpm: Int?, val outsideTempC: Float?) : CanReading
+    data class Dashboard(val speedKmh: Int?, val rpm: Int?, val outsideTempC: Float?,
+        val rangeKm: Int? = null, val rawFuel: String? = null, val rawConsumption: String? = null,
+        val rangeProvided: Boolean = rangeKm != null, val source: String = "zxw_8902_dashboard") : CanReading
+    data class Gear(val code: Int) : CanReading
+    data class Controls(val gear: Int? = null, val smallLight: Boolean? = null,
+        val lowBeam: Boolean? = null, val highBeam: Boolean? = null, val autoHighBeam: Boolean? = null,
+        val belt: Boolean? = null, val park: Boolean? = null,
+        val leftTurn: Boolean? = null, val rightTurn: Boolean? = null) : CanReading
     data class Speed(val kmh: Int) : CanReading
     data class Rpm(val rpm: Int) : CanReading
     data class Seatbelt(val alerted: Boolean) : CanReading
@@ -39,23 +46,48 @@ class VehicleStateRepository(
     fun onCanReading(reading: CanReading): VehicleState = when (reading) {
         is CanReading.Dashboard -> {
             val now = clockMs()
+            val raw = reading.source == "zxw_mcu_dashboard"
+            if (raw) refreshStaleness(now)
             reading.speedKmh?.let { value ->
                 canSpeed = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25")
             }
-            reading.rpm?.let { value ->
-                state = state.copy(rpm = VehicleSignal.valid(value, "zxw_8902_dashboard", now, "factory_25"))
+            reading.rpm?.takeIf { !raw || state.rpm.source != "zxw_8902_dashboard" || !state.rpm.isUsable() }?.let { value ->
+                state = state.copy(rpm = VehicleSignal.valid(value, reading.source, now, "factory_25"))
             }
-            reading.outsideTempC?.let { state = state.copy(outsideTempC = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25")) }
+            reading.outsideTempC?.takeIf { !raw || state.outsideTempC.source != "zxw_8902_dashboard" || !state.outsideTempC.isUsable() }?.let {
+                state = state.copy(outsideTempC = VehicleSignal.valid(it, reading.source, now, "factory_25"))
+            }
+            if (reading.rangeProvided) state = state.copy(rangeKm = reading.rangeKm?.let {
+                VehicleSignal.valid(it, "zxw_8902_range", now, "factory_25")
+            } ?: VehicleSignal.unavailable("zxw_8902_range"))
+            reading.rawFuel?.let { state = state.copy(rawFuel = VehicleSignal.unverified(it, reading.source + "_fuel", now)) }
+            reading.rawConsumption?.let { state = state.copy(rawConsumption = VehicleSignal.unverified(it, reading.source + "_consumption", now)) }
             recomputeSpeed()
         }
+        is CanReading.Gear -> onGearLabel(FactoryDashboard.decodeGear(reading.code))
+        is CanReading.Controls -> onControls(reading)
         is CanReading.Speed -> onCanSpeed(reading.kmh)
         is CanReading.Rpm -> onCanRpm(reading.rpm)
         is CanReading.Seatbelt -> onSeatbelt(reading.alerted)
         is CanReading.Raw -> onRawCanBytes(reading.bytes)
     }
 
+    private fun onControls(reading: CanReading.Controls): VehicleState {
+        val now = clockMs()
+        fun flag(value: Boolean?, old: VehicleSignal<Boolean>): VehicleSignal<Boolean> =
+            value?.let { VehicleSignal.valid(it, "zxw_0x10_status", now, "factory_16") } ?: old
+        state = state.copy(lights = flag(reading.smallLight, state.lights),
+            lowBeam = flag(reading.lowBeam, state.lowBeam), highBeam = flag(reading.highBeam, state.highBeam),
+            autoHighBeam = flag(reading.autoHighBeam, state.autoHighBeam),
+            leftTurn = flag(reading.leftTurn, state.leftTurn), rightTurn = flag(reading.rightTurn, state.rightTurn))
+        reading.gear?.let { onGearLabel(FactoryDashboard.decodeGear(it)) }
+        reading.belt?.let { onSeatbelt(it) }
+        reading.park?.let { onParkBrake(it) }
+        return state
+    }
+
     private fun ttlFor(signal: VehicleSignal<*>, baseTtl: Long): Long =
-        if (signal.source == "zxw_8902_dashboard") maxOf(baseTtl, DASHBOARD_FRESH_MS) else baseTtl
+        if (signal.source == "zxw_8902_dashboard" || signal.source == "zxw_mcu_dashboard") maxOf(baseTtl, DASHBOARD_FRESH_MS) else baseTtl
 
     /** New ACC session: do not carry a previous journey's measurements into it. */
     fun resetVehicleReadings() {
@@ -69,7 +101,11 @@ class VehicleStateRepository(
         expiry(gpsSpeed, SPEED_TTL_MS),
         expiry(state.rpm, ttlFor(state.rpm, RPM_TTL_MS)),
         expiry(state.climate, 120000L),
-        expiry(state.gearLabel, TELEMETRY_TTL_MS),
+        expiry(state.gearLabel, DISPLAY_DIM_MS),
+        expiry(state.lights, DISPLAY_DIM_MS), expiry(state.lowBeam, DISPLAY_DIM_MS),
+        expiry(state.highBeam, DISPLAY_DIM_MS), expiry(state.autoHighBeam, DISPLAY_DIM_MS),
+        expiry(state.leftTurn, SPEED_TTL_MS), expiry(state.rightTurn, SPEED_TTL_MS),
+        expiry(state.rangeKm, DISPLAY_DIM_MS),
         expiry(state.parkGear, TELEMETRY_TTL_MS),
         expiry(state.coolantTempC, TELEMETRY_TTL_MS),
         expiry(state.outsideTempC, TELEMETRY_TTL_MS),
@@ -134,6 +170,9 @@ class VehicleStateRepository(
         state = state.copy(
             rawCanHex = VehicleSignal.unverified(hex, "zxw_mcu_can", now)
         )
+        FactoryMcuFrame.controls(safe)?.let(::onControls)
+        FactoryMcuFrame.dashboard(safe)?.let(::onCanReading)
+        FactoryClimate.decode(safe)?.let(::onClimate)
         return state
     }
 
@@ -170,9 +209,11 @@ class VehicleStateRepository(
         val sanitized = climate.copy(
             leftTempC = Ntg45TelemetrySanitizer.sanitizeClimateTempC(climate.leftTempC),
             rightTempC = Ntg45TelemetrySanitizer.sanitizeClimateTempC(climate.rightTempC),
-            fanLevel = Ntg45TelemetrySanitizer.sanitizeFanLevel(climate.fanLevel)
+            fanLevel = Ntg45TelemetrySanitizer.sanitizeFanLevel(climate.fanLevel),
+            rightFanLevel = Ntg45TelemetrySanitizer.sanitizeFanLevel(climate.rightFanLevel)
         )
         val quality = if (sanitized.hasVerifiedReading()) SignalQuality.VALID else SignalQuality.UNVERIFIED
+        if (quality == SignalQuality.UNVERIFIED && state.climate.isUsable()) return state
         state = state.copy(
             climate = VehicleSignal(
                 value = sanitized,
@@ -204,7 +245,14 @@ class VehicleStateRepository(
         state = state.copy(
             rpm = applyTtl(state.rpm, nowElapsedMs, ttlFor(state.rpm, RPM_TTL_MS)),
             climate = applyTtl(state.climate, nowElapsedMs, 120000L),
-            gearLabel = applyTtl(state.gearLabel, nowElapsedMs, TELEMETRY_TTL_MS),
+            gearLabel = applyTtl(state.gearLabel, nowElapsedMs, DISPLAY_DIM_MS),
+            lights = applyTtl(state.lights, nowElapsedMs, DISPLAY_DIM_MS),
+            lowBeam = applyTtl(state.lowBeam, nowElapsedMs, DISPLAY_DIM_MS),
+            highBeam = applyTtl(state.highBeam, nowElapsedMs, DISPLAY_DIM_MS),
+            autoHighBeam = applyTtl(state.autoHighBeam, nowElapsedMs, DISPLAY_DIM_MS),
+            leftTurn = applyTtl(state.leftTurn, nowElapsedMs, SPEED_TTL_MS),
+            rightTurn = applyTtl(state.rightTurn, nowElapsedMs, SPEED_TTL_MS),
+            rangeKm = applyTtl(state.rangeKm, nowElapsedMs, DISPLAY_DIM_MS),
             parkGear = applyTtl(state.parkGear, nowElapsedMs, TELEMETRY_TTL_MS),
             coolantTempC = applyTtl(state.coolantTempC, nowElapsedMs, TELEMETRY_TTL_MS),
             outsideTempC = applyTtl(state.outsideTempC, nowElapsedMs, TELEMETRY_TTL_MS),

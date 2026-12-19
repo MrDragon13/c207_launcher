@@ -69,6 +69,8 @@ import com.c207.drive.system.SensorProbe
 import com.c207.drive.system.SettingsBackup
 import com.c207.drive.system.WifiAdbController
 import com.c207.drive.ui.SportCockpitView
+import com.c207.drive.vehicle.CanReading
+import com.c207.drive.vehicle.KnobAction
 import com.c207.drive.vehicle.IEventServiceBridge
 import com.c207.drive.vehicle.Ntg45TelemetrySanitizer
 import com.c207.drive.vehicle.OemActionGate
@@ -106,6 +108,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private lateinit var telemetryController: TelemetryController
     private var latestVehicleState: VehicleState = VehicleState()
+    private var gearObservationGeneration = 0L
+    private var lastGearSnapshotAt = -10000L
+    private var gearSnapshotPending = false
     private var lastThirdPartyMediaActive: Boolean? = null
     private var nightDriveVisible = false
     private data class NavigationGestureReturn(
@@ -324,6 +329,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMetricOutside: TextView
     private lateinit var tvMetricVoltage: TextView
     private lateinit var tvMetricFuel: TextView
+    private lateinit var tvMetricRange: TextView
+    private var vehicleMetricLayoutKey = emptyList<Int>()
     private lateinit var tvVehicleBadges: TextView
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
@@ -373,7 +380,8 @@ class MainActivity : AppCompatActivity() {
         veilOverlay = ZoneTransitionVeilOverlay(this)
         overlayHost = ShellOverlayWindowHost(this, ::handlePanelBackKey, ::returnKeyboardToWorkspace,
             onBackLongPressed = { openPanelFromDock(dockApps, CockpitCommand.OpenApplications) },
-            onMediaKey = { handleHardwareMedia(it, "android") })
+            onMediaKey = { handleHardwareMedia(it, "android") },
+            onObservedKey = { observeHardwareKey(it, "overlay") })
         oemGate = OemActionGate(this)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
@@ -444,7 +452,6 @@ class MainActivity : AppCompatActivity() {
                 findViewById(R.id.btnOpenSceneEditorFromPicker),
                 btnToggleAccent,
                 findViewById(R.id.btnQuickScreenOff),
-                findViewById(R.id.btnQuickDsp),
                 findViewById(R.id.btnOpenAllSettings)
             )
         ) { motionFrames.modeFor(cockpitStore.state.motionMode) }
@@ -594,6 +601,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applySystemPriority(previous: ShellStateV3?, state: ShellStateV3) {
         if (::telemetryController.isInitialized && state.accSleeping != previous?.accSleeping) {
+            gearObservationGeneration++
+            lastGearSnapshotAt = -10000L
             telemetryController.setAccSleeping(state.accSleeping)
         }
         val wasSuspended = previous?.windowChangesSuspended == true
@@ -841,7 +850,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleHardwareMedia(key: Int, source: String, scanCode: Int = -1, eventTimeMs: Long = 0L): Boolean {
         val state = cockpitStore.state
-        if (state.windowChangesSuspended || waitingForDisplayReturn || mediaController.activePackage() == null) return false
+        if (state.windowChangesSuspended || waitingForDisplayReturn || mediaController.activePackage() == null) {
+            android.util.Log.d("C207MediaKey", "ignored key=$key source=$source scan=$scanCode suspended=" + state.windowChangesSuspended + " session=" + mediaController.activePackage())
+            return false
+        }
         val now = android.os.SystemClock.elapsedRealtime()
         // Cross-source dedupe: the same physical press can arrive via the Android
         // key path and EventCenter CAN within ~100 ms; dispatch exactly once.
@@ -855,13 +867,22 @@ class MainActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_MEDIA_NEXT -> CockpitCommand.MediaNext
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CockpitCommand.MediaPrev
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> CockpitCommand.MediaPlayPause
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { mediaController.play(); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { mediaController.pause(); return true }
             else -> return false
         }
         commandRouter.dispatch(command)
         return true
     }
 
+    private fun observeHardwareKey(event: KeyEvent, source: String) {
+        if (!::iEventServiceBridge.isInitialized || !iEventServiceBridge.monitoringEnabled) return
+        android.util.Log.d("C207HardwareKey", "source=$source code=" + event.keyCode + " scan=" + event.scanCode +
+            " action=" + event.action + " repeat=" + event.repeatCount + " t=" + event.eventTime)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        observeHardwareKey(event, "activity")
         if (event.keyCode == KeyEvent.KEYCODE_BACK && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
                 if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
@@ -875,7 +896,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                 if ((event?.repeatCount ?: 0) > 0) return true
                 if (handleHardwareMedia(keyCode, "android", event?.scanCode ?: -1, event?.eventTime ?: 0L)) return true
             }
@@ -993,6 +1015,7 @@ class MainActivity : AppCompatActivity() {
         tvMetricOutside = findViewById(R.id.tvMetricOutside)
         tvMetricVoltage = findViewById(R.id.tvMetricVoltage)
         tvMetricFuel = findViewById(R.id.tvMetricFuel)
+        tvMetricRange = findViewById(R.id.tvMetricRange)
         tvVehicleBadges = findViewById(R.id.tvVehicleBadges)
         tvClimateTempLeft = findViewById(R.id.tvClimateTempLeft)
         tvClimateTempRight = findViewById(R.id.tvClimateTempRight)
@@ -1085,9 +1108,9 @@ class MainActivity : AppCompatActivity() {
                 val climate = com.c207.drive.vehicle.FactoryClimate.decode(bytes)
                 iEventServiceBridge.recordExternal(com.c207.drive.vehicle.RawEventRecord(
                     if (climate != null) "AIR" else "MCU", 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, android.os.SystemClock.elapsedRealtime()))
-                climate?.let(telemetryController::onClimate)
+                receiveVehicleReading(CanReading.Raw(bytes))
             },
-            onCanUpdated = { can -> telemetryController.updateCanState(can) },
+            onCanUpdated = ::receiveVehicleReading,
             onAccSleepChanged = { sleeping ->
                 cockpitStore.dispatch(ShellEvent.AccSleepChanged(sleeping))
             },
@@ -1104,34 +1127,21 @@ class MainActivity : AppCompatActivity() {
                 telemetryController.onCamera360Changed(false)
                 cockpitStore.dispatch(ShellEvent.OemCameraChanged(false))
             },
-            onKnobRotate = { dir ->
-                if (cockpitStore.state.windowChangesSuspended || waitingForDisplayReturn) return@EventCenterBridge
-                val panel = cockpitStore.state.activePanel
-                if (panel == ShellPanel.NONE && !overlayHost.dockKeysActive &&
-                    !claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
-                ) return@EventCenterBridge
-                val root = panelView(panel) ?: dockFocusRoot
-                val current = root.findFocus()
-                val next = if (current == null) {
-                    if (panel == ShellPanel.NONE) panelOpener ?: dockVehicle else panelDefaultFocus
-                } else {
-                    FocusFinder.getInstance().findNextFocus(
-                        root, current, if (dir > 0) View.FOCUS_FORWARD else View.FOCUS_BACKWARD
-                    )
-                }
-                next?.requestFocusFromTouch()
-            },
+            onKnobAction = ::handleFactoryKnob,
             onCanLogEvent = {
                 if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) renderDiagnosticEvents()
             },
             onMediaNext = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_NEXT, "eventcenter") },
             onMediaPrev = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "eventcenter") },
-            onMediaPlayPause = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "eventcenter") }
+            onMediaPlayPause = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "eventcenter") },
+            onMediaPlay = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY, "eventcenter") },
+            onMediaPause = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PAUSE, "eventcenter") }
         )
         iEventServiceBridge = IEventServiceBridge(
             context = this,
             onConnectionChanged = { connected ->
                 runOnUiThread {
+                    if (!connected) gearObservationGeneration++
                     if (connected) {
                         deviceWorker.execute {
                             iEventServiceBridge.refreshInfo()
@@ -1147,6 +1157,50 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
+    }
+
+    /** OEM knob broadcasts drive only our own focused controls, never inject
+     * global Android events or touch the factory phone/camera interfaces.
+     */
+    private fun handleFactoryKnob(action: KnobAction) {
+        val state = cockpitStore.state
+        if (!cockpitStarted || state.windowChangesSuspended || waitingForDisplayReturn ||
+            state.isSceneTransitionActive || nightDriveVisible) return
+        val panel = state.activePanel
+        val dock = panel == ShellPanel.NONE
+        if (dock && overlayHost.dockKeysActive && action == KnobAction.DOWN) {
+            returnKeyboardToWorkspace()
+            return
+        }
+        val newlyClaimed = dock && !overlayHost.dockKeysActive
+        if (newlyClaimed && !claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)) return
+        val root = panelView(panel) ?: dockFocusRoot
+        val current = root.findFocus()?.takeIf { it.isShown && it.isEnabled }
+        if (current == null) {
+            (if (dock) panelOpener ?: dockVehicle else panelDefaultFocus)?.requestFocusFromTouch()
+            return
+        }
+        if (action == KnobAction.ENTER) {
+            if (!newlyClaimed) {
+                if (current.isClickable) current.performClick()
+                else {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+                    current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+                }
+            }
+            return
+        }
+        val direction = when (action) {
+            KnobAction.LEFT -> View.FOCUS_LEFT
+            KnobAction.RIGHT -> View.FOCUS_RIGHT
+            KnobAction.UP -> View.FOCUS_UP
+            KnobAction.DOWN -> View.FOCUS_DOWN
+            KnobAction.ROTATE_LEFT -> View.FOCUS_BACKWARD
+            KnobAction.ROTATE_RIGHT -> View.FOCUS_FORWARD
+            KnobAction.ENTER -> return
+        }
+        FocusFinder.getInstance().findNextFocus(root, current, direction)?.requestFocusFromTouch()
     }
 
     private fun claimDockKeyboard(anchor: View, fromTouch: Boolean = false): Boolean {
@@ -1671,6 +1725,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Subtype 16 proves a recent factory 0x10 status packet. Only then may the
+     * cached read-only gear getter supply an initial or unchanged position.
+     * A later gear broadcast or ACC transition always wins over an in-flight read.
+     */
+    private fun receiveVehicleReading(reading: CanReading) {
+        if (cockpitStore.state.accSleeping) return
+        if (reading is CanReading.Gear ||
+            (reading is CanReading.Controls && reading.gear != null) ||
+            (reading is CanReading.Raw && com.c207.drive.vehicle.FactoryMcuFrame.controls(reading.bytes) != null)
+        ) gearObservationGeneration++
+        telemetryController.updateCanState(reading)
+        if (reading !is CanReading.Controls || reading.gear != null || !iEventServiceBridge.isConnected()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (gearSnapshotPending || now - lastGearSnapshotAt < 2000L) return
+        lastGearSnapshotAt = now
+        gearSnapshotPending = true
+        val generation = gearObservationGeneration
+        deviceWorker.execute {
+            val value = iEventServiceBridge.readGearType()
+            runOnUiThread {
+                gearSnapshotPending = false
+                if (!isDestroyed && !cockpitStore.state.accSleeping && iEventServiceBridge.isConnected() &&
+                    generation == gearObservationGeneration && value != null && value in 0..3
+                ) telemetryController.updateCanState(CanReading.Gear(value))
+            }
+        }
+    }
+
     private fun setupQuickControlsListeners() {
         val wifiButton = findViewById<Button>(R.id.btnPreferredWifi)
         preferredWifi = com.c207.drive.system.PreferredWifiController(this) { status ->
@@ -1687,9 +1769,6 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnQuickScreenOff).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ScreenOff)
-        }
-        findViewById<Button>(R.id.btnQuickDsp).setOnClickListener {
-            showSportCockpit()
         }
         findViewById<Button>(R.id.btnQuickHeadUnitSettings).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.OpenApp("com.szchoiceway.settings", Destination.Fullscreen))
@@ -3649,7 +3728,7 @@ class MainActivity : AppCompatActivity() {
         // visible with a stale marker instead of blinking out after 2.5s.
         val shownRpm = status.displayRpm
         val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null ||
-            status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null
+            status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null || status.rangeKm != null
         val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
         // Zone 3 (50/25/25): show clean empty state when no real telemetry exists; zero fake "--" clutter.
@@ -3673,7 +3752,7 @@ class MainActivity : AppCompatActivity() {
             row.visibility = if (leftPresent || rightPresent) View.VISIBLE else View.GONE
         }
         val temps = listOfNotNull(status.coolantTempC?.let { "$it°" }, status.outsideTempC?.let { "%.0f°".format(it) })
-        val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" })
+        val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" }, status.rangeKm?.let { "$it км" })
         tvZone3Temps.text = temps.joinToString("  /  ")
         tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null) 0.55f else 1f
         tvZone3Power.text = power.joinToString("  /  ")
@@ -3682,11 +3761,11 @@ class MainActivity : AppCompatActivity() {
             status.coolantTempC != null -> "ОЖ"
             else -> "УЛИЦА"
         }
-        ((tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = when {
-            status.batteryVoltage != null && status.fuelPercent != null -> "АКБ / БАК"
-            status.batteryVoltage != null -> "АКБ"
-            else -> "БАК"
-        }
+        ((tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = listOfNotNull(
+            "АКБ".takeIf { status.batteryVoltage != null },
+            "БАК".takeIf { status.fuelPercent != null },
+            "ЗАПАС".takeIf { status.rangeKm != null }
+        ).joinToString(" / ")
         configurePair(tvZone3Speed, tvZone3Rpm, shownSpeed != null, shownRpm != null)
         configurePair(tvZone3Temps, tvZone3Power, temps.isNotEmpty(), power.isNotEmpty())
         val telemetryLayout = zone3TelemetryContainer as LinearLayout
@@ -3701,7 +3780,8 @@ class MainActivity : AppCompatActivity() {
             tvZone3ClimR.text = climateLabel(verifiedClim.rightTempC, verifiedClim.rightLimit)
             val flags = listOfNotNull(
                 "AC".takeIf { verifiedClim.acOn == true },
-                "AUTO".takeIf { verifiedClim.autoOn == true },
+                "AUTO".takeIf { verifiedClim.autoOn == true || verifiedClim.fanAuto == true || verifiedClim.rightFanAuto == true },
+                "ECO".takeIf { verifiedClim.ecoOn == true },
                 "DUAL".takeIf { verifiedClim.dualOn == true }
             ).joinToString(" · ").ifEmpty { "ВЕНТ. ${verifiedClim.fanLevel ?: "—"}" }
             tvZone3ClimStatus.text = flags
@@ -3711,8 +3791,18 @@ class MainActivity : AppCompatActivity() {
             "Последняя скорость".takeIf { status.speedStale && shownSpeed != null },
             "Последние обороты".takeIf { status.rpmStale && shownRpm != null }
         ).joinToString("  ·  ")
-        tvZone3CanStatus.text = warnings
-        tvVehicleBadges.text = listOfNotNull(status.gearLabel, warnings.takeIf(String::isNotBlank)).joinToString("   ·   ")
+        val lighting = listOfNotNull(
+            "Дальний".takeIf { status.highBeam == true },
+            "Ближний".takeIf { status.lowBeam == true },
+            "Габариты".takeIf { status.smallLight == true && status.lowBeam != true && status.highBeam != true },
+            "Габариты выключены".takeIf { status.smallLight == false && status.lowBeam == null && status.highBeam == null },
+            "Свет выключен".takeIf { status.smallLight == false && status.lowBeam == false && status.highBeam == false },
+            "Автодальний".takeIf { status.autoHighBeam == true },
+            "←".takeIf { status.leftTurn == true }, "→".takeIf { status.rightTurn == true }
+        ).joinToString("  ·  ")
+        val badges = listOf(warnings, lighting).filter(String::isNotBlank).joinToString("   ·   ")
+        tvZone3CanStatus.text = badges
+        tvVehicleBadges.text = badges
         tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
 
         fun metric(view: TextView, label: String?) {
@@ -3726,6 +3816,21 @@ class MainActivity : AppCompatActivity() {
         tvMetricOutside.alpha = if (status.outsideMuted) 0.55f else 1f
         metric(tvMetricVoltage, voltStr)
         metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
+        metric(tvMetricRange, status.rangeKm?.let { "$it км" })
+        val metricViews = listOf(tvMetricCoolant, tvMetricOutside, tvMetricVoltage, tvMetricFuel, tvMetricRange)
+        val visibleMetrics = metricViews.filter { (it.parent as View).visibility == View.VISIBLE }
+        val metricKey = visibleMetrics.map { it.id }
+        if (metricKey != vehicleMetricLayoutKey) {
+            vehicleMetricLayoutKey = metricKey
+            metricViews.forEach { field ->
+                val position = visibleMetrics.indexOf(field).coerceAtLeast(0)
+                val row = field.parent as View
+                val params = row.layoutParams as android.widget.GridLayout.LayoutParams
+                params.rowSpec = android.widget.GridLayout.spec(position / 2)
+                params.columnSpec = android.widget.GridLayout.spec(position % 2, 1f)
+                row.layoutParams = params
+            }
+        }
 
         val clim = verifiedClim
         tvVehicleStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
@@ -3734,15 +3839,17 @@ class MainActivity : AppCompatActivity() {
             tvClimateTempLeft.text = climateLabel(clim.leftTempC, clim.leftLimit)
             tvClimateTempRight.text = climateLabel(clim.rightTempC, clim.rightLimit)
             tvClimateModes.text = if (clim.powerOn == false) "Климат выключен" else listOfNotNull(
-                "AUTO".takeIf { clim.autoOn == true }, "A/C".takeIf { clim.acOn == true },
+                "AUTO".takeIf { clim.autoOn == true || clim.fanAuto == true || clim.rightFanAuto == true }, "A/C".takeIf { clim.acOn == true },
+                "ECO".takeIf { clim.ecoOn == true },
                 "SYNC".takeIf { clim.sync == true }, "DUAL".takeIf { clim.dualOn == true },
                 "Рециркуляция".takeIf { clim.recircOn == true }
             ).joinToString("  ·  ")
             tvClimateStatus.text = listOfNotNull(
-                "Стекло".takeIf { clim.frontDefrost == true || (clim.airflowMode ?: 0) and 4 != 0 },
-                "Лицо".takeIf { (clim.airflowMode ?: 0) and 2 != 0 },
-                "Ноги".takeIf { (clim.airflowMode ?: 0) and 1 != 0 },
-                "Обогрев".takeIf { clim.rearDefrost == true }
+                "Стекло".takeIf { clim.frontDefrost == true || ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 4 != 0 },
+                "Лицо".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 2 != 0 },
+                "Ноги".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 1 != 0 },
+                "Обогрев".takeIf { clim.rearDefrost == true },
+                ("Вент. " + (clim.fanLevel ?: "—") + "/" + clim.rightFanLevel).takeIf { clim.rightFanLevel != null && clim.rightFanLevel != clim.fanLevel }
             ).joinToString(" · ")
             pbClimateFan.visibility = if (clim.fanLevel != null && clim.powerOn != false) View.VISIBLE else View.GONE
             pbClimateFan.progress = clim.fanLevel ?: 0
@@ -4220,8 +4327,10 @@ class MainActivity : AppCompatActivity() {
         val diagText = buildString {
             appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbProbe)} | NL: ${mediaController.isListenerGranted()}")
             appendLine(iEventServiceBridge.summaryStatus())
-            if (rawClimate != null && !rawClimate.verified && rawClimate.rawHex.isNotEmpty()) {
-                appendLine("Climate[UNVERIFIED]: L=${rawClimate.leftTempC ?: rawClimate.leftLimit} R=${rawClimate.rightTempC ?: rawClimate.rightLimit} fan=${rawClimate.fanLevel} hex=${rawClimate.rawHex.take(40)}")
+            appendLine("Gear: " + latestVehicleState.gearLabel.value + " [" + latestVehicleState.gearLabel.quality + "] | belt: " + latestVehicleState.seatbeltAlert.value + " [" + latestVehicleState.seatbeltAlert.quality + "] | light: " + latestVehicleState.lights.value)
+            appendLine("Range km: " + latestVehicleState.rangeKm.value + " | fuel raw: " + latestVehicleState.rawFuel.value + " | consumption raw: " + latestVehicleState.rawConsumption.value)
+            if (rawClimate != null && rawClimate.rawHex.isNotEmpty()) {
+                appendLine("Climate[" + (if (rawClimate.verified) "VALID" else "UNVERIFIED") + "]: L=${rawClimate.leftTempC ?: rawClimate.leftLimit} R=${rawClimate.rightTempC ?: rawClimate.rightLimit} fan=${rawClimate.fanLevel} hex=${rawClimate.rawHex.take(40)}")
             }
             appendLine(SensorProbe.memorySummary(this@MainActivity))
             if (useVirtualDisplay) appendLine(vdHost.diagnosticsSummary())
@@ -4418,12 +4527,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateWifiAdbLabel() {
         btnToggleWifiAdb.text = if (WifiAdbController.isTcpEnabled()) "Wi-Fi ADB: ВКЛ" else "Wi-Fi ADB: 5555"
-    }
-
-    private fun showSportCockpit() {
-        hideTransientFullscreenOverlays()
-        openPanelFromDock(dockVehicle, CockpitCommand.OpenVehicleCenter)
-        renderVehicleState(latestVehicleState)
     }
 
     private fun showNightDrive() {

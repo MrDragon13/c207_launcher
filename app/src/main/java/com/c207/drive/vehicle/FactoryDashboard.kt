@@ -13,8 +13,14 @@ object FactoryDashboard {
     const val SPEED_UNIT = PREFIX + "_SpeedUnit"
     const val RPM = PREFIX + "_fadongjizhuansu"
     const val TEMPERATURE = PREFIX + "_huanjinwendu"
+    const val RANGE = PREFIX + "_xushilicheng"
+    const val FUEL = PREFIX + "_youLiang"
+    const val CONSUMPTION = PREFIX + "_youhao"
+    const val PARK = PREFIX + "_shousha"
+    const val BELT = PREFIX + "_anquandai"
+    const val LIGHT = PREFIX + "_dadeng"
 
-    fun decode(subtype: Int, speed: Int?, miles: Boolean?, rpm: Int?, outside: String?): CanReading.Dashboard? {
+    fun decode(subtype: Int, speed: Int?, miles: Boolean?, rpm: Int?, outside: String?, range: String? = null, fuel: String? = null, consumption: String? = null): CanReading.Dashboard? {
         if (subtype != 25) return null
         val kmh = speed?.takeIf { miles != null && it >= 0 }?.let {
             if (miles == true) (it * 1.609344).roundToInt() else it
@@ -27,7 +33,27 @@ object FactoryDashboard {
                 else -> null
             }
         }?.let(Ntg45TelemetrySanitizer::sanitizeOutsideTempC)
-        if (kmh == null && revolutions == null && temp == null) return null
-        return CanReading.Dashboard(kmh, revolutions, temp)
+        val rangeKm = decodeRange(range)
+        if (kmh == null && revolutions == null && temp == null && rangeKm == null && fuel == null && consumption == null) return null
+        return CanReading.Dashboard(kmh, revolutions, temp, rangeKm, fuel?.take(24), consumption?.take(24), range != null)
+    }
+
+    fun decodeRange(raw: String?): Int? {
+        val value = raw?.trim()?.lowercase() ?: return null
+        val miles = value.endsWith("mile")
+        val number = when {
+            miles -> value.removeSuffix("mile")
+            value.endsWith("km") -> value.removeSuffix("km")
+            else -> return null
+        }.trim().toIntOrNull()?.takeIf { it in 1..2000 } ?: return null
+        return (if (miles) (number * 1.609344).roundToInt() else number).takeIf { it <= 2000 }
+    }
+
+    fun decodeGear(raw: Int?): String? = when (raw) {
+        0 -> "P"
+        1 -> "N"
+        2 -> "D"
+        3 -> "R"
+        else -> null
     }
 }

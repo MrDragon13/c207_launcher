@@ -16,6 +16,11 @@ data class ClimateState(
     val leftLimit: String? = null,
     val rightLimit: String? = null,
     val sync: Boolean? = null,
+    val rightAirflowMode: Int? = null,
+    val fanAuto: Boolean? = null,
+    val rightFanLevel: Int? = null,
+    val rightFanAuto: Boolean? = null,
+    val ecoOn: Boolean? = null,
     val verified: Boolean = false
 ) {
     fun hasAnyReading(): Boolean =
@@ -58,11 +63,17 @@ object FactoryClimate {
         fun limit(index: Int) = when (byte(index)) { 0 -> "LO"; 255 -> "HI"; else -> null }
         return ClimateState(powerOn = flag(128), acOn = flag(64), recircOn = flag(32),
             frontDefrost = flag(8), rearDefrost = flag(2), sync = flag(1),
-            autoOn = byte(6) and 16 != 0, airflowMode = byte(6) ushr 5,
+            autoOn = byte(6) and 0x11 != 0, airflowMode = byte(6) ushr 5,
+            rightAirflowMode = (byte(6) ushr 1) and 7, fanAuto = byte(9) and 16 != 0,
+            rightFanAuto = if (frame.size > 11) byte(10) and 16 != 0 else null,
+            rightFanLevel = if (frame.size > 11) Ntg45TelemetrySanitizer.sanitizeFanLevel(byte(10) and 15) else null,
+            ecoOn = byte(9) and 32 != 0,
             leftTempC = temperature(7), rightTempC = temperature(8),
             leftLimit = limit(7), rightLimit = limit(8),
             fanLevel = Ntg45TelemetrySanitizer.sanitizeFanLevel(byte(9) and 15),
             rawHex = frame.take(32).joinToString(" ") { "%02X".format(it) },
-            verified = false)
+            verified = frame.size == 15 && FactoryMcuFrame.isValid(frame, 0x1c) &&
+                listOf(byte(7), byte(8)).all { it in 0..39 || it == 255 } &&
+                (byte(9) and 15) in 0..12 && (byte(10) and 15) in 0..12)
     }
 }

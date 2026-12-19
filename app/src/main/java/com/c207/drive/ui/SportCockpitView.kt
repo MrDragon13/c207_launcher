@@ -184,6 +184,6 @@ class SportCockpitView @JvmOverloads constructor(
         canvas.drawText(rpmLabel, cx, cy + radius * 0.70f, unitPaint)
 
         gearPaint.color = accentColor
-        canvas.drawText(gearText, cx, cy - radius * 0.32f, gearPaint)
+        canvas.drawText(gearText, cx, cy - radius * 0.51f, gearPaint)
     }
 }

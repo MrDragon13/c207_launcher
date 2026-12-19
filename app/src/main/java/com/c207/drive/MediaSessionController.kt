@@ -82,6 +82,10 @@ class MediaSessionController(
     fun isListenerGranted(): Boolean = listenerGranted
     fun activePackage(): String? = activeController?.packageName
 
+    fun play() {
+        activeController?.transportControls?.play()
+    }
+
     fun pause() {
         activeController?.transportControls?.pause()
     }

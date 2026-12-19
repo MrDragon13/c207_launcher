@@ -18,6 +18,13 @@ data class VehicleStatus(
     val batteryVoltage: Float? = null,
     val gearLabel: String? = null,
     val fuelPercent: Int? = null,
+    val rangeKm: Int? = null,
+    val smallLight: Boolean? = null,
+    val lowBeam: Boolean? = null,
+    val highBeam: Boolean? = null,
+    val autoHighBeam: Boolean? = null,
+    val leftTurn: Boolean? = null,
+    val rightTurn: Boolean? = null,
     val parkGear: Boolean? = null,
     val climate: ClimateState? = null
 ) {
@@ -27,7 +34,7 @@ data class VehicleStatus(
     val hasCarReadings: Boolean
         get() = displayRpm != null || (displaySpeed != null && !speedFromGps) ||
             coolantTempC != null || outsideTempC != null || batteryVoltage != null ||
-            gearLabel != null || fuelPercent != null || parkGear == true || (climate?.hasVerifiedReading() == true)
+            gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null || lowBeam != null || highBeam != null || parkGear == true || (climate?.hasVerifiedReading() == true)
 
     companion object {
         fun from(state: VehicleState, nowMs: Long = 0L): VehicleStatus = VehicleStatus(
@@ -47,6 +54,13 @@ data class VehicleStatus(
             batteryVoltage = state.batteryVoltage.value.takeIf { state.batteryVoltage.isUsable() },
             gearLabel = state.gearLabel.value.takeIf { state.gearLabel.isUsable() },
             fuelPercent = state.fuelPercent.value.takeIf { state.fuelPercent.isUsable() },
+            rangeKm = state.rangeKm.value.takeIf { state.rangeKm.isUsable() },
+            smallLight = state.lights.value.takeIf { state.lights.isUsable() },
+            lowBeam = state.lowBeam.value.takeIf { state.lowBeam.isUsable() },
+            highBeam = state.highBeam.value.takeIf { state.highBeam.isUsable() },
+            autoHighBeam = state.autoHighBeam.value.takeIf { state.autoHighBeam.isUsable() },
+            leftTurn = state.leftTurn.value.takeIf { state.leftTurn.isUsable() },
+            rightTurn = state.rightTurn.value.takeIf { state.rightTurn.isUsable() },
             parkGear = state.parkGear.value.takeIf { state.parkGear.isUsable() },
             climate = state.climate.value.takeIf { state.climate.isUsable() && it?.hasVerifiedReading() == true }
         )

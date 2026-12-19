@@ -31,6 +31,37 @@ class BroadcastSanitizerTest {
     }
 
     @Test
+    fun separatesOemMediaCodesFromAndroidKeysAndUnrelatedControls() {
+        val raw = BroadcastSanitizer.ACTION_CAN_KEY
+        assertEquals(HardwareMediaAction.NEXT, BroadcastSanitizer.mediaKey(raw, 2))
+        assertEquals(HardwareMediaAction.PREVIOUS, BroadcastSanitizer.mediaKey(raw, 3))
+        assertEquals(HardwareMediaAction.PLAY, BroadcastSanitizer.mediaKey(raw, 4))
+        assertEquals(HardwareMediaAction.TOGGLE, BroadcastSanitizer.mediaKey(raw, 6))
+        assertEquals(HardwareMediaAction.PAUSE, BroadcastSanitizer.mediaKey(raw, -75))
+        assertEquals(HardwareMediaAction.PAUSE, BroadcastSanitizer.mediaKey(raw, 181))
+        assertNull(BroadcastSanitizer.mediaKey(raw, 85)) // MCU RETURN
+        assertNull(BroadcastSanitizer.mediaKey(raw, 87)) // MCU SEARCH
+        assertNull(BroadcastSanitizer.mediaKey(raw, 88)) // MCU DUAL
+        val android = BroadcastSanitizer.ACTION_ZXW_KEY_EVT
+        assertEquals(HardwareMediaAction.TOGGLE, BroadcastSanitizer.mediaKey(android, 85))
+        assertEquals(HardwareMediaAction.NEXT, BroadcastSanitizer.mediaKey(android, 87))
+        assertEquals(HardwareMediaAction.PREVIOUS, BroadcastSanitizer.mediaKey(android, 88))
+    }
+
+    @Test
+    fun factoryKnobDirectionsAndRotationAreDistinct() {
+        assertEquals(KnobAction.LEFT, BroadcastSanitizer.knobAction(1))
+        assertEquals(KnobAction.RIGHT, BroadcastSanitizer.knobAction(2))
+        assertEquals(KnobAction.UP, BroadcastSanitizer.knobAction(3))
+        assertEquals(KnobAction.DOWN, BroadcastSanitizer.knobAction(4))
+        assertEquals(KnobAction.ENTER, BroadcastSanitizer.knobAction(5))
+        assertNull(BroadcastSanitizer.knobAction(6))
+        assertEquals(KnobAction.ROTATE_LEFT, BroadcastSanitizer.knobAction(7))
+        assertEquals(KnobAction.ROTATE_RIGHT, BroadcastSanitizer.knobAction(8))
+        assertNull(BroadcastSanitizer.knobAction(-1))
+    }
+
+    @Test
     fun capsCanBytesAndSanitizesLogs() {
         val big = ByteArray(512) { 0x5A }
         val capped = BroadcastSanitizer.sanitizeCanBytes(big)

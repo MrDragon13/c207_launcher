@@ -124,23 +124,6 @@
             android:drawablePadding="16px"
             android:paddingStart="26px"
             android:paddingEnd="26px" />
-        <Space android:layout_width="14px" android:layout_height="1px" />
-        <Button
-            android:tag="cockpit:quickAction|primary"
-            android:id="@+id/btnQuickDsp"
-            android:layout_width="0dp"
-            android:layout_height="116px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Приборка"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp"
-            android:drawableStart="@drawable/ic_quick_gauge"
-            android:drawablePadding="16px"
-            android:paddingStart="26px"
-            android:paddingEnd="26px" />
     </LinearLayout>
 
     <LinearLayout

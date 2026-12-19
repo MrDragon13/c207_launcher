@@ -102,6 +102,32 @@ class FactoryClimateTest {
     }
 
     @Test
+    fun capturedFactoryClimateFramesDecodeAndRejectCorruptChecksum() {
+        fun hex(s: String) = s.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+        val first = hex("F2 00 A1 0A 1C C0 11 0B 0D 16 16 00 00 00 23")
+        val second = hex("F2 00 A1 0A 1C C0 11 0D 0D 16 16 00 00 00 21")
+        val before = FactoryClimate.decode(first)!!
+        val after = FactoryClimate.decode(second)!!
+        assertTrue(before.verified)
+        assertTrue(after.verified)
+        assertEquals(21f, before.leftTempC)
+        assertEquals(22f, after.leftTempC)
+        assertEquals(22f, after.rightTempC)
+        assertEquals(6, after.fanLevel)
+        assertEquals(6, after.rightFanLevel)
+        assertTrue(after.rightFanAuto == true)
+        assertTrue(after.acOn == true)
+        assertTrue(after.fanAuto == true)
+        second[7] = 15
+        assertFalse(FactoryClimate.decode(second)!!.verified)
+        val repo = VehicleStateRepository { 1000L }
+        repo.onCanReading(CanReading.Raw(first))
+        assertEquals(SignalQuality.VALID, repo.currentState().climate.quality)
+        repo.onCanReading(CanReading.Raw(second))
+        assertEquals(21f, repo.currentState().climate.value!!.leftTempC)
+    }
+
+    @Test
     fun repositoryTracksFreshZeroVsMissingAndExpiresSignalsWithFakeClock() {
         var now = 10_000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
