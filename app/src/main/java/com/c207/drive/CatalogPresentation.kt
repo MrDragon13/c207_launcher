@@ -4,7 +4,6 @@ import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ListView
 import android.widget.TextView
 
 /** Keeps Classic's metrics and the same focusable views when restyling Modern. */
@@ -13,7 +12,6 @@ internal class CatalogPresentation(private val panel: View) {
     private val close = panel.findViewById<View>(R.id.btnCloseStartMenu)
     private val search = panel.findViewById<TextView>(R.id.etStartSearch)
     private val tabs = panel.findViewById<View>(R.id.catalogFilterBar)
-    private val list = panel.findViewById<ListView>(R.id.catalogRows)
     private val footer = panel.findViewById<TextView>(R.id.btnAllApps)
     private val metrics = listOf(
         panel to (1650 to 730),
@@ -24,7 +22,6 @@ internal class CatalogPresentation(private val panel: View) {
         footer to (null to 68)
     ).map { (view, size) -> Metrics(view, size.first, size.second) }
     private val originalPadding = panel.paddingLeft
-    private val originalDivider = list.dividerHeight
     private val originalElevation = panel.elevation
     private val originalLabelSizes = listOf(title, search, footer).associateWith { it.textSize }
     private val originalFooterPadding = footer.compoundDrawablePadding
@@ -34,7 +31,6 @@ internal class CatalogPresentation(private val panel: View) {
         metrics.forEach { it.apply(modern) }
         val padding = if (modern) 34 else originalPadding
         panel.setPadding(padding, padding, padding, padding)
-        list.dividerHeight = if (modern) 3 else originalDivider
         panel.elevation = if (modern) 18f else originalElevation
         val modernSizes = listOf(23f, 14f, 15f)
         listOf(title, search, footer).forEachIndexed { index, view ->

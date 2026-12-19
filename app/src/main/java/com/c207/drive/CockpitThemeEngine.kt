@@ -327,9 +327,19 @@ class CockpitThemeEngine(root: View) {
             setLayerInset(0, 385, 0, 8, 0)
         }
         "catalogTab" -> StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), catalogFocus(p, accent, 100f))
-            addState(intArrayOf(android.R.attr.state_selected), catalogFace(p, accent, 100f, 0.88f))
+            // Pill radius must fit inside the 48px tab row; 100f exceeded half the
+            // height, so the corners were clipped flat at the row edges.
+            addState(intArrayOf(android.R.attr.state_focused), catalogFocus(p, accent, 24f))
+            addState(intArrayOf(android.R.attr.state_selected), catalogFace(p, accent, 24f, 0.92f))
             addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+        }
+        // Large driver-facing app tiles: clear focused frame for knob/joystick,
+        // readable resting outline, warm accent for the selected card.
+        "catalogCard" -> StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), catalogFocus(p, accent, 20f))
+            addState(intArrayOf(android.R.attr.state_pressed), catalogFace(p, accent, 20f, 1.0f))
+            addState(intArrayOf(android.R.attr.state_selected), catalogFace(p, accent, 20f, 0.85f))
+            addState(intArrayOf(), catalogFace(p, accent, 20f, 0.30f))
         }
         "sceneChoice" -> StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), catalogFace(p, accent, 16f, 1f))

@@ -15,7 +15,8 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="56px"
-        android:gravity="center_vertical">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <TextView android:tag="cockpit:|primary"
             android:id="@+id/tvAppsTitle"
@@ -26,6 +27,27 @@
             android:textColor="@color/text_primary"
             android:textSize="19sp"
             android:textStyle="bold" />
+
+        <TextView android:tag="cockpit:|secondary"
+            android:id="@+id/tvCatalogPage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="14px"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <ImageButton android:tag="cockpit:catalogClose|icon"
+            android:id="@+id/btnCatalogSearchToggle"
+            android:layout_width="56px"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="@string/catalog_search"
+            android:focusable="true"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_catalog_search"
+            android:visibility="gone" />
 
         <ImageButton android:tag="cockpit:catalogClose|icon"
             android:id="@+id/btnCloseStartMenu"
@@ -52,21 +74,31 @@
         android:paddingEnd="18px"
         android:textColor="@color/text_primary"
         android:textColorHint="@color/text_secondary"
-        android:textSize="12sp" />
+        android:textSize="12sp"
+        android:visibility="gone" />
 
-    <HorizontalScrollView android:tag="cockpit:catalogTabsRule|"
-        android:id="@+id/catalogFilterBar"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="48px"
         android:layout_marginTop="12px"
-        android:scrollbars="none">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <LinearLayout
-            android:id="@+id/catalogFilters"
-            android:layout_width="wrap_content"
+            android:id="@+id/catalogFilterBar"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/catalogFilters"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal" />
+        </LinearLayout>
+    </LinearLayout>
 
     <LinearLayout android:id="@+id/catalogSort" android:layout_width="match_parent" android:layout_height="84px" android:orientation="horizontal" />
 
@@ -78,16 +110,23 @@
         android:orientation="vertical"
         android:visibility="gone" />
 
-    <ListView
-        android:id="@+id/catalogRows"
+    <GridView
+        android:id="@+id/catalogGrid"
         android:layout_width="match_parent"
         android:layout_height="0px"
         android:layout_marginTop="10px"
         android:layout_weight="1"
-        android:divider="@android:color/transparent"
-        android:dividerHeight="7px"
+        android:clipToPadding="false"
+        android:columnWidth="300px"
+        android:horizontalSpacing="14px"
         android:listSelector="@android:color/transparent"
-        android:scrollbarStyle="insideOverlay" />
+        android:numColumns="4"
+        android:paddingEnd="8px"
+        android:scrollbarStyle="insideInset"
+        android:scrollbars="vertical"
+        android:stretchMode="columnWidth"
+        android:verticalSpacing="14px"
+        android:visibility="gone" />
 
     <TextView android:tag="cockpit:|secondary"
         android:id="@+id/tvAppsEmpty"

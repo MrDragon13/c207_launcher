@@ -78,6 +78,37 @@ object AppDrawerCatalog {
     fun displayLabel(packageName: String, originalLabel: String): String =
         LABEL_OVERRIDES[packageName] ?: originalLabel
 
+    /** Short card captions: readable at a glance and never clipped in the 4-column grid. */
+    private val SHORT_LABELS = mapOf(
+        "ru.yandex.yandexnavi" to "Навигатор",
+        "ru.yandex.music" to "Музыка",
+        "ru.dublgis.dgismobile" to "2ГИС",
+        "com.google.android.apps.maps" to "Карты",
+        "com.google.android.deskclock" to "Часы",
+        "com.android.deskclock" to "Часы",
+        "com.google.android.calendar" to "Календарь",
+        "com.android.calendar" to "Календарь",
+        "com.android.messaging" to "Сообщения",
+        "com.android.dialer" to "Телефон",
+        "com.android.quicksearchbox" to "Поиск",
+        "com.android.camera2" to "Камера",
+        "com.android.camera" to "Камера",
+        "com.google.android.contacts" to "Контакты",
+        "com.android.contacts" to "Контакты",
+        "com.google.android.documentsui" to "Файлы",
+        "com.android.documentsui" to "Файлы",
+        "com.google.android.apps.photos" to "Галерея",
+        "com.android.gallery3d" to "Галерея",
+        "com.android.settings" to "Настройки",
+        "com.szchoiceway.customerui" to "Штатный экран",
+        "com.zjinnova.zlink" to "ZLink",
+        "com.tl.tpms" to "TPMS",
+        "com.szchoiceway.dsp" to "DSP"
+    )
+
+    fun shortLabel(packageName: String, displayLabel: String): String =
+        SHORT_LABELS[packageName] ?: displayLabel
+
     fun curate(raw: List<RawAppInfo>, showSystemApps: Boolean): List<CuratedAppEntry> {
         return raw
             .filter { it.packageName !in EXCLUDED_PACKAGES && (showSystemApps || it.packageName !in HIDDEN_BY_DEFAULT) }
