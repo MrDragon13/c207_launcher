@@ -1618,10 +1618,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSceneZoneLinks(state: ShellStateV3) {
-        val profile = presentedProfile(liveProfile(state.appliedSceneId), state.maximizedZoneId)
-        for ((zoneId, buttonId) in sceneZoneButtons) {
-            scenePickerPanel.findViewById<View>(buttonId).visibility =
-                if (profile.zones.any { it.id == zoneId }) View.VISIBLE else View.GONE
+        // Zone shortcut chips were removed from the picker header: the scene
+        // grid itself is the entry point, and zone actions remain reachable
+        // from the zone frames. Keep every chip hidden regardless of profile.
+        for ((_, buttonId) in sceneZoneButtons) {
+            scenePickerPanel.findViewById<View>(buttonId).visibility = View.GONE
         }
     }
 
