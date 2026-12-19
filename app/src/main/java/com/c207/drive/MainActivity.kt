@@ -1334,6 +1334,21 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, com.c207.drive.vdlab.VirtualDisplayLabActivity::class.java))
             }
         }
+        findViewById<Button>(R.id.btnToggleEvtCallbacks)?.apply {
+            val refresh = {
+                text = if (iEventServiceBridge.pushCallbacksEnabled) "CAN-колбэки: вкл" else "CAN-колбэки: выкл"
+            }
+            refresh()
+            setOnClickListener {
+                iEventServiceBridge.setPushCallbacksEnabled(!iEventServiceBridge.pushCallbacksEnabled)
+                refresh()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (iEventServiceBridge.pushCallbacksEnabled) "CAN-колбэки включены (диагностика)" else "CAN-колбэки выключены",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
         findViewById<View>(R.id.btnSaveDiagLog)?.setOnClickListener { exportDiagnostics(shareAfter = false) }
         findViewById<View>(R.id.btnShareDiagLog)?.setOnClickListener { exportDiagnostics(shareAfter = true) }
         btnToggleWifiAdb.setOnClickListener {

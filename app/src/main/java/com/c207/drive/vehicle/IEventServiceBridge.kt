@@ -54,6 +54,8 @@ class IEventServiceBridge(
         // once per Binder connection; stock UI re-registers when it starts.
         private const val TX_SET_DASHBOARD_CALLBACK = 120
         private const val TX_SET_AIR_DATA_CALLBACK = 153
+        private const val TX_SET_CAR_MEDIA_CALLBACK = 98
+        private const val TX_SET_KNOB_CALLBACK = 156
         private const val DESCRIPTOR_CALLBACK = "com.szchoiceway.eventcenter.ICallbackfn"
         private const val TX_NOTIFY_EVT = 1
 
@@ -103,7 +105,46 @@ class IEventServiceBridge(
 
     private val dashboardCallback = CallbackBinder("DASH")
     private val airDataCallback = CallbackBinder("AIRCB")
+    private val carMediaCallback = CallbackBinder("CARMEDIA")
+    private val knobCallback = CallbackBinder("KNOB")
     private var callbacksRegisteredFor: IBinder? = null
+
+    /**
+     * Registration is opt-in (Diagnostics toggle, off by default): the setters
+     * are single-slot, so enabling them displaces the stock holder until the
+     * stock UI re-registers. The shipped default behavior stays untouched.
+     */
+    @Volatile
+    var pushCallbacksEnabled: Boolean = false
+        private set
+
+    fun setPushCallbacksEnabled(enabled: Boolean) {
+        pushCallbacksEnabled = enabled
+        if (enabled) registerPushCallbacks() else unregisterPushCallbacks()
+    }
+
+    private fun unregisterPushCallbacks() {
+        val svc = binder ?: return
+        callbacksRegisteredFor = null
+        for (tx in intArrayOf(
+            TX_SET_DASHBOARD_CALLBACK, TX_SET_AIR_DATA_CALLBACK,
+            TX_SET_CAR_MEDIA_CALLBACK, TX_SET_KNOB_CALLBACK
+        )) {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DESCRIPTOR_SERVICE)
+                data.writeStrongBinder(null)
+                svc.transact(tx, data, reply, 0)
+                reply.readException()
+            } catch (t: Throwable) {
+                android.util.Log.w("C207EvtCb", "unregister tx=$tx failed", t)
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+        }
+    }
 
     /**
      * Registers dashboard/air-data push channels. These setters are single-slot:
@@ -111,6 +152,7 @@ class IEventServiceBridge(
      * connection and the stock UI re-registers its own callbacks when it starts.
      */
     private fun registerPushCallbacks() {
+        if (!pushCallbacksEnabled) return
         val svc = binder ?: return
         if (callbacksRegisteredFor === svc) return
         callbacksRegisteredFor = svc
@@ -132,6 +174,31 @@ class IEventServiceBridge(
         }
         register(TX_SET_DASHBOARD_CALLBACK, dashboardCallback, "dashboard")
         register(TX_SET_AIR_DATA_CALLBACK, airDataCallback, "airdata")
+        register(TX_SET_CAR_MEDIA_CALLBACK, carMediaCallback, "carmedia")
+        register(TX_SET_KNOB_CALLBACK, knobCallback, "knob")
+    }
+
+    // Polls the handful of SysVars that may mirror belt/park/selector state and
+    // logs only changes, so car-side tests need no repeated content queries.
+    private val watchedSysVars = listOf(
+        "KESAIWEI_RECORD_BELT",
+        "KESAIWEI_RECORD_PARK",
+        "KESAIWEI_CUR_SELECT_POSITION",
+        "KSW_DATA_SMALL_LIGHT_ON"
+    )
+    private val sysVarSeen = HashMap<String, Int>()
+    private val sysVarPoll = object : Runnable {
+        override fun run() {
+            if (!running) return
+            for (key in watchedSysVars) {
+                val value = SysVarProbe.readInt(context, key) ?: continue
+                if (sysVarSeen[key] != value) {
+                    sysVarSeen[key] = value
+                    android.util.Log.d("C207SysVar", "$key=$value")
+                }
+            }
+            main.postDelayed(this, 1500L)
+        }
     }
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -173,6 +240,8 @@ class IEventServiceBridge(
 
     fun start() {
         running = true
+        main.removeCallbacks(sysVarPoll)
+        main.postDelayed(sysVarPoll, 1500L)
         if (bound) return
         val intent = Intent(EVENT_ACTION).setPackage(EVENT_PKG)
         bound = runCatching {
@@ -184,6 +253,7 @@ class IEventServiceBridge(
     fun stop() {
         running = false
         main.removeCallbacks(retry)
+        main.removeCallbacks(sysVarPoll)
         if (bound) {
             runCatching { context.unbindService(connection) }
         }
