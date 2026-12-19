@@ -84,6 +84,7 @@ class VirtualDisplayZoneHost(
     private var inactiveBorderColor = Color.argb(68, 196, 167, 122)
     private var borderStrokePx = 2
     private var focusedZoneId: String? = null
+    private var placementSequence = 0L
     var borderAnimations = true
     private val zones = LinkedHashMap<String, ZoneHolder>()
 
@@ -150,6 +151,7 @@ class VirtualDisplayZoneHost(
         var pendingLaunch = false
         var lastError: String? = null
         var lastClosedError: String? = null
+        var lastPackage: String? = null
         var backPollToken = 0
 
         init {
@@ -167,6 +169,10 @@ class VirtualDisplayZoneHost(
                     surfaceW = w
                     surfaceH = h
                     ensureVirtualDisplay(this@ZoneHolder, holder, w, h)
+                    virtualDisplay?.let { vd ->
+                        runCatching { vd.setSurface(holder.surface) }
+                        invokeSetDisplayState(vd, true)
+                    }
                     if (pendingLaunch) {
                         val pkg = activePackage
                         val act = activeActivity
@@ -273,6 +279,7 @@ class VirtualDisplayZoneHost(
         val loc = IntArray(2)
         for ((id, holder) in zones) {
             if (holder.container.visibility != View.VISIBLE || holder.activePackage == null) continue
+            if (holder.checkedTask == null) continue
             holder.container.getLocationInWindow(loc)
             if (windowX >= loc[0] && windowX <= loc[0] + holder.container.width &&
                 windowY >= loc[1] && windowY <= loc[1] + holder.container.height
@@ -288,6 +295,7 @@ class VirtualDisplayZoneHost(
         activities: Map<String, String?> = emptyMap(),
         forceRelaunchZones: Set<String> = emptySet()
     ): Map<String, TaskPlacementResult> {
+        placementSequence++
         val parentLoc = IntArray(2)
         parentContainer.getLocationOnScreen(parentLoc)
         val offsetX = parentLoc[0]
@@ -321,24 +329,35 @@ class VirtualDisplayZoneHost(
             }
             val baseRelaunch = holder.activePackage != pkg ||
                 zoneId in forceRelaunchZones ||
-                (holder.displayId <= 0)
+                (holder.displayId <= 0 && holder.virtualDisplay == null)
             val wasGone = holder.container.visibility != View.VISIBLE
             val geometryChanged = holder.surfaceW != targetW || holder.surfaceH != targetH ||
                 holder.measured != bounds
-            // Re-verify live task & valid Surface instead of trusting stale checkedTask.
-            val liveTaskStillPresent = if (!baseRelaunch && !wasGone &&
-                holder.displayId > 0 && holder.surfaceView.holder.surface.isValid &&
-                holder.checkedTask != null && holder.lastError == null
-            ) {
-                tasksOnDisplay(holder.displayId)?.any {
-                    visibleTask(it) &&
-                        it.taskId == holder.checkedTask &&
-                        (it.baseActivity?.packageName == pkg || it.topActivity?.packageName == pkg)
-                } == true
-            } else false
-            val needsLaunch = baseRelaunch || (!wasGone && holder.checkedTask != null && !liveTaskStillPresent)
-            val keepVerified = liveTaskStillPresent && !needsLaunch && !geometryChanged
+            // Query the real task list instead of trusting stale checkedTask. A hidden VD
+            // (container GONE) is checked as well so waking it does not relaunch a live task.
+            var liveTask: android.app.ActivityManager.RunningTaskInfo? = null
+            var taskQueryFailed = false
+            if (!baseRelaunch && holder.displayId > 0) {
+                if (taskApi == null) {
+                    taskQueryFailed = true
+                } else {
+                    val tasks = tasksOnDisplay(holder.displayId)
+                    if (tasks == null) taskQueryFailed = true
+                    else liveTask = findTaskForPackage(tasks, pkg, holder.checkedTask)
+                }
+            }
+            val needsLaunch = when {
+                baseRelaunch -> true
+                holder.displayId <= 0 -> false
+                taskQueryFailed -> false
+                else -> liveTask == null
+            }
+            val keepVerified = !baseRelaunch && !wasGone && liveTask != null &&
+                liveTask.taskId == holder.checkedTask &&
+                !geometryChanged && holder.surfaceView.holder.surface.isValid &&
+                holder.lastError == null
             holder.activePackage = pkg
+            holder.lastPackage = pkg
             holder.activeActivity = activityName
             holder.lastBounds = Rect(bounds)
             holder.backPollToken++
@@ -360,9 +379,18 @@ class VirtualDisplayZoneHost(
                     runCatching { holder.virtualDisplay?.resize(targetW, targetH, densityDpi) }
                         .onFailure { holder.lastError = "resize:${it.javaClass.simpleName}" }
                 }
-                if (needsLaunch || wasGone) {
-                    launchOnDisplay(holder, pkg, activityName)
+                if (needsLaunch) {
+                    if (holder.surfaceView.holder.surface.isValid) {
+                        holder.pendingLaunch = false
+                        launchOnDisplay(holder, pkg, activityName)
+                    } else {
+                        // Surface was temporarily destroyed while the VD stayed alive:
+                        // launch as soon as SurfaceHolder reports a valid surface.
+                        holder.pendingLaunch = true
+                        true
+                    }
                 } else {
+                    holder.pendingLaunch = false
                     true
                 }
             } else {
@@ -417,7 +445,8 @@ class VirtualDisplayZoneHost(
 
     fun isZoneVisible(zoneId: String, packageName: String): Boolean {
         val holder = zones[zoneId] ?: return false
-        return holder.container.visibility == View.VISIBLE && holder.activePackage == packageName
+        return holder.container.visibility == View.VISIBLE && holder.activePackage == packageName &&
+            holder.checkedTask != null
     }
 
     fun visibleZones(expected: Map<String, Pair<String, Rect>>): Set<String> =
@@ -500,7 +529,7 @@ class VirtualDisplayZoneHost(
     fun closeZoneExplicit(zoneId: String): Boolean {
         val holder = zones[zoneId] ?: return false
         if (holder.container.visibility != View.VISIBLE && holder.activePackage == null) return false
-        holder.lastError = null
+        // Keep lastError so closeZone copies it into lastClosedError for diagnostics.
         closeZone(holder)
         return true
     }
@@ -522,37 +551,94 @@ class VirtualDisplayZoneHost(
     private fun visibleTask(task: android.app.ActivityManager.RunningTaskInfo): Boolean =
         task.topActivity != null && runCatching { task.javaClass.getField("isVisible").getBoolean(task) }.getOrDefault(true)
 
+    private fun taskMatchesPackage(task: android.app.ActivityManager.RunningTaskInfo, pkg: String): Boolean =
+        task.baseActivity?.packageName == pkg || task.topActivity?.packageName == pkg
+
+    /**
+     * Locates a live task for the package on the given display. Prefers the previously
+     * verified taskId and an isVisible task; on a hidden VirtualDisplay the platform may
+     * report isVisible=false even though the task is alive, so topActivity match is accepted.
+     */
+    private fun findTaskForPackage(
+        tasks: List<android.app.ActivityManager.RunningTaskInfo>,
+        pkg: String,
+        preferredTaskId: Int?
+    ): android.app.ActivityManager.RunningTaskInfo? {
+        val visible = tasks.filter { visibleTask(it) && taskMatchesPackage(it, pkg) }
+        val present = tasks.filter { it.topActivity != null && taskMatchesPackage(it, pkg) }
+        val pool = if (visible.isNotEmpty()) visible else present
+        if (preferredTaskId != null) pool.firstOrNull { it.taskId == preferredTaskId }?.let { return it }
+        return pool.firstOrNull()
+    }
+
     // Confirm the task, package and measured host separately from submitting startActivity.
     fun awaitPlacement(requests: Map<String, TaskPlacementResult>, current: () -> Boolean, done: (Boolean) -> Unit) {
+        val token = placementSequence
         val deadline = SystemClock.uptimeMillis() + 6000L
         fun checkPlacement() {
+            if (token != placementSequence) { android.util.Log.d("ZoneHost", "Superseded placement"); return }
             if (!current()) { android.util.Log.d("ZoneHost", "Superseded placement"); return }
             var pending = false
             var failed = false
+            val now = SystemClock.uptimeMillis()
             for ((id, request) in requests) {
                 val h = zones[id]
                 if (h == null || h.activePackage != request.packageName) { failed = true; continue }
+                val surfaceValid = h.surfaceView.holder.surface.isValid &&
+                    h.surfaceView.width > 0 && h.surfaceView.height > 0
                 val loc = IntArray(2)
                 h.surfaceView.getLocationOnScreen(loc)
-                val rect = Rect(loc[0], loc[1], loc[0]+h.surfaceView.width, loc[1]+h.surfaceView.height)
-                val task = if (h.displayId > 0 && h.surfaceView.holder.surface.isValid && !h.pendingLaunch)
-                    tasksOnDisplay(h.displayId)?.firstOrNull {
-                        visibleTask(it) && (it.baseActivity?.packageName == request.packageName || it.topActivity?.packageName == request.packageName)
-                    } else null
+                val rect = Rect(loc[0], loc[1], loc[0] + h.surfaceView.width, loc[1] + h.surfaceView.height)
+                val surfaceReady = surfaceValid && !h.pendingLaunch &&
+                    h.displayId > 0 && h.container.visibility == View.VISIBLE
+                var queryReason: String? = null
+                var task: android.app.ActivityManager.RunningTaskInfo? = null
+                if (surfaceReady) {
+                    if (taskApi == null) {
+                        queryReason = "task_api_unavailable"
+                    } else {
+                        val tasks = tasksOnDisplay(h.displayId)
+                        if (tasks == null) queryReason = "task_query_failed"
+                        else task = findTaskForPackage(tasks, request.packageName, request.taskId ?: h.checkedTask)
+                    }
+                }
                 if (task != null && rect == request.requested) {
                     android.util.Log.d("ZoneHost", "Verified $id on display ${h.displayId}")
                     h.checkedTask = task.taskId
                     h.measured = rect
                     h.lastError = null
-                } else if (request.phase == PlacementPhase.FAILED || SystemClock.uptimeMillis() >= deadline) {
+                } else if (request.phase == PlacementPhase.FAILED) {
                     h.checkedTask = null
-                    h.lastError = h.lastError ?: "placement_timeout"
+                    h.measured = null
+                    h.lastError = h.lastError ?: "launch_failed"
                     failed = true
-                } else pending = true
+                } else if (queryReason == "task_api_unavailable") {
+                    h.checkedTask = null
+                    h.measured = null
+                    h.lastError = queryReason
+                    failed = true
+                } else if (now >= deadline) {
+                    h.checkedTask = null
+                    h.measured = null
+                    h.lastError = when {
+                        h.displayId <= 0 || h.pendingLaunch || !surfaceValid -> "surface_unavailable"
+                        queryReason != null -> queryReason
+                        task == null -> "task_missing"
+                        rect != request.requested -> "geometry_mismatch"
+                        else -> "placement_timeout"
+                    }
+                    failed = true
+                } else {
+                    pending = true
+                }
             }
             if (pending) parentContainer.postDelayed({ checkPlacement() }, 110L)
             else {
-                if (failed) requests.keys.mapNotNull(zones::get).filter { it.checkedTask == null }.forEach { closeZone(it, notify = false) }
+                if (failed) {
+                    requests.values.mapNotNull { zones[it.zoneId] }
+                        .filter { it.checkedTask == null && it.activePackage == requests[it.zoneId]?.packageName }
+                        .forEach { closeZone(it, notify = false) }
+                }
                 done(!failed)
             }
         }
@@ -563,25 +649,31 @@ class VirtualDisplayZoneHost(
         if (zones.isEmpty()) return "VD: none"
         return zones.values.joinToString(" | ") { h ->
             val vis = if (h.container.visibility == View.VISIBLE) "VIS" else "HIDE"
-            val err = h.lastError ?: h.lastClosedError
+            val err = h.lastError ?: if (h.activePackage == null) h.lastClosedError else null
             val errPart = if (err != null) ",err=$err" else ""
             "${h.zoneId}:VD#${h.displayId}($vis,${h.activePackage ?: "-"},${h.surfaceW}x${h.surfaceH}$errPart)"
         }
     }
 
     fun lastPlacementResult(zoneId: String? = null): TaskPlacementResult? {
-        val holder = (zoneId?.let { zones[it] } ?: zones.values.firstOrNull { it.activePackage != null })
+        val holder = (zoneId?.let { zones[it] }
+            ?: zones.values.firstOrNull { it.activePackage != null }
+            ?: zones.values.firstOrNull { it.lastError != null || it.lastClosedError != null }
+            ?: zones.values.firstOrNull())
             ?: return null
-        val pkg = holder.activePackage ?: return null
+        val pkg = holder.activePackage ?: holder.lastPackage ?: return null
         val bounds = holder.lastBounds ?: Rect()
+        val err = holder.lastError ?: if (holder.activePackage == null) holder.lastClosedError else null
+        val closed = holder.activePackage == null
         return TaskPlacementResult(
             zoneId = holder.zoneId,
             packageName = pkg,
             taskId = holder.checkedTask, requested = bounds, observed = holder.measured,
-            observedWindowingMode = null, success = holder.checkedTask != null && holder.lastError == null,
-            error = holder.lastError,
+            observedWindowingMode = null, success = holder.checkedTask != null && err == null && !closed,
+            error = err,
             phase = when {
-                holder.lastError != null -> PlacementPhase.DEGRADED
+                closed && err != null -> PlacementPhase.FAILED
+                err != null -> PlacementPhase.DEGRADED
                 holder.checkedTask != null -> PlacementPhase.VERIFIED
                 else -> PlacementPhase.PENDING
             }

@@ -109,9 +109,16 @@ class MainActivity : AppCompatActivity() {
     private var lastThirdPartyMediaActive: Boolean? = null
     private var sportCockpitVisible = false
     private var nightDriveVisible = false
-    private data class NavigationGestureReturn(val sceneId: String, val previousMaximized: String?, val visibleZones: Set<String>)
+    private data class NavigationGestureReturn(
+        val sceneId: String,
+        val previousMaximized: String?,
+        val visibleZones: Set<String>,
+        val focusZoneId: String
+    )
     private var navigationGestureReturn: NavigationGestureReturn? = null
     private var navigationGestureRestoring = false
+    private var navigationGestureEntering = false
+    private var pendingGestureClearGeneration: Long? = null
     private var pendingImportRollback: DriveSettings? = null
     private var gestureConsumed = false
     private val twoFingerSwipe = com.c207.drive.ui.TwoFingerSwipeDetector(180f)
@@ -468,10 +475,23 @@ class MainActivity : AppCompatActivity() {
                         snapBackHandler.post { if (!isDestroyed) recreate() }
                     }
                 }
+                val committed = state.transactionPhase == TransactionPhase.COMMITTED
+                val gestureEntering = navigationGestureEntering
+                navigationGestureEntering = false
                 if (navigationGestureRestoring) {
-                    if (state.transactionPhase == TransactionPhase.COMMITTED) navigationGestureReturn = null
+                    if (committed) navigationGestureReturn = null
                     navigationGestureRestoring = false
-                } else if (state.transactionPhase != TransactionPhase.COMMITTED && state.maximizedZoneId != "nav") {
+                    pendingGestureClearGeneration = null
+                } else {
+                    if (pendingGestureClearGeneration == state.transactionGeneration) {
+                        pendingGestureClearGeneration = null
+                        if (committed) navigationGestureReturn = null
+                    }
+                    if (!committed && state.maximizedZoneId != "nav") {
+                        navigationGestureReturn = null
+                    }
+                }
+                if (gestureEntering && !committed && state.maximizedZoneId != "nav") {
                     navigationGestureReturn = null
                 }
             }
@@ -810,7 +830,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_BACK -> if (cockpitStore.onBackPressed()) return true
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 if ((event?.repeatCount ?: 0) > 0) return true
                 if (handleHardwareMedia(keyCode, "android")) return true
@@ -2821,7 +2840,10 @@ class MainActivity : AppCompatActivity() {
             else state.maximizedZoneId != zoneId
         ) return CommandProgress.BLOCKED
 
-        cockpitStore.dispatch(ShellEvent.FocusZone(zoneId))
+        val restoredFocus = if (navigationGestureRestoring) {
+            navigationGestureReturn?.focusZoneId?.takeIf { id -> profile.zones.any { it.id == id } }
+        } else null
+        cockpitStore.dispatch(ShellEvent.FocusZone(restoredFocus ?: zoneId))
         val generation = cockpitStore.dispatch(ShellEvent.SelectScene(profile.id)).transactionGeneration
         val command = if (maximize) CockpitCommand.MaximizeZone(zoneId) else CockpitCommand.RestoreZone(zoneId)
         applySceneV3(profile.id, generation, null, command)
@@ -2864,9 +2886,22 @@ class MainActivity : AppCompatActivity() {
     ): Unit = traceScene("C207.scene.apply") {
         initialSceneDispatched = true
         val state = cockpitStore.state
+        // Gesture history lives only for the gesture-driven Maximize/Restore pair.
+        // A manual scene switch (including re-selecting the same scene), ReturnToMusic,
+        // or an explicit zone-action maximize/collapse invalidates the snapshot — but
+        // only after the new transaction commits, so a failure keeps rollback possible.
+        val explicitGestureInvalidation = when (origin) {
+            is CockpitCommand.SwitchScene, is CockpitCommand.ReturnToMusic -> true
+            is CockpitCommand.MaximizeZone -> !navigationGestureEntering
+            is CockpitCommand.RestoreZone -> !navigationGestureRestoring
+            else -> false
+        }
         if (origin !is CockpitCommand.MaximizeZone && origin !is CockpitCommand.RestoreZone && state.appliedSceneId != sceneId) {
             navigationGestureReturn = null
             navigationGestureRestoring = false
+            pendingGestureClearGeneration = null
+        } else if (explicitGestureInvalidation) {
+            pendingGestureClearGeneration = generation
         }
         val maximizeZone = when (origin) {
             is CockpitCommand.MaximizeZone -> origin.zoneId
@@ -2953,16 +2988,25 @@ class MainActivity : AppCompatActivity() {
         }
         val previousVisible = if (useVirtualDisplay) previousWindows.filterKeys { it in vdHost.visibleZones(previousWindows) } else freeformTasks.visibleSceneWindows(previousWindows)
         val previous = if (directZone != null) previousVisible else previousWindows
+        // Temporary cover Music is deliberately excluded from settings.activeZoneApps;
+        // treat it as configured-active so explicit launches/restores do not drop it.
+        val configuredActiveZones = settings.activeZoneApps +
+            if (temporaryMusicSceneId == profile.id) setOf("media") else emptySet()
         val expected = when {
-            navigationGestureRestoring && temporaryLayout -> configuredWindows.filterKeys {
-                it in navigationGestureReturn?.visibleZones.orEmpty()
+            navigationGestureRestoring && temporaryLayout -> {
+                val snapshotted = configuredWindows.filterKeys {
+                    it in navigationGestureReturn?.visibleZones.orEmpty()
+                }
+                // Empty snapshot (nothing verified visible at gesture time): fall back
+                // to the full configured layout instead of committing an empty scene.
+                snapshotted.ifEmpty { configuredWindows }
             }
             directZone != null -> configuredWindows.filterKeys { it == directZone || it in previous }
             explicitTargetZone != null -> configuredWindows.filterKeys {
-                it == explicitTargetZone || it in previousVisible || it in settings.activeZoneApps
+                it == explicitTargetZone || it in previousVisible || it in configuredActiveZones
             }
             else -> configuredWindows.filterKeys {
-                (it == "nav" && !temporaryLayout) || it in previousVisible || it in settings.activeZoneApps
+                (it == "nav" && !temporaryLayout) || it in previousVisible || it in configuredActiveZones
             }
         }
         val focusZone = directZone ?: cockpitStore.state.activeZoneId.takeIf { it in expected }
@@ -3105,7 +3149,8 @@ class MainActivity : AppCompatActivity() {
                         lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
                         customPrimaryPercent = draft?.primaryPercent?.takeIf { profile.id == BuiltInProfiles.ID_CUSTOM }
                             ?: settings.customPrimaryPercent,
-                        activeZoneApps = expected.keys.toSet()
+                        // Mirror the VirtualDisplay path: temporary cover Music stays out.
+                        activeZoneApps = if (temporaryMusicSceneId == profile.id) expected.keys - "media" else expected.keys.toSet()
                     )
                     settingsStore.save(settings)
                 }
@@ -3186,7 +3231,14 @@ class MainActivity : AppCompatActivity() {
     private fun presentedProfile(profile: WorkspaceProfile, maximizedZoneId: String?): WorkspaceProfile {
         val zone = (profile.zones.firstOrNull { it.id == maximizedZoneId }
             ?: if (maximizedZoneId == "nav" && navigationGestureReturn?.sceneId == profile.id) {
-                settings.profile(BuiltInProfiles.ID_FOCUS_100).zones.firstOrNull { it.id == "nav" }
+                // Scenes without a nav zone (e.g. media_100) reuse this scene's own
+                // configured navigator at 100%, not the Focus scene's navigator.
+                val navPackage = settings.sceneContent(profile.id).navPackage
+                com.c207.drive.core.model.ZoneSpec(
+                    id = "nav",
+                    fractionPercent = 100,
+                    content = ContentSpec.AndroidApp(navPackage)
+                )
             } else null)
             ?: return profile
         return profile.copy(zones = listOf(zone.copy(fractionPercent = 100)))
@@ -4229,13 +4281,19 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         if (state.windowChangesSuspended || waitingForDisplayReturn || state.isSceneTransitionActive) return
         if (towardsMap) {
+            // Repeated right-swipe while already on the gesture-maximized map must not
+            // overwrite the original snapshot; manual 100% map (ID_FOCUS_100) creates none.
             if (state.appliedSceneId == BuiltInProfiles.ID_FOCUS_100 || state.maximizedZoneId == "nav") return
             val windows = expectedSceneWindows(presentedProfile(liveProfile(state.appliedSceneId), state.maximizedZoneId))
             val visible = if (useVirtualDisplay) vdHost.visibleZones(windows) else freeformTasks.visibleSceneWindows(windows).keys
-            navigationGestureReturn = NavigationGestureReturn(state.appliedSceneId, state.maximizedZoneId, visible.toSet())
+            navigationGestureReturn = NavigationGestureReturn(
+                state.appliedSceneId, state.maximizedZoneId, visible.toSet(), state.activeZoneId
+            )
             navigationGestureRestoring = false
+            navigationGestureEntering = true
             if (commandRouter.dispatch(CockpitCommand.MaximizeZone("nav")).progress == CommandProgress.BLOCKED) {
                 navigationGestureReturn = null
+                navigationGestureEntering = false
             }
         } else {
             val previous = navigationGestureReturn ?: return
