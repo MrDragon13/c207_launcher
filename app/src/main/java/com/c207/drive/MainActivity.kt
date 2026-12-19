@@ -3835,6 +3835,10 @@ class MainActivity : AppCompatActivity() {
         btnCatalogSearchToggle.visibility =
             if (browsing && zone == null) View.VISIBLE else View.GONE
         etStartSearch.visibility = if (browsing && catalogSearchOpen) View.VISIBLE else View.GONE
+        // The whole tabs row collapses when there is nothing to show; an empty
+        // 48px container used to leave a dead band above the quick grid.
+        startMenuPanel.findViewById<View>(R.id.catalogTabsRow).visibility =
+            if (browsing && zone == null) View.VISIBLE else View.GONE
         startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility =
             if (browsing && zone == null) View.VISIBLE else View.GONE
         tvCatalogPage.visibility = if (browsing && !catalogSearchOpen) View.VISIBLE else View.GONE
@@ -3960,7 +3964,7 @@ class MainActivity : AppCompatActivity() {
                         isAllCaps = false
                         text = AppDrawerCatalog.shortLabel(app.packageName, app.displayLabel)
                         contentDescription = app.displayLabel + " · открыть; удержание — выбрать зону"
-                        textSize = 16f
+                        textSize = 17f
                         gravity = Gravity.CENTER
                         // Stock minHeight + font padding clipped the caption at the
                         // bottom of a 3-row tile; the tile itself owns its size.
@@ -3969,7 +3973,7 @@ class MainActivity : AppCompatActivity() {
                         setPadding(10, 8, 10, 6)
                         compoundDrawablePadding = 8
                         val icon = runCatching { packageManager.getApplicationIcon(app.packageName).mutate() }.getOrNull()
-                        icon?.setBounds(0, 0, 84, 84)
+                        icon?.setBounds(0, 0, 104, 104)
                         setCompoundDrawables(null, icon, null, null)
                         setTextColor(themeEngine.styledColor("primary", getColor(R.color.text_primary)))
                         themeEngine.styleControl(this, "quickAction", R.drawable.bg_tile_oem)
