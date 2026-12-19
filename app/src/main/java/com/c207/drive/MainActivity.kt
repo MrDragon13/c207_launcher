@@ -3768,6 +3768,9 @@ class MainActivity : AppCompatActivity() {
         val sorted = AppDrawerCatalog.sortApps(eligible, settings.catalogSort, settingsStore.recentApps(),
             eligible.associate { it.packageName to settingsStore.appUseCount(it.packageName) }, settingsStore.pinnedApps(defaultPinnedApps()))
         val items = if (browsing) sorted else sorted.take(6)
+        // Sort tabs belong to every catalog context (quick grid, full list,
+        // search results, zone picker) and drive all of them, quick 6 included.
+        startMenuPanel.findViewById<View>(R.id.catalogSort).visibility = View.VISIBLE
         renderCatalogSort()
         startMenuPanel.findViewById<TextView>(R.id.tvAppsTitle).text = when {
             zone != null -> getString(R.string.catalog_for_zone, getString(catalogZoneLabel(zone)))
@@ -3866,6 +3869,13 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 isSelected = settings.catalogSort == sort
                 textSize = 16f
+                // Stock Button minHeight (48dp) exceeds the 72px tab row and clips
+                // the text vertically; the row owns the height, so opt out.
+                minimumHeight = 0
+                includeFontPadding = false
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, 0, 0, 0)
+                setTextColor(getColor(if (isSelected) R.color.text_primary else R.color.text_secondary))
                 themeEngine.styleControl(this, "catalogTab", R.drawable.bg_tile_oem)
                 setOnClickListener {
                     settings = settings.copy(catalogSort = sort)
@@ -3931,6 +3941,10 @@ class MainActivity : AppCompatActivity() {
                 textSize = if (settings.cockpitTheme == CockpitTheme.MODERN) 13f else 11f
                 isAllCaps = false
                 isSelected = selected
+                // Same stock minHeight trap as the sort tabs: 48dp > 48px row clips text.
+                minimumHeight = 0
+                includeFontPadding = false
+                gravity = android.view.Gravity.CENTER
                 setPadding(18, 0, 18, 0)
                 themeEngine.styleControl(this, "catalogTab", R.drawable.bg_dock_item_v3)
                 setOnClickListener { select(); refreshAppCatalog() }

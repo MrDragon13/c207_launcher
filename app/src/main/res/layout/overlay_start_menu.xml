@@ -68,7 +68,7 @@
             android:orientation="horizontal" />
     </HorizontalScrollView>
 
-    <LinearLayout android:id="@+id/catalogSort" android:layout_width="match_parent" android:layout_height="72px" android:orientation="horizontal" />
+    <LinearLayout android:id="@+id/catalogSort" android:layout_width="match_parent" android:layout_height="84px" android:orientation="horizontal" />
 
     <LinearLayout
         android:id="@+id/catalogQuickGrid"
