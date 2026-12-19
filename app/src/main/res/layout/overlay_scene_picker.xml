@@ -19,22 +19,6 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView android:tag="cockpit:|primary"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Сцена"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-        </LinearLayout>
-
         <Button android:tag="cockpit:capsule|secondary"
             android:id="@+id/btnSceneNavActions"
             style="@style/Widget.AppCompat.Button.Borderless"

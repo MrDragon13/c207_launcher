@@ -12,37 +12,10 @@
     android:padding="28px"
     android:visibility="gone">
 
+    <!-- 6 semantic tabs, close at the right end of the same row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView android:tag="cockpit:|primary"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Настройки E Coupé"
-            android:textColor="@color/text_primary"
-            android:textSize="20sp"
-            android:textStyle="bold" />
-
-        <ImageButton android:tag="cockpit:catalogClose|icon"
-            android:id="@+id/btnCloseSettingsV3"
-            android:layout_width="56px"
-            android:layout_height="56px"
-            android:background="@drawable/bg_tile_oem"
-            android:contentDescription="Close"
-            android:focusable="true"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_close" />
-    </LinearLayout>
-
-    <!-- 6 semantic tabs -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="18px"
         android:orientation="horizontal">
 
         <Button android:tag="cockpit:catalogTab|primary"
@@ -121,6 +94,17 @@
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
+
+        <ImageButton android:tag="cockpit:catalogClose|icon"
+            android:id="@+id/btnCloseSettingsV3"
+            android:layout_width="64px"
+            android:layout_height="64px"
+            android:layout_marginStart="10px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="Close"
+            android:focusable="true"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
     </LinearLayout>
 
     <FrameLayout
