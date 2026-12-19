@@ -3694,7 +3694,10 @@ class MainActivity : AppCompatActivity() {
         renderedNativeMedia = state
         musicPreviewCallback?.invoke()
         val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
-        val textMode = if (previous == null) MotionMode.OFF else mode
+        // The artwork choreography always runs at the user's own setting: the
+        // adaptive load policy must not silently cut it to a short fade.
+        val artworkMode = cockpitStore.state.motionMode
+        val textMode = if (previous == null) MotionMode.OFF else artworkMode
         if (previous?.title != state.title) motion.transitionMediaText(tvTitle, state.title, textMode)
         if (previous?.subtitle != state.subtitle) motion.transitionMediaText(tvArtist, state.subtitle, textMode)
         if (previous == null || previous.cover !== state.cover) {
@@ -3706,16 +3709,16 @@ class MainActivity : AppCompatActivity() {
             if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1450L)
             val centered = ivModernAlbum.isShown
             val newCover = state.cover
-            if (!centered && mode == MotionMode.FULL && !settings.blurMusicArtwork &&
+            if (!centered && artworkMode == MotionMode.FULL && !settings.blurMusicArtwork &&
                 ivCover.isShown && oldBackgroundBitmap != null && newCover != null
             ) {
                 // Owner configuration (full-bleed cover, no permanent blur): the
-                // dedicated 1s choreography on the backdrop layer.
+                // dedicated choreography on the backdrop layer.
                 val oldSoft = softArtworkCache?.takeIf { it.first === oldBackgroundBitmap }?.second
                     ?: blurAlbumBackdrop(oldBackgroundBitmap)
                 val newSoft = blurAlbumBackdrop(newCover)
                 softArtworkCache = newCover to newSoft
-                motion.transitionBackdropArtwork(ivCover, oldBackgroundBitmap, oldSoft, newCover, newSoft, mode)
+                motion.transitionBackdropArtwork(ivCover, oldBackgroundBitmap, oldSoft, newCover, newSoft, artworkMode)
             } else {
                 val softFocus = if (mode == MotionMode.FULL &&
                     ((centered && oldAlbum != null) ||
@@ -3794,9 +3797,8 @@ class MainActivity : AppCompatActivity() {
         val oldSoft = blurAlbumBackdrop(old)
         val newSoft = blurAlbumBackdrop(new)
         android.util.Log.d("C207Demo", "policyMode=$mode hue=$demoHue slow=3000ms")
-        // Design review runs the full choreography even if the load policy would
-        // reduce it; an explicit user REDUCED/OFF setting is still respected.
-        val reviewMode = if (cockpitStore.state.motionMode == MotionMode.FULL) MotionMode.FULL else mode
+        // Same rule as production: the user's own setting, no adaptive downgrade.
+        val reviewMode = cockpitStore.state.motionMode
         if (reviewMode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 3100L)
         motion.transitionBackdropArtwork(ivCover, old, oldSoft, new, newSoft, reviewMode, durationMs = 3000L)
         motion.transitionMediaText(tvTitle, "Демо ${demoHue.toInt()}°", mode)
