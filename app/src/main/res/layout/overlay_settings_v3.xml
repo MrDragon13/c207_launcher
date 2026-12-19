@@ -202,6 +202,7 @@
                 android:text="Предпросмотр обновляется сразу; нажмите «Применить», чтобы сохранить тему и режим."
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12px" android:orientation="horizontal"><Button android:tag="cockpit:quickAction|primary" android:id="@+id/btnToggleAccent" android:layout_width="0dp" android:layout_height="82px" android:layout_weight="1" android:background="@drawable/bg_tile_oem" android:focusable="true" android:text="Акцент" android:textAllCaps="false" android:textColor="@color/text_primary" android:textSize="16sp" /></LinearLayout>
         </LinearLayout>
 
         <!-- 2. Музыка (4 независимых переключателя + живое превью) -->
@@ -414,6 +415,9 @@
                 android:text="Выбор лаунчера HOME выполняется штатным диалогом Android. Заводской лаунчер не отключается."
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
+            <Switch android:id="@+id/switchPreferredWifiAuto" android:layout_width="match_parent"
+                android:layout_height="72px" android:text="Подключать iPhone 16 pro при запуске"
+                android:textColor="@color/text_primary" android:textSize="14sp" />
         </LinearLayout>
 
         <!-- 4. Автомобиль -->
@@ -522,7 +526,7 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_oem"
                     android:focusable="true"
-                    android:text="Проверить APK в Download"
+                    android:text="Установить обновление…"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />

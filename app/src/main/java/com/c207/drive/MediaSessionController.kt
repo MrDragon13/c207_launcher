@@ -92,8 +92,20 @@ class MediaSessionController(
         else c.transportControls.play()
     }
 
-    fun next() { activeController?.transportControls?.skipToNext() }
-    fun prev() { activeController?.transportControls?.skipToPrevious() }
+    fun next() { skip(true) }
+    fun prev() { skip(false) }
+
+    private fun skip(forward: Boolean) {
+        val controller = activeController ?: return
+        val action = if (forward) PlaybackState.ACTION_SKIP_TO_NEXT else PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        if ((controller.playbackState?.actions ?: 0L) and action != 0L) {
+            if (forward) controller.transportControls.skipToNext() else controller.transportControls.skipToPrevious()
+        } else {
+            val key = if (forward) android.view.KeyEvent.KEYCODE_MEDIA_NEXT else android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+            controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key))
+        }
+    }
     fun sendLike() { likeAction?.let { activeController?.transportControls?.sendCustomAction(it, null) } }
     fun sendDislike() { dislikeAction?.let { activeController?.transportControls?.sendCustomAction(it, null) } }
 

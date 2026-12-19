@@ -96,6 +96,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var eventBridge: EventCenterBridge
+    private val updateFilePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) verifyAndInstallSelectedApk(uri)
+    }
+    private lateinit var preferredWifi: com.c207.drive.system.PreferredWifiController
+    private var preferredWifiStatus = "Открыть Wi-Fi"
+    private var refreshQuickBrightness: (() -> Unit)? = null
     private val deviceWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private lateinit var telemetryController: TelemetryController
@@ -103,6 +109,11 @@ class MainActivity : AppCompatActivity() {
     private var lastThirdPartyMediaActive: Boolean? = null
     private var sportCockpitVisible = false
     private var nightDriveVisible = false
+    private data class NavigationGestureReturn(val sceneId: String, val previousMaximized: String?, val visibleZones: Set<String>)
+    private var navigationGestureReturn: NavigationGestureReturn? = null
+    private var navigationGestureRestoring = false
+    private var pendingImportRollback: DriveSettings? = null
+    private var gestureConsumed = false
     private val twoFingerSwipe = com.c207.drive.ui.TwoFingerSwipeDetector(180f)
     private val threeFingerSwipeDown = com.c207.drive.ui.ThreeFingerSwipeDownDetector(140f)
 
@@ -220,7 +231,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDockTrack: TextView
     private lateinit var tvDockArtist: TextView
     private lateinit var btnDockPlayPause: ImageButton
-    private lateinit var btnToggleMotionMode: Button
     private lateinit var tvTargetPickerPackage: TextView
 
     // Companion & Cockpit Views
@@ -356,7 +366,9 @@ class MainActivity : AppCompatActivity() {
         taskController = FreeformTaskController()
         zoneFrameOverlay = ZoneFrameOverlay(this)
         veilOverlay = ZoneTransitionVeilOverlay(this)
-        overlayHost = ShellOverlayWindowHost(this, ::handlePanelBackKey, ::returnKeyboardToWorkspace)
+        overlayHost = ShellOverlayWindowHost(this, ::handlePanelBackKey, ::returnKeyboardToWorkspace,
+            onBackLongPressed = { openPanelFromDock(dockApps, CockpitCommand.OpenApplications) },
+            onMediaKey = { handleHardwareMedia(it, "android") })
         oemGate = OemActionGate(this)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
@@ -427,7 +439,6 @@ class MainActivity : AppCompatActivity() {
                 findViewById(R.id.btnOpenSceneEditorFromPicker),
                 btnToggleAccent,
                 findViewById(R.id.btnQuickScreenOff),
-                btnToggleMotionMode,
                 findViewById(R.id.btnQuickDsp),
                 findViewById(R.id.btnOpenAllSettings)
             )
@@ -446,6 +457,24 @@ class MainActivity : AppCompatActivity() {
             val previous = renderedState
             val modeChanged = previous?.motionMode != state.motionMode
             renderedState = state
+            if (previous?.transactionPhase?.inProgress == true && !state.transactionPhase.inProgress) {
+                pendingImportRollback?.let { prior ->
+                    pendingImportRollback = null
+                    if (state.transactionPhase == TransactionPhase.COMMITTED) {
+                        Toast.makeText(this, "Настройки применены", Toast.LENGTH_SHORT).show()
+                    } else {
+                        settings = prior
+                        settingsStore.saveConfirmed(prior)
+                        snapBackHandler.post { if (!isDestroyed) recreate() }
+                    }
+                }
+                if (navigationGestureRestoring) {
+                    if (state.transactionPhase == TransactionPhase.COMMITTED) navigationGestureReturn = null
+                    navigationGestureRestoring = false
+                } else if (state.transactionPhase != TransactionPhase.COMMITTED && state.maximizedZoneId != "nav") {
+                    navigationGestureReturn = null
+                }
+            }
             applySystemPriority(previous, state)
             if (modeChanged && settings.motionMode != state.motionMode) {
                 settings = settings.copy(motionMode = state.motionMode)
@@ -501,6 +530,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (::preferredWifi.isInitialized && settings.preferredWifiAutoConnect && !cockpitStore.state.accSleeping) preferredWifi.start()
         cockpitStarted = true
         displayManager.registerDisplayListener(displayListener, snapBackHandler)
         refreshCockpitDisplayState()
@@ -544,6 +574,7 @@ class MainActivity : AppCompatActivity() {
                 displayWasTakenOver = true
             }
             if (state.accSleeping && previous?.accSleeping != true) {
+                if (::preferredWifi.isInitialized) preferredWifi.stop()
                 restoreAfterPriority = restoreAfterPriority && settings.autoRestoreAfterAcc
                 mediaController.pause()
                 settingsStore.save(settings)
@@ -618,6 +649,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         waitingForDisplayReturn = false
+        if (::preferredWifi.isInitialized && settings.preferredWifiAutoConnect) preferredWifi.start()
         if (useVirtualDisplay) vdHost.setDisplayAwake("nav", true)
         taskController.setOemPriorityActive(false)
         overlayHost.setDockVisible(true)
@@ -684,6 +716,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (::preferredWifi.isInitialized) preferredWifi.stop()
         if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false)
         cockpitStarted = false
         displayManager.unregisterDisplayListener(displayListener)
@@ -713,6 +746,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::preferredWifi.isInitialized) preferredWifi.close()
         motionFrames.release()
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
@@ -739,20 +773,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var lastHardwareKey = 0
+    private var lastHardwareSource = ""
+    private var lastHardwareAt = 0L
+
+    private fun handleHardwareMedia(key: Int, source: String): Boolean {
+        val state = cockpitStore.state
+        if (state.windowChangesSuspended || waitingForDisplayReturn || mediaController.activePackage() == null) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastHardwareKey == key && lastHardwareSource != source && now - lastHardwareAt <= 100) return true
+        lastHardwareKey = key
+        lastHardwareSource = source
+        lastHardwareAt = now
+        android.util.Log.d("C207MediaKey", "key=$key source=$source session=${mediaController.activePackage()}")
+        val command = when (key) {
+            KeyEvent.KEYCODE_MEDIA_NEXT -> CockpitCommand.MediaNext
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CockpitCommand.MediaPrev
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> CockpitCommand.MediaPlayPause
+            else -> return false
+        }
+        commandRouter.dispatch(command)
+        return true
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
+                    openPanelFromDock(dockApps, CockpitCommand.OpenApplications)
+                } else if (!handleCockpitBack()) sendBackToActiveZone()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_BACK -> if (cockpitStore.onBackPressed()) return true
-            KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                commandRouter.dispatch(CockpitCommand.MediaNext)
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                commandRouter.dispatch(CockpitCommand.MediaPrev)
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                commandRouter.dispatch(CockpitCommand.MediaPlayPause)
-                return true
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if ((event?.repeatCount ?: 0) > 0) return true
+                if (handleHardwareMedia(keyCode, "android")) return true
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -792,7 +853,6 @@ class MainActivity : AppCompatActivity() {
         tvDockTrack = findViewById(R.id.tvDockTrack)
         tvDockArtist = findViewById(R.id.tvDockArtist)
         btnDockPlayPause = findViewById(R.id.btnDockPlayPause)
-        btnToggleMotionMode = findViewById(R.id.btnToggleMotionMode)
         tvTargetPickerPackage = findViewById(R.id.tvTargetPickerPackage)
 
         leftZonePlaceholder = findViewById(R.id.leftZonePlaceholder)
@@ -1004,9 +1064,9 @@ class MainActivity : AppCompatActivity() {
             onCanLogEvent = {
                 if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) renderDiagnosticEvents()
             },
-            onMediaNext = { commandRouter.dispatch(CockpitCommand.MediaNext) },
-            onMediaPrev = { commandRouter.dispatch(CockpitCommand.MediaPrev) },
-            onMediaPlayPause = { commandRouter.dispatch(CockpitCommand.MediaPlayPause) }
+            onMediaNext = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_NEXT, "eventcenter") },
+            onMediaPrev = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "eventcenter") },
+            onMediaPlayPause = { handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "eventcenter") }
         )
         iEventServiceBridge = IEventServiceBridge(
             context = this,
@@ -1140,6 +1200,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<View>(R.id.dockBack).setOnLongClickListener { view ->
+            openPanelFromDock(view, CockpitCommand.OpenApplications)
+            true
+        }
         findViewById<View>(R.id.dockBack).setOnClickListener { view ->
             overlayHost.setDockKeyFocus(false)
             motion.pulseAnchorTap(view, motionFrames.modeFor(cockpitStore.state.motionMode))
@@ -1511,20 +1575,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupQuickControlsListeners() {
+        val wifiButton = findViewById<Button>(R.id.btnPreferredWifi)
+        preferredWifi = com.c207.drive.system.PreferredWifiController(this) { status ->
+            preferredWifiStatus = status
+            wifiButton.text = "iPhone 16 pro\n$status"
+        }
+        wifiButton.setOnClickListener {
+            if (preferredWifiStatus == "Подключено" || preferredWifiStatus == "Без интернета" || preferredWifiStatus == "Открыть Wi-Fi" || preferredWifiStatus == "Wi-Fi выключен") {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
+            } else preferredWifi.connect()
+        }
         findViewById<ImageButton>(R.id.btnCloseQuickControls).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
-        btnToggleAccent.setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.ToggleTheme)
-        }
         findViewById<Button>(R.id.btnQuickScreenOff).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ScreenOff)
-        }
-        btnToggleMotionMode.setOnClickListener {
-            val values = MotionMode.values()
-            val cur = cockpitStore.state.motionMode
-            val next = values[(values.indexOf(cur) + 1) % values.size]
-            commandRouter.dispatch(CockpitCommand.SetMotionMode(next))
         }
         findViewById<Button>(R.id.btnQuickDsp).setOnClickListener {
             showSportCockpit()
@@ -1537,33 +1602,44 @@ class MainActivity : AppCompatActivity() {
         }
         var brightnessKnown = false
         var lastApplied = 0
+        var brightnessTracking = false
+        var activeLight: Int? = null
+        fun brightnessLabel(value: Int): String = when (activeLight) {
+            0 -> "День · $value%"
+            1 -> "Ночь · $value%"
+            else -> "$value%"
+        }
         tvQuickBrightnessVal.text = "—"
         seekQuickBrightness.isEnabled = false
         seekQuickBrightness.max = 100
+        refreshQuickBrightness = {
         deviceWorker.execute {
             val day = SysVarProbe.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
             val night = SysVarProbe.readInt(this, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
-            val smallLightOn = SysVarProbe.readInt(this, "KSW_DATA_SMALL_LIGHT_ON") == 1
+            val light = SysVarProbe.readInt(this, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
             val sysRaw = runCatching {
                 android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
             }.getOrNull()
             val initial = when {
-                smallLightOn && night != null && night in 0..100 -> night
-                !smallLightOn && day != null && day in 0..100 -> day
+                light == 1 && night != null && night in 0..100 -> night
+                light == 0 && day != null && day in 0..100 -> day
                 sysRaw != null && sysRaw in 0..255 -> ((sysRaw * 100f) / 255f).toInt().coerceIn(5, 100)
                 else -> null
             }
             runOnUiThread {
-                if (!isDestroyed && initial != null) {
+                if (!isDestroyed && initial != null && !brightnessTracking) {
+                    activeLight = light
                     val clamped = initial.coerceIn(5, 100)
                     lastApplied = clamped
                     brightnessKnown = true
                     seekQuickBrightness.progress = clamped
-                    tvQuickBrightnessVal.text = "$clamped%"
+                    tvQuickBrightnessVal.text = brightnessLabel(clamped)
                     seekQuickBrightness.isEnabled = true
                 }
             }
         }
+        }
+        refreshQuickBrightness?.invoke()
         seekQuickBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             val commit = Runnable {
                 val value = seekQuickBrightness.progress.coerceIn(5, 100)
@@ -1583,15 +1659,15 @@ class MainActivity : AppCompatActivity() {
                                 .putExtra("ZXW_ACTION_CHANGE_BRIGHTNESS_EXTRA", value)
                         )
                     }
-                    val smallLightOn = SysVarProbe.readInt(this@MainActivity, "KSW_DATA_SMALL_LIGHT_ON") == 1
+                    val light = SysVarProbe.readInt(this@MainActivity, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
                     val curDay = SysVarProbe.readInt(this@MainActivity, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
                     val curNight = SysVarProbe.readInt(this@MainActivity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
-                    val nextDay = if (smallLightOn) (curDay ?: value) else value
-                    val nextNight = if (smallLightOn) value else (curNight ?: value)
-                    val key = if (smallLightOn) "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT" else "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
-                    val sysVarOk = iEventServiceBridge.putSettingInt(key, value)
+                    val nextDay = if (light == 0) value else curDay
+                    val nextNight = if (light == 1) value else curNight
+                    val key = when (light) { 0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"; 1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"; else -> null }
+                    val sysVarOk = key?.let { iEventServiceBridge.putSettingInt(it, value) } == true
                     if (sysVarOk) iEventServiceBridge.commitSetting()
-                    val mcuOk = iEventServiceBridge.setBacklight(nextDay, nextNight)
+                    val mcuOk = light != null && nextDay != null && nextNight != null && iEventServiceBridge.setBacklight(nextDay, nextNight)
                     val ok = sysOk || sysVarOk || mcuOk
                     runOnUiThread {
                         if (isDestroyed) return@runOnUiThread
@@ -1606,14 +1682,15 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val clamped = progress.coerceIn(5, 100)
                 if (fromUser && clamped != progress && sb != null) sb.progress = clamped
-                tvQuickBrightnessVal.text = "$clamped%"
+                tvQuickBrightnessVal.text = brightnessLabel(clamped)
                 if (fromUser) {
                     snapBackHandler.removeCallbacks(commit)
                     snapBackHandler.postDelayed(commit, 120L)
                 }
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStartTrackingTouch(sb: SeekBar?) { brightnessTracking = true }
             override fun onStopTrackingTouch(sb: SeekBar?) {
+                brightnessTracking = false
                 snapBackHandler.removeCallbacks(commit)
                 commit.run()
             }
@@ -1625,6 +1702,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupSettingsV3Listeners() {
+        val autoWifi = findViewById<Switch>(R.id.switchPreferredWifiAuto)
+        autoWifi.isChecked = settings.preferredWifiAutoConnect
+        autoWifi.setOnCheckedChangeListener { _, enabled ->
+            settings = settings.copy(preferredWifiAutoConnect = enabled)
+            settingsStore.save(settings)
+            if (enabled) preferredWifi.start() else preferredWifi.stop()
+        }
         findViewById<ImageButton>(R.id.btnCloseSettingsV3).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
@@ -1757,30 +1841,53 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnCheckLocalApk).setOnClickListener {
-            deviceWorker.execute {
-                val latest = SettingsBackup.findLatestDownloadedApk(this)
-                if (latest == null) {
-                    runOnUiThread {
-                        if (!isDestroyed) Toast.makeText(this, "APK E Coupé / C207 в Download не найден", Toast.LENGTH_SHORT).show()
+            updateFilePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+        }
+        findViewById<ImageButton>(R.id.btnCloseDiagnostics).setOnClickListener { handleCockpitBack() }
+    }
+
+    private fun verifyAndInstallSelectedApk(uri: android.net.Uri) {
+        val button = settingsV3Panel.findViewById<Button>(R.id.btnCheckLocalApk)
+        button.isEnabled = false
+        deviceWorker.execute {
+            var source: java.io.File? = null
+            val checked = runCatching {
+                val file = java.io.File.createTempFile("update-", ".apk", cacheDir)
+                source = file
+                val input = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
+                input.use { stream ->
+                    file.outputStream().use { out ->
+                        val bytes = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val size = stream.read(bytes)
+                            if (size < 0) break
+                            total += size
+                            require(total <= 256L * 1024 * 1024) { "APK слишком большой" }
+                            out.write(bytes, 0, size)
+                        }
                     }
-                    return@execute
                 }
-                val verified = SettingsBackup.verifyCandidateApk(this, latest)
-                runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
-                    verified.onSuccess { info ->
-                        Toast.makeText(
-                            this,
-                            "Проверен: ${info.versionName} (code ${info.versionCode}), подпись OK",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }.onFailure { err ->
-                        Toast.makeText(this, "APK отклонён: ${err.message}", Toast.LENGTH_LONG).show()
+                SettingsBackup.verifyCandidateApk(this, file).getOrThrow()
+            }
+            source?.delete()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                button.isEnabled = true
+                checked.onSuccess { info ->
+                    val apkUri = androidx.core.content.FileProvider.getUriForFile(this, packageName + ".fileprovider", info.file)
+                    val launch = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(apkUri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
+                    runCatching { startActivity(launch) }.onFailure {
+                        Toast.makeText(this, "Системный установщик недоступен", Toast.LENGTH_LONG).show()
+                    }
+                }.onFailure { err ->
+                    Toast.makeText(this, "APK отклонён: " + err.message, Toast.LENGTH_LONG).show()
                 }
             }
         }
-        findViewById<ImageButton>(R.id.btnCloseDiagnostics).setOnClickListener { handleCockpitBack() }
     }
 
     private fun setupAppearanceControls() {
@@ -1885,6 +1992,7 @@ class MainActivity : AppCompatActivity() {
         selectTab(tabs.first().first)
 
         var chosenMotion = settings.motionMode
+        var chosenAccent = settings.accentTheme
         var theme = settings.cockpitTheme
         var appearance = settings.cockpitAppearance
         fun renderPreview() {
@@ -1904,7 +2012,12 @@ class MainActivity : AppCompatActivity() {
                 MotionMode.REDUCED -> "Анимации · Сокращённые"
                 MotionMode.OFF -> "Анимации · Без эффектов"
             }
-            previewEngine.apply(theme, appearance, settings.accentTheme)
+            btnToggleAccent.text = when (chosenAccent) {
+                AccentTheme.NTG_AMBER -> "Акцент · Шампань"
+                AccentTheme.AMG_ICE -> "Акцент · Лёд"
+                AccentTheme.POLAR_WHITE -> "Акцент · Белый"
+            }
+            previewEngine.apply(theme, appearance, chosenAccent)
         }
         renderPreview()
         themeButton.setOnClickListener {
@@ -1915,12 +2028,16 @@ class MainActivity : AppCompatActivity() {
             appearance = CockpitAppearance.entries[(appearance.ordinal + 1) % CockpitAppearance.entries.size]
             renderPreview()
         }
+        btnToggleAccent.setOnClickListener {
+            chosenAccent = AccentTheme.entries[(chosenAccent.ordinal + 1) % AccentTheme.entries.size]
+            renderPreview()
+        }
         motionButton.setOnClickListener {
             chosenMotion = MotionMode.entries[(chosenMotion.ordinal + 1) % MotionMode.entries.size]
             renderPreview()
         }
         panel.findViewById<Button>(R.id.btnApplyAppearance).setOnClickListener {
-            settings = settings.copy(cockpitTheme = theme, cockpitAppearance = appearance)
+            settings = settings.copy(cockpitTheme = theme, cockpitAppearance = appearance, accentTheme = chosenAccent)
             settingsStore.save(settings)
             if (chosenMotion != cockpitStore.state.motionMode) {
                 commandRouter.dispatch(CockpitCommand.SetMotionMode(chosenMotion))
@@ -2523,6 +2640,7 @@ class MainActivity : AppCompatActivity() {
             if (p == ShellPanel.SCENE_PICKER) renderScenePicker(state.appliedSceneId)
             if (p == ShellPanel.SCENE_EDITOR) editStudioScene(state.appliedSceneId)
             if (p == ShellPanel.VEHICLE_CENTER) renderVehicleState(telemetryController.currentVehicleState())
+            if (p == ShellPanel.QUICK_CONTROLS && panelChanged) refreshQuickBrightness?.invoke()
             if (p == ShellPanel.DIAGNOSTICS) {
                 updateDiagnosticsView()
                 renderDiagnosticEvents()
@@ -2698,7 +2816,8 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         val profile = settings.profile(state.appliedSceneId)
         if (state.isSceneTransitionActive || !cockpitStarted || waitingForDisplayReturn ||
-            if (maximize) profile.zones.size < 2 || profile.zones.none { it.id == zoneId }
+            if (maximize) (profile.zones.size < 2 || profile.zones.none { it.id == zoneId }) &&
+                !(zoneId == "nav" && navigationGestureReturn?.sceneId == profile.id)
             else state.maximizedZoneId != zoneId
         ) return CommandProgress.BLOCKED
 
@@ -2745,6 +2864,10 @@ class MainActivity : AppCompatActivity() {
     ): Unit = traceScene("C207.scene.apply") {
         initialSceneDispatched = true
         val state = cockpitStore.state
+        if (origin !is CockpitCommand.MaximizeZone && origin !is CockpitCommand.RestoreZone && state.appliedSceneId != sceneId) {
+            navigationGestureReturn = null
+            navigationGestureRestoring = false
+        }
         val maximizeZone = when (origin) {
             is CockpitCommand.MaximizeZone -> origin.zoneId
             is CockpitCommand.OpenApp -> state.maximizedZoneId
@@ -2831,12 +2954,15 @@ class MainActivity : AppCompatActivity() {
         val previousVisible = if (useVirtualDisplay) previousWindows.filterKeys { it in vdHost.visibleZones(previousWindows) } else freeformTasks.visibleSceneWindows(previousWindows)
         val previous = if (directZone != null) previousVisible else previousWindows
         val expected = when {
+            navigationGestureRestoring && temporaryLayout -> configuredWindows.filterKeys {
+                it in navigationGestureReturn?.visibleZones.orEmpty()
+            }
             directZone != null -> configuredWindows.filterKeys { it == directZone || it in previous }
             explicitTargetZone != null -> configuredWindows.filterKeys {
                 it == explicitTargetZone || it in previousVisible || it in settings.activeZoneApps
             }
             else -> configuredWindows.filterKeys {
-                it in previousVisible || it in settings.activeZoneApps
+                (it == "nav" && !temporaryLayout) || it in previousVisible || it in settings.activeZoneApps
             }
         }
         val focusZone = directZone ?: cockpitStore.state.activeZoneId.takeIf { it in expected }
@@ -2889,12 +3015,22 @@ class MainActivity : AppCompatActivity() {
                             presentation = scenePresentation(profile, maximizeZone)
                         ))
                     } else {
-                        cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                            generation, TransactionPhase.DEGRADED,
-                            detail = "vd_launch_failed",
-                            retry = retry
-                        ))
-                        Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
+                        updateSceneLayout(previousProfile)
+                        val rollbackActivities = previousProfile.zones.associate { zone ->
+                            zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
+                        }
+                        val rollback = vdHost.applyZones(previousVisible, rollbackActivities)
+                        vdHost.awaitPlacement(rollback, { isCurrentSceneOperation(generation) }) { recovered ->
+                            cockpitStore.dispatch(ShellEvent.TransactionUpdated(
+                                generation, TransactionPhase.DEGRADED,
+                                detail = if (recovered) "vd_launch_failed" else "vd_rollback_failed",
+                                retry = retry
+                            ))
+                            updateObservedMusicVisibility(immediate = true)
+                            updateDiagnosticsView()
+                            Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
+                        }
+                        return@awaitPlacement
                     }
                     updateObservedMusicVisibility(immediate = true)
                     updateDiagnosticsView()
@@ -3048,7 +3184,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun presentedProfile(profile: WorkspaceProfile, maximizedZoneId: String?): WorkspaceProfile {
-        val zone = profile.zones.firstOrNull { it.id == maximizedZoneId } ?: return profile
+        val zone = (profile.zones.firstOrNull { it.id == maximizedZoneId }
+            ?: if (maximizedZoneId == "nav" && navigationGestureReturn?.sceneId == profile.id) {
+                settings.profile(BuiltInProfiles.ID_FOCUS_100).zones.firstOrNull { it.id == "nav" }
+            } else null)
+            ?: return profile
         return profile.copy(zones = listOf(zone.copy(fractionPercent = 100)))
     }
 
@@ -3182,14 +3322,10 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
         updateTopBarHeightLabel()
-        btnToggleMotionMode.text = when (cockpitStore.state.motionMode) {
-            MotionMode.FULL -> "Анимации: Полные"
-            MotionMode.REDUCED -> "Анимации: Сниженные"
-            MotionMode.OFF -> "Анимации: Выкл"
-        }
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
         updateMediaArtworkPresentation()
         motion.modernTheme = settings.cockpitTheme == CockpitTheme.MODERN
+        vdHost.borderAnimations = cockpitStore.state.motionMode != MotionMode.OFF
         overlayHost.setWorkspaceDockAlignment(motion.modernTheme, layoutSnapshot)
         tvDockEmblem.setTextColor(color)
         vTopAccentBar.setBackgroundColor(color)
@@ -3297,13 +3433,13 @@ class MainActivity : AppCompatActivity() {
         if (previous?.title != state.title) tvTitle.text = state.title
         if (previous?.subtitle != state.subtitle) tvArtist.text = state.subtitle
         if (previous == null || previous.cover !== state.cover) {
+            val oldAlbum = (ivModernAlbum.drawable as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: ivModernAlbum.drawable
+            val oldBackground = (ivCover.drawable as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: ivCover.drawable
             ivModernAlbum.setImageBitmap(state.cover)
             updateMediaArtworkPresentation()
-            val artwork = when {
-                ivModernAlbum.visibility == View.VISIBLE -> ivModernAlbum
-                else -> ivCover
-            }
-            motion.animateMediaArtFade(artwork, motionFrames.modeFor(cockpitStore.state.motionMode))
+            val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
+            motion.transitionArtwork(ivModernAlbum, oldAlbum, mode, move = true)
+            motion.transitionArtwork(ivCover, oldBackground, mode, move = false)
         }
         if (previous == null || previous.activePackage != state.activePackage) {
             val enabled = state.activePackage != null
@@ -3326,8 +3462,8 @@ class MainActivity : AppCompatActivity() {
             btnPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
         val mode = cockpitStore.state.motionMode
-        motion.animateVisibility(btnLike, state.hasLike, mode)
-        motion.animateVisibility(btnDislike, state.hasDislike, mode)
+        if (previous?.hasLike != state.hasLike) motion.animateVisibility(btnLike, state.hasLike, mode)
+        if (previous?.hasDislike != state.hasDislike) motion.animateVisibility(btnDislike, state.hasDislike, mode)
     }
 
     private fun climateLabel(value: Float?, limit: String?): String =
@@ -3341,22 +3477,49 @@ class MainActivity : AppCompatActivity() {
         val voltStr = status.batteryVoltage?.let { "%.1f В".format(it) }
         val gearTxtShort = status.gearLabel ?: "—"
         val verifiedClim = status.climate?.takeIf { it.hasVerifiedReading() }
-        val hasAnyCarData = status.hasCarReadings || shownSpeed != null || status.fuelPercent != null || verifiedClim != null
+        val hasTelemetry = shownSpeed != null || status.rpm != null || status.coolantTempC != null ||
+            status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null
+        val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
         // Zone 3 (50/25/25): show clean empty state when no real telemetry exists; zero fake "--" clutter.
         zone3GearContainer.visibility = if (status.gearLabel != null) View.VISIBLE else View.GONE
         tvZone3Gear.text = gearTxtShort
-        zone3TelemetryContainer.visibility = if (hasAnyCarData) View.VISIBLE else View.GONE
+        zone3TelemetryContainer.visibility = if (hasTelemetry) View.VISIBLE else View.GONE
         tvZone3EmptyStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
         tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""}" } ?: "—"
         tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
         tvZone3Rpm.text = status.rpm?.let { "$it" } ?: "—"
-        val coolantShort = status.coolantTempC?.let { "$it°" } ?: "—"
-        val outShort = status.outsideTempC?.let { "%.0f°".format(it) } ?: "—"
-        tvZone3Temps.text = "$coolantShort  /  $outShort"
-        val voltShort = status.batteryVoltage?.let { "%.1fВ".format(it) } ?: "—"
-        val fuelShort = status.fuelPercent?.let { "$it%" } ?: "—"
-        tvZone3Power.text = "$voltShort  /  $fuelShort"
+        fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean) {
+            val leftCell = left.parent as View
+            val rightCell = right.parent as View
+            val row = leftCell.parent as LinearLayout
+            leftCell.visibility = if (leftPresent) View.VISIBLE else View.GONE
+            rightCell.visibility = if (rightPresent) View.VISIBLE else View.GONE
+            row.getChildAt(1).visibility = if (leftPresent && rightPresent) View.VISIBLE else View.GONE
+            row.visibility = if (leftPresent || rightPresent) View.VISIBLE else View.GONE
+        }
+        val temps = listOfNotNull(status.coolantTempC?.let { "$it°" }, status.outsideTempC?.let { "%.0f°".format(it) })
+        val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" })
+        tvZone3Temps.text = temps.joinToString("  /  ")
+        tvZone3Power.text = power.joinToString("  /  ")
+        ((tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text = when {
+            status.coolantTempC != null && status.outsideTempC != null -> "ОЖ / УЛИЦА"
+            status.coolantTempC != null -> "ОЖ"
+            else -> "УЛИЦА"
+        }
+        ((tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = when {
+            status.batteryVoltage != null && status.fuelPercent != null -> "АКБ / БАК"
+            status.batteryVoltage != null -> "АКБ"
+            else -> "БАК"
+        }
+        configurePair(tvZone3Speed, tvZone3Rpm, shownSpeed != null, status.rpm != null)
+        configurePair(tvZone3Temps, tvZone3Power, temps.isNotEmpty(), power.isNotEmpty())
+        val telemetryLayout = zone3TelemetryContainer as LinearLayout
+        if (telemetryLayout.childCount == 3) {
+            telemetryLayout.getChildAt(1).visibility = if (
+                telemetryLayout.getChildAt(0).visibility == View.VISIBLE && telemetryLayout.getChildAt(2).visibility == View.VISIBLE
+            ) View.VISIBLE else View.GONE
+        }
         zone3ClimateContainer.visibility = if (verifiedClim != null) View.VISIBLE else View.GONE
         if (verifiedClim != null) {
             tvZone3ClimL.text = climateLabel(verifiedClim.leftTempC, verifiedClim.leftLimit)
@@ -3495,13 +3658,19 @@ class MainActivity : AppCompatActivity() {
         val command = when (packageName) {
             "com.ivicar.avm" -> CockpitCommand.OpenOemCamera
             "com.szchoiceway.customerui" -> CockpitCommand.OpenOemComand
-            else -> CockpitCommand.OpenApp(packageName, destination)
+            else -> CockpitCommand.OpenApp(packageName, destination, temporary =
+                packageName == "ru.yandex.music" && destination == Destination.Zone("media") &&
+                    settings.sceneContent(cockpitStore.state.appliedSceneId).mediaPackage == null)
         }
         val result = commandRouter.dispatch(command)
         if (command !is CockpitCommand.OpenApp && result.progress == CommandProgress.COMMITTED) {
             settingsStore.recordRecentApp(packageName)
         }
     }
+
+    private fun defaultPinnedApps(): List<String> = listOf(
+        settings.defaultNavPackage, "ru.yandex.music", "ru.dublgis.dgismobile", "com.zjinnova.zlink"
+    ).distinct()
 
     private fun refreshAppCatalog() {
         val state = cockpitStore.state
@@ -3510,18 +3679,18 @@ class MainActivity : AppCompatActivity() {
         val query = searchQuery
         val currentApps = curatedApps.associateBy { it.packageName }
         val content = settings.sceneContent(cockpitStore.state.appliedSceneId)
-        val items = when {
+        val eligible = when {
             browsing -> curatedApps.filter { item ->
                 (zone == null || zone in appPlacementTargets(item.packageName, state)) &&
                     (activeCategory == AppCategory.ALL || item.category == activeCategory) &&
                     (item.displayLabel.contains(query, ignoreCase = true) || item.packageName.contains(query, ignoreCase = true))
             }
-            showRecentApps -> settingsStore.recentApps().mapNotNull(currentApps::get)
-            else -> listOfNotNull(
-                content.navPackage, content.mediaPackage ?: "ru.yandex.music",
-                "ru.dublgis.dgismobile", "com.zjinnova.zlink"
-            ).distinct().mapNotNull(currentApps::get)
+            else -> curatedApps
         }
+        val sorted = AppDrawerCatalog.sortApps(eligible, settings.catalogSort, settingsStore.recentApps(),
+            eligible.associate { it.packageName to settingsStore.appUseCount(it.packageName) }, settingsStore.pinnedApps(defaultPinnedApps()))
+        val items = if (browsing) sorted else sorted.take(6)
+        renderCatalogSort()
         startMenuPanel.findViewById<TextView>(R.id.tvAppsTitle).text = when {
             zone != null -> getString(R.string.catalog_for_zone, getString(catalogZoneLabel(zone)))
             catalogExpanded -> getString(R.string.catalog_all)
@@ -3534,13 +3703,20 @@ class MainActivity : AppCompatActivity() {
             setText(R.string.catalog_show_all)
             visibility = if (browsing || etStartSearch.hasFocus()) View.GONE else View.VISIBLE
         }
-        startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility = if (zone == null && !etStartSearch.hasFocus()) View.VISIBLE else View.GONE
+        etStartSearch.visibility = if (browsing) View.VISIBLE else View.GONE
+        startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility = if (browsing && zone == null && !etStartSearch.hasFocus()) View.VISIBLE else View.GONE
         if (zone == null) refreshCatalogFilters(browsing)
         startMenuPanel.findViewById<TextView>(R.id.tvAppsEmpty).apply {
             setText(if (!browsing && showRecentApps) R.string.catalog_no_recent else R.string.catalog_no_results)
             visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         }
-        catalogRows.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        val quickGrid = startMenuPanel.findViewById<LinearLayout>(R.id.catalogQuickGrid)
+        quickGrid.visibility = if (!browsing && items.isNotEmpty()) View.VISIBLE else View.GONE
+        catalogRows.visibility = if (browsing && items.isNotEmpty()) View.VISIBLE else View.GONE
+        if (!browsing) {
+            renderQuickCatalog(quickGrid, items)
+            return
+        }
         catalogRows.adapter = object : BaseAdapter() {
             override fun getCount(): Int = items.size
             override fun getItem(p: Int): CuratedAppEntry = items[p]
@@ -3551,7 +3727,7 @@ class MainActivity : AppCompatActivity() {
                 val modern = settings.cockpitTheme == CockpitTheme.MODERN
                 row.layoutParams.height = if (modern) 82 else 70
                 row.background = themeEngine.styledSurface("catalogDivider", null)
-                val destination = zone?.let { Destination.Zone(it) } ?: catalogDestination(app)
+                val destination = zone?.let { Destination.Zone(it) } ?: Destination.Fullscreen
                 val destinationText = getString(when (destination) {
                     is Destination.Zone -> catalogZoneLabel(destination.zoneId)
                     Destination.AskUser -> R.string.catalog_choose_zone
@@ -3574,11 +3750,15 @@ class MainActivity : AppCompatActivity() {
                     text = destinationText
                     textSize = if (modern) 12f else 11f
                     setTextColor(themeEngine.styledColor("secondary", getColor(R.color.text_secondary)))
-                    visibility = if (zone == null) View.VISIBLE else View.GONE
+                    visibility = View.GONE
                 }
                 row.findViewById<View>(R.id.appLaunch).apply {
                     contentDescription = getString(R.string.catalog_launch_app, app.displayLabel, destinationText)
                     setOnClickListener { openCatalogApp(app.packageName, destination) }
+                    if (zone == null) setOnLongClickListener {
+                        openCatalogApp(app.packageName, Destination.AskUser)
+                        true
+                    } else setOnLongClickListener(null)
                 }
                 row.findViewById<Button>(R.id.appPlace).apply {
                     themeEngine.styleControl(this, "catalogAction", R.drawable.bg_tile_oem)
@@ -3589,11 +3769,74 @@ class MainActivity : AppCompatActivity() {
                     }
                     textSize = if (modern) 12f else 11f
                     setTextColor(themeEngine.styledColor("primary", getColor(R.color.text_secondary)))
-                    visibility = if (zone != null || appPlacementTargets(app.packageName).isEmpty()) View.GONE else View.VISIBLE
+                    visibility = View.GONE
                     contentDescription = getString(R.string.catalog_place_app, app.displayLabel)
                     setOnClickListener { openCatalogApp(app.packageName, Destination.AskUser) }
                 }
                 return row
+            }
+        }
+    }
+
+    private fun renderCatalogSort() {
+        val row = startMenuPanel.findViewById<LinearLayout>(R.id.catalogSort)
+        row.removeAllViews()
+        val labels = mapOf(AppSort.FREQUENT to "Часто", AppSort.RECENT to "Недавние", AppSort.ALPHABET to "А–Я")
+        for ((sort, label) in labels) {
+            val button = Button(this).apply {
+                text = label
+                isAllCaps = false
+                isSelected = settings.catalogSort == sort
+                textSize = 16f
+                themeEngine.styleControl(this, "catalogTab", R.drawable.bg_tile_oem)
+                setOnClickListener {
+                    settings = settings.copy(catalogSort = sort)
+                    settingsStore.save(settings)
+                    refreshAppCatalog()
+                }
+            }
+            row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                setMargins(5, 4, 5, 4)
+            })
+        }
+    }
+
+    private fun renderQuickCatalog(grid: LinearLayout, items: List<CuratedAppEntry>) {
+        grid.removeAllViews()
+        val columns = if (items.size <= 2) 2 else 3
+        val rowCount = if (items.size <= columns) 1 else 2
+        repeat(rowCount) { rowIndex ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            grid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            repeat(columns) { column ->
+                val app = items.getOrNull(rowIndex * columns + column)
+                val params = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(5, 6, 5, 6)
+                }
+                if (app == null) {
+                    row.addView(View(this), params)
+                } else {
+                    val tile = Button(this).apply {
+                        isAllCaps = false
+                        text = app.displayLabel
+                        contentDescription = app.displayLabel + " · открыть; удержание — выбрать зону"
+                        textSize = 18f
+                        gravity = Gravity.CENTER
+                        setPadding(12, 14, 12, 10)
+                        compoundDrawablePadding = 12
+                        val icon = runCatching { packageManager.getApplicationIcon(app.packageName).mutate() }.getOrNull()
+                        icon?.setBounds(0, 0, 104, 104)
+                        setCompoundDrawables(null, icon, null, null)
+                        setTextColor(themeEngine.styledColor("primary", getColor(R.color.text_primary)))
+                        themeEngine.styleControl(this, "quickAction", R.drawable.bg_tile_oem)
+                        setOnClickListener { openCatalogApp(app.packageName, Destination.Fullscreen) }
+                        setOnLongClickListener {
+                            openCatalogApp(app.packageName, Destination.AskUser)
+                            true
+                        }
+                    }
+                    row.addView(tile, params)
+                }
             }
         }
     }
@@ -3630,13 +3873,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (gestureConsumed) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                gestureConsumed = false
+                twoFingerSwipe.onGestureEnd()
+                threeFingerSwipeDown.reset()
+            }
+            return true
+        }
         val st = cockpitStore.state
-        val overlayOpen = st.activePanel != ShellPanel.NONE || sportCockpitVisible || nightDriveVisible
+        val overlayOpen = st.activePanel != ShellPanel.NONE || sportCockpitVisible || nightDriveVisible ||
+            st.windowChangesSuspended || st.isSceneTransitionActive || waitingForDisplayReturn
         if (!overlayOpen) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> when (ev.pointerCount) {
                     2 -> {
-                        val inWorkspace = ev.rawY >= layoutSnapshot.effectiveInsetTop
+                        val inWorkspace = (0 until ev.pointerCount).all { ev.getY(it) >= layoutSnapshot.effectiveInsetTop }
                         if (inWorkspace) {
                             twoFingerSwipe.onPointerDown2(
                                 ev.getPointerId(0), ev.getX(0), ev.getY(0),
@@ -3648,7 +3900,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     3 -> {
                         twoFingerSwipe.onPointerUpOrExtraFinger()
-                        threeFingerSwipeDown.onPointerDown3(
+                        val touchedZones = (0 until ev.pointerCount).map { vdHost.visibleZoneAt(ev.getX(it), ev.getY(it)) }
+                        if (touchedZones.firstOrNull() == null || touchedZones.distinct().size != 1) {
+                            threeFingerSwipeDown.lockUntilAllUp()
+                        } else threeFingerSwipeDown.onPointerDown3(
                             ev.getPointerId(0), ev.getX(0), ev.getY(0),
                             ev.getPointerId(1), ev.getX(1), ev.getY(1),
                             ev.getPointerId(2), ev.getX(2), ev.getY(2)
@@ -3677,6 +3932,7 @@ class MainActivity : AppCompatActivity() {
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
                             vdHost.closeZoneExplicit(targetZone)
+                            gestureConsumed = true
                             return true
                         }
                     }
@@ -3688,7 +3944,8 @@ class MainActivity : AppCompatActivity() {
                         val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                         super.dispatchTouchEvent(cancel)
                         cancel.recycle()
-                        cycleScenePreset(if (dir == com.c207.drive.ui.TwoFingerSwipeDetector.SwipeDirection.LEFT) 1 else -1)
+                        handleNavigationGesture(dir == com.c207.drive.ui.TwoFingerSwipeDetector.SwipeDirection.RIGHT)
+                        gestureConsumed = true
                         return true
                     }
                 }
@@ -3791,10 +4048,10 @@ class MainActivity : AppCompatActivity() {
         val hostChanged = loaded.windowHostMode != previous.windowHostMode
         val sceneChanged = loaded.activeProfileId != previous.activeProfileId ||
             loaded.customPrimaryPercent != previous.customPrimaryPercent ||
-            loaded.sceneContent(loaded.activeProfileId) != previous.sceneContent(previous.activeProfileId)
+            loaded.sceneContent(loaded.activeProfileId) != previous.sceneContent(previous.activeProfileId) ||
+            loaded.activeZoneApps != previous.activeZoneApps
         val saved = runCatching {
-            settingsStore.save(loaded)
-            true
+            settingsStore.saveConfirmed(loaded)
         }.getOrDefault(false)
         if (!saved) {
             Toast.makeText(this, "Не удалось сохранить импортированные настройки — прежние сохранены", Toast.LENGTH_LONG).show()
@@ -3802,8 +4059,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (hostChanged) {
             if (useVirtualDisplay) vdHost.release() else freeformTasks.demoteOrphanedFreeformZones()
-            settings = loaded.copy(activeZoneApps = emptySet())
-            settingsStore.save(settings)
+            settings = loaded
             Toast.makeText(this, "Режим окон изменён — перезапуск интерфейса", Toast.LENGTH_SHORT).show()
             recreate()
             return
@@ -3813,11 +4069,17 @@ class MainActivity : AppCompatActivity() {
         cockpitStore.dispatch(ShellEvent.MotionModeChanged(settings.motionMode))
         applyThemeAndLabels()
         if (sceneChanged) {
-            commandRouter.dispatch(CockpitCommand.SwitchScene(settings.activeProfileId))
+            pendingImportRollback = previous
+            val result = commandRouter.dispatch(CockpitCommand.SwitchScene(settings.activeProfileId))
+            if (result.progress == CommandProgress.BLOCKED || result.progress == CommandProgress.FAILED) {
+                pendingImportRollback = null
+                settings = previous
+                settingsStore.saveConfirmed(previous)
+                recreate()
+            }
         } else {
-            updateSceneLayout(settings.profile(settings.activeProfileId))
+            recreate()
         }
-        Toast.makeText(this, "Настройки строго проверены и применены", Toast.LENGTH_SHORT).show()
     }
 
     private fun sendBackToActiveZone() {
@@ -3869,7 +4131,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateDiagnosticsView()
         val summary = tvDiagnosticsInfo.text?.toString().orEmpty()
-        val events = tvDiagnosticEvents.text?.toString().orEmpty()
+        val events = eventBridge.getRecentLogs().joinToString("\n")
         val vdSummary = if (useVirtualDisplay) vdHost.diagnosticsSummary() else "FREEFORM"
         Toast.makeText(this, "Сбор диагностики...", Toast.LENGTH_SHORT).show()
         Thread {
@@ -3884,7 +4146,7 @@ class MainActivity : AppCompatActivity() {
                     sysVarSnapshot = SysVarProbe.dumpSnapshot(this),
                     sensorSnapshot = SensorProbe.sensorSummary(this),
                     memorySnapshot = SensorProbe.memorySummary(this),
-                    adbStatus = WifiAdbController.statusLine()
+                    adbStatus = WifiAdbController.probeStatus(checkSocket = true).formatLine()
                 )
             }
             runOnUiThread {
@@ -3963,11 +4225,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun cycleScenePreset(step: Int) {
-        val presets = listOf(BuiltInProfiles.ID_CITY_70_30, BuiltInProfiles.ID_SPLIT_50_50, BuiltInProfiles.ID_FOCUS_100)
-        val curIdx = presets.indexOf(cockpitStore.state.appliedSceneId).takeIf { it >= 0 } ?: 0
-        val nextIdx = (curIdx + step + presets.size) % presets.size
-        commandRouter.dispatch(CockpitCommand.SwitchScene(presets[nextIdx]))
+    private fun handleNavigationGesture(towardsMap: Boolean) {
+        val state = cockpitStore.state
+        if (state.windowChangesSuspended || waitingForDisplayReturn || state.isSceneTransitionActive) return
+        if (towardsMap) {
+            if (state.appliedSceneId == BuiltInProfiles.ID_FOCUS_100 || state.maximizedZoneId == "nav") return
+            val windows = expectedSceneWindows(presentedProfile(liveProfile(state.appliedSceneId), state.maximizedZoneId))
+            val visible = if (useVirtualDisplay) vdHost.visibleZones(windows) else freeformTasks.visibleSceneWindows(windows).keys
+            navigationGestureReturn = NavigationGestureReturn(state.appliedSceneId, state.maximizedZoneId, visible.toSet())
+            navigationGestureRestoring = false
+            if (commandRouter.dispatch(CockpitCommand.MaximizeZone("nav")).progress == CommandProgress.BLOCKED) {
+                navigationGestureReturn = null
+            }
+        } else {
+            val previous = navigationGestureReturn ?: return
+            if (state.appliedSceneId != previous.sceneId || state.maximizedZoneId != "nav") {
+                navigationGestureReturn = null
+                return
+            }
+            navigationGestureRestoring = true
+            val command = previous.previousMaximized?.let { CockpitCommand.MaximizeZone(it) }
+                ?: CockpitCommand.RestoreZone("nav")
+            if (commandRouter.dispatch(command).progress == CommandProgress.BLOCKED) navigationGestureRestoring = false
+        }
     }
 
     private fun expandSystemShade() {

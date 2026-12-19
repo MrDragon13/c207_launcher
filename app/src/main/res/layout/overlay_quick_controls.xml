@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout android:tag="cockpit:quickMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/quickControlsPanel"
-    android:layout_width="680px"
+    android:layout_width="1320px"
     android:layout_height="wrap_content"
     android:layout_gravity="end|top"
     android:layout_margin="18px"
@@ -39,69 +39,84 @@
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
-    <!-- Row 1: Operational Toggles ONLY -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16px"
-        android:orientation="horizontal">
+        android:layout_marginTop="14px"
+        android:orientation="vertical">
 
-        <Button android:tag="cockpit:quickAction|primary"
-            android:id="@+id/btnToggleAccent"
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="46px"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView android:tag="cockpit:|secondary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Яркость"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvQuickBrightnessVal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="—"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/seekQuickBrightness"
+            android:layout_width="match_parent"
+            android:layout_height="76px"
+            android:paddingStart="12px"
+            android:paddingEnd="12px"
+            android:max="100"
+            android:progress="80" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12px"
+        android:orientation="horizontal">
+        <Button
+            android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnPreferredWifi"
             android:layout_width="0dp"
-            android:layout_height="84px"
+            android:layout_height="116px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
             android:focusable="true"
-            android:text="Акцент: Янтарь NTG"
+            android:text="iPhone 16 pro"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-
-        <Button android:tag="cockpit:quickAction|primary"
+            android:textSize="16sp"
+            android:drawableStart="@drawable/ic_dock_wifi"
+            android:drawablePadding="16px"
+            android:paddingStart="26px"
+            android:paddingEnd="26px" />
+        <Space android:layout_width="14px" android:layout_height="1px" />
+        <Button
+            android:tag="cockpit:quickAction|primary"
             android:id="@+id/btnQuickScreenOff"
             android:layout_width="0dp"
-            android:layout_height="84px"
-            android:layout_marginStart="12px"
+            android:layout_height="116px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
             android:focusable="true"
             android:text="Погасить экран"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- Motion and audio -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
-        android:orientation="horizontal">
-
-        <Button android:tag="cockpit:quickAction|primary"
-            android:id="@+id/btnToggleMotionMode"
-            android:layout_width="0dp"
-            android:layout_height="84px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Анимации: Полные"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-
-        <Button android:tag="cockpit:quickAction|primary"
-            android:id="@+id/btnQuickDsp"
-            android:layout_width="0dp"
-            android:layout_height="84px"
-            android:layout_marginStart="12px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:text="Приборка"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="16sp"
+            android:drawableStart="@drawable/ic_quick_screen"
+            android:drawablePadding="16px"
+            android:paddingStart="26px"
+            android:paddingEnd="26px" />
     </LinearLayout>
 
     <LinearLayout
@@ -109,79 +124,79 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12px"
         android:orientation="horizontal">
-
-        <Button android:tag="cockpit:quickAction|primary"
-            android:id="@+id/btnQuickHeadUnitSettings"
-            android:layout_width="0dp"
-            android:layout_height="84px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="@string/quick_controls_head_unit_settings"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
-
-        <Button android:tag="cockpit:quickAction|primary"
+        <Button
+            android:tag="cockpit:quickAction|primary"
             android:id="@+id/btnNightDrive"
             android:layout_width="0dp"
-            android:layout_height="84px"
-            android:layout_marginStart="12px"
+            android:layout_height="116px"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
             android:focusable="true"
             android:text="Ночная трасса"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="16sp"
+            android:drawableStart="@drawable/ic_quick_night"
+            android:drawablePadding="16px"
+            android:paddingStart="26px"
+            android:paddingEnd="26px" />
+        <Space android:layout_width="14px" android:layout_height="1px" />
+        <Button
+            android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnQuickDsp"
+            android:layout_width="0dp"
+            android:layout_height="116px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="Приборка"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            android:drawableStart="@drawable/ic_quick_gauge"
+            android:drawablePadding="16px"
+            android:paddingStart="26px"
+            android:paddingEnd="26px" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14px"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="6px"
-        android:paddingEnd="6px">
-
-        <TextView android:tag="cockpit:|secondary"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Яркость"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
-        <SeekBar
-            android:id="@+id/seekQuickBrightness"
+        android:layout_marginTop="12px"
+        android:orientation="horizontal">
+        <Button
+            android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnOpenAllSettings"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="14px"
-            android:layout_marginEnd="12px"
+            android:layout_height="98px"
             android:layout_weight="1"
-            android:max="100"
-            android:progress="80" />
-
-        <TextView android:tag="cockpit:|primary"
-            android:id="@+id/tvQuickBrightnessVal"
-            android:layout_width="64px"
-            android:layout_height="wrap_content"
-            android:gravity="end"
-            android:text="80%"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="Интерфейс"
+            android:textAllCaps="false"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="16sp"
+            android:drawableStart="@drawable/ic_profiles"
+            android:drawablePadding="16px"
+            android:paddingStart="26px"
+            android:paddingEnd="26px" />
+        <Space android:layout_width="14px" android:layout_height="1px" />
+        <Button
+            android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnQuickHeadUnitSettings"
+            android:layout_width="0dp"
+            android:layout_height="98px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="Система"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            android:drawableStart="@drawable/ic_settings_gear"
+            android:drawablePadding="16px"
+            android:paddingStart="26px"
+            android:paddingEnd="26px" />
     </LinearLayout>
 
-    <Button android:tag="cockpit:catalogFooter|primary"
-        android:id="@+id/btnOpenAllSettings"
-        android:layout_width="match_parent"
-        android:layout_height="68px"
-        android:layout_marginTop="12px"
-        android:background="@drawable/btn_oem"
-        android:focusable="true"
-        android:text="Все настройки..."
-        android:textAllCaps="false"
-        android:textColor="@color/accent_amber"
-        android:textSize="12sp"
-        android:textStyle="bold" />
 </LinearLayout>

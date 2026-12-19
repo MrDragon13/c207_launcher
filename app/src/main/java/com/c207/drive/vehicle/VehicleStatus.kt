@@ -21,7 +21,7 @@ data class VehicleStatus(
     val hasCarReadings: Boolean
         get() = rpm != null || (displaySpeed != null && !speedFromGps) ||
             coolantTempC != null || outsideTempC != null || batteryVoltage != null ||
-            gearLabel != null || (climate?.hasAnyReading() == true)
+            gearLabel != null || fuelPercent != null || parkGear == true || (climate?.hasVerifiedReading() == true)
 
     companion object {
         fun from(state: VehicleState): VehicleStatus = VehicleStatus(
@@ -36,7 +36,7 @@ data class VehicleStatus(
             gearLabel = state.gearLabel.value.takeIf { state.gearLabel.isUsable() },
             fuelPercent = state.fuelPercent.value.takeIf { state.fuelPercent.isUsable() },
             parkGear = state.parkGear.value.takeIf { state.parkGear.isUsable() },
-            climate = state.climate.value.takeIf { state.climate.isUsable() || state.climate.quality == com.c207.drive.core.model.SignalQuality.UNVERIFIED }
+            climate = state.climate.value.takeIf { state.climate.isUsable() && it?.hasVerifiedReading() == true }
         )
     }
 }

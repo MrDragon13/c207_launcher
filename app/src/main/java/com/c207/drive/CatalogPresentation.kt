@@ -16,7 +16,7 @@ internal class CatalogPresentation(private val panel: View) {
     private val list = panel.findViewById<ListView>(R.id.catalogRows)
     private val footer = panel.findViewById<TextView>(R.id.btnAllApps)
     private val metrics = listOf(
-        panel to (1120 to 730),
+        panel to (1650 to 730),
         title.parent as View to (null to 68),
         close to (58 to 58),
         search to (null to 64),

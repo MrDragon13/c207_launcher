@@ -88,7 +88,10 @@ class EventCenterBridge(
         runCatching { audioManager?.mode }.getOrNull()?.let(callPriority::updateAudioMode)
         onSystemCallChanged(callPriority.active)
     }
-    private val recentLogs = ArrayDeque<String>(40)
+    private val recentLogs = ArrayDeque<String>(120)
+    private var receivedEvents = 0L
+    private var repeatedEvents = 0L
+    private var lastEventAt = 0L
     private var lastLogLine: String? = null
 
     private val receiver = object : BroadcastReceiver() {
@@ -119,8 +122,9 @@ class EventCenterBridge(
                 }
                 ACTION_CAN_SEATBELT -> {
                     if (intent.hasExtra("com.choiceway.eventcenter.EventUtils.ZXW_CAN_SEATBELT_EVT_EXTRA")) {
-                        val belt = intent.getBooleanExtra("com.choiceway.eventcenter.EventUtils.ZXW_CAN_SEATBELT_EVT_EXTRA", false)
-                        onCanUpdated(CanReading.Seatbelt(belt))
+                        val raw = intent.extras?.get("com.choiceway.eventcenter.EventUtils.ZXW_CAN_SEATBELT_EVT_EXTRA")
+                        val belt = when (raw) { is Boolean -> raw; is Int -> raw.takeIf { it in 0..1 }?.let { it == 1 }; else -> null }
+                        belt?.let { onCanUpdated(CanReading.Seatbelt(it)) }
                     }
                 }
                 ACTION_MCU_CAN -> {
@@ -160,12 +164,13 @@ class EventCenterBridge(
                     } else {
                         BroadcastSanitizer.EXTRA_CAN_KEY
                     }
-                    val rawStr = extras?.getString(keyName).orEmpty().uppercase()
-                    val rawInt = runCatching { intent.getIntExtra(keyName, -1) }.getOrDefault(-1)
+                    val value = runCatching { extras?.get(keyName) }.getOrNull()
+                    val rawStr = (value as? String).orEmpty().uppercase()
+                    val rawInt = (value as? Int) ?: -1
                     when {
-                        rawStr.contains("NEXT") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> onMediaNext()
-                        rawStr.contains("PREV") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onMediaPrev()
-                        rawStr.contains("PLAY") || rawStr.contains("PAUSE") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> onMediaPlayPause()
+                        rawStr in setOf("NEXT", "MCU_KEY_NEXT") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_NEXT || (action == BroadcastSanitizer.ACTION_CAN_KEY && rawInt == 2) -> onMediaNext()
+                        rawStr in setOf("PREV", "PREVIOUS", "MCU_KEY_PREV") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS || (action == BroadcastSanitizer.ACTION_CAN_KEY && rawInt == 3) -> onMediaPrev()
+                        rawStr in setOf("PLAY_PAUSE", "PLAY", "PAUSE", "MCU_KEY_PLAY_PAUSE") || rawInt == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || (action == BroadcastSanitizer.ACTION_CAN_KEY && rawInt == 4) -> onMediaPlayPause()
                     }
                 }
                 BroadcastSanitizer.ACTION_SEND_AIR_DATA -> {
@@ -175,27 +180,21 @@ class EventCenterBridge(
                     )
                     if (bytes != null) onCanUpdated(CanReading.Raw(bytes))
                 }
-                BroadcastSanitizer.ACTION_WYD_CAR_INFO -> {
-                    // Best-effort numeric extraction for ZXW widget car info broadcasts (also logged in Diagnostics)
-                    val extras = intent.extras
-                    if (extras != null) {
-                        for (k in extras.keySet()) {
-                            val kl = k.lowercase()
-                            val v = runCatching { extras.get(k) }.getOrNull()
-                            val num = (v as? Number)?.toInt()
-                            if (num != null) {
-                                when {
-                                    kl.contains("speed") && !kl.contains("rotat") -> {
-                                        BroadcastSanitizer.sanitizeSpeed(num)?.let { onCanUpdated(CanReading.Speed(it)) }
-                                    }
-                                    kl.contains("rotat") || kl.contains("rpm") -> {
-                                        BroadcastSanitizer.sanitizeRpm(num)?.let { onCanUpdated(CanReading.Rpm(it)) }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                BroadcastSanitizer.ACTION_ZXW_8902MOD -> {
+                    val fields = intent.extras
+                    val f = com.c207.drive.vehicle.FactoryDashboard
+                    val reading = runCatching {
+                        f.decode(
+                            fields?.get(f.EXTRA) as? Int ?: -1,
+                            fields?.get(f.SPEED) as? Int,
+                            fields?.get(f.SPEED_UNIT) as? Boolean,
+                            fields?.get(f.RPM) as? Int,
+                            fields?.get(f.TEMPERATURE) as? String
+                        )
+                    }.getOrNull()
+                    if (reading != null) onCanUpdated(reading)
                 }
+                // WYD payloads are logged until exact fields and units are known.
             }
         }
     }
@@ -234,7 +233,7 @@ class EventCenterBridge(
         Companion.notifyThirdPartyMediaActive(context, active)
     }
 
-    fun getRecentLogs(): List<String> = recentLogs.toList()
+    fun getRecentLogs(): List<String> = listOf("received=$receivedEvents repeated=$repeatedEvents lastElapsed=$lastEventAt") + recentLogs.toList()
 
     @Suppress("DEPRECATION")
     private fun logAction(action: String, intent: Intent) {
@@ -249,10 +248,13 @@ class EventCenterBridge(
         } ?: ""
         val line = BroadcastSanitizer.sanitizeLogLine(action, extras)
         // Suppress consecutive identical high-rate frames (e.g. ZXW_SENDBROADCAST8902MOD).
-        if (line == lastLogLine) return
+        receivedEvents++
+        lastEventAt = android.os.SystemClock.elapsedRealtime()
+        if (line == lastLogLine) { repeatedEvents++; return }
         lastLogLine = line
-        if (recentLogs.size >= 40) recentLogs.removeFirst()
-        recentLogs.addLast(line)
-        onCanLogEvent(line)
+        if (recentLogs.size >= 120) recentLogs.removeFirst()
+        val timed = "[$lastEventAt] $line"
+        recentLogs.addLast(timed)
+        onCanLogEvent(timed)
     }
 }

@@ -38,41 +38,41 @@
         <Button android:tag="cockpit:capsule|secondary"
             android:id="@+id/btnSceneNavActions"
             style="@style/Widget.AppCompat.Button.Borderless"
-            android:layout_width="126px" android:layout_marginEnd="14px"
-            android:layout_height="64px"
+            android:layout_width="170px" android:layout_marginEnd="14px"
+            android:layout_height="80px"
             android:background="@drawable/bg_capsule_action"
             android:gravity="center"
             android:padding="0px"
             android:text="@string/zone_action_nav"
             android:textAllCaps="false"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
 
         <Button android:tag="cockpit:capsule|secondary"
             android:id="@+id/btnSceneMediaActions"
             style="@style/Widget.AppCompat.Button.Borderless"
-            android:layout_width="126px" android:layout_marginEnd="14px"
-            android:layout_height="64px"
+            android:layout_width="170px" android:layout_marginEnd="14px"
+            android:layout_height="80px"
             android:background="@drawable/bg_capsule_action"
             android:gravity="center"
             android:padding="0px"
             android:text="@string/zone_action_media"
             android:textAllCaps="false"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
 
         <Button android:tag="cockpit:capsule|secondary"
             android:id="@+id/btnSceneVehicleActions"
             style="@style/Widget.AppCompat.Button.Borderless"
             android:layout_width="82px"
-            android:layout_height="64px"
+            android:layout_height="80px"
             android:background="@drawable/bg_capsule_action"
             android:gravity="center"
             android:padding="0px"
             android:text="@string/zone_action_vehicle"
             android:textAllCaps="false"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
 
         <ImageButton android:tag="cockpit:catalogClose|icon"
             android:id="@+id/btnCloseScenePicker"
@@ -88,7 +88,7 @@
     <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnSceneCity"
         android:layout_width="match_parent"
-        android:layout_height="64px"
+        android:layout_height="80px"
         android:layout_marginTop="12px"
         android:background="@drawable/bg_tile_oem"
         android:focusable="true"
@@ -97,12 +97,12 @@
         android:text="Город 70/30"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
-        android:textSize="13sp" />
+        android:textSize="17sp" />
 
     <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnScene5050"
         android:layout_width="match_parent"
-        android:layout_height="64px"
+        android:layout_height="80px"
         android:layout_marginTop="8px"
         android:background="@drawable/bg_tile_oem"
         android:focusable="true"
@@ -111,7 +111,7 @@
         android:text="Баланс 50/50"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
-        android:textSize="13sp" />
+        android:textSize="17sp" />
 
     <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnSceneInfo"
@@ -125,7 +125,7 @@
         android:text="Инфо 50/25/25"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
-        android:textSize="13sp" />
+        android:textSize="17sp" />
 
     <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnSceneFocus"
@@ -139,7 +139,7 @@
         android:text="Навигация 100%"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
-        android:textSize="13sp" />
+        android:textSize="17sp" />
 
     <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnSceneMedia"
@@ -153,7 +153,7 @@
         android:text="Музыка 100%"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
-        android:textSize="13sp" />
+        android:textSize="17sp" />
 
     <Button android:tag="cockpit:sceneChoice|primary"
         android:id="@+id/btnSceneCustom"
@@ -166,7 +166,7 @@
         android:paddingStart="18px"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
-        android:textSize="13sp"
+        android:textSize="17sp"
         android:visibility="gone" />
 
     <LinearLayout
@@ -184,7 +184,7 @@
             android:layout_weight="1"
             android:text="@string/scene_recovery_title"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
 
         <Button android:tag="cockpit:capsule|primary"
             android:id="@+id/btnSceneRetry"
@@ -198,7 +198,7 @@
             android:paddingHorizontal="5px"
             android:maxLines="1"
             android:textColor="@color/text_primary"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
 
         <Button android:tag="cockpit:capsule|accent"
             android:id="@+id/btnSceneRestore"
@@ -212,13 +212,13 @@
             android:paddingHorizontal="5px"
             android:maxLines="1"
             android:textColor="@color/accent_amber"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
     </LinearLayout>
 
     <Button android:tag="cockpit:catalogFooter|primary"
         android:id="@+id/btnOpenSceneEditorFromPicker"
         android:layout_width="match_parent"
-        android:layout_height="64px"
+        android:layout_height="80px"
         android:layout_marginTop="14px"
         android:background="@drawable/btn_oem"
         android:focusable="true"

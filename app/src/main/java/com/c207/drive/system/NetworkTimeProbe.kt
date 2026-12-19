@@ -37,21 +37,40 @@ object NetworkTimeProbe {
 
     private fun queryServer(host: String, timeoutMs: Int): Long {
         val address = InetAddress.getByName(host)
-        val buffer = ByteArray(48)
-        buffer[0] = 0b00_100_011 // LI=0, VN=4, Mode=3 (client)
+        val requestBytes = ByteArray(48)
+        requestBytes[0] = 0b00_100_011
+        // The server echoes the transmit field into its originate field.
+        val nonce = ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }
+        nonce.copyInto(requestBytes, 40)
+        val responseBytes = ByteArray(512)
+        val response = DatagramPacket(responseBytes, responseBytes.size)
+        val start = System.nanoTime()
         DatagramSocket().use { socket ->
             socket.soTimeout = timeoutMs
-            val request = DatagramPacket(buffer, buffer.size, address, NTP_PORT)
-            socket.send(request)
-            val response = DatagramPacket(buffer, buffer.size)
+            socket.connect(address, NTP_PORT)
+            socket.send(DatagramPacket(requestBytes, requestBytes.size))
             socket.receive(response)
         }
-        val seconds = readUnsignedInt(buffer, 40)
-        val fraction = readUnsignedInt(buffer, 44)
-        require(seconds > NTP_EPOCH_OFFSET_SECONDS) { "Некорректный ответ NTP от $host" }
-        val unixSeconds = seconds - NTP_EPOCH_OFFSET_SECONDS
-        val millis = (fraction * 1000L) ushr 32
-        return unixSeconds * 1000L + millis
+        val roundTripMs = (System.nanoTime() - start) / 1_000_000L
+        require(roundTripMs <= timeoutMs + 200L) { "Просроченный ответ NTP" }
+        return validatedTimestamp(responseBytes, response.length, nonce) + roundTripMs / 2
+    }
+
+    internal fun validatedTimestamp(bytes: ByteArray, length: Int, nonce: ByteArray): Long {
+        require(length >= 48 && bytes.size >= length && nonce.size == 8) { "Короткий ответ NTP" }
+        val header = bytes[0].toInt() and 255
+        val version = (header shr 3) and 7
+        val stratum = bytes[1].toInt() and 255
+        require(header shr 6 != 3 && header and 7 == 4 && version in 3..4 && stratum in 1..15) {
+            "Несинхронизированный сервер NTP"
+        }
+        require(bytes.copyOfRange(24, 32).contentEquals(nonce)) { "Ответ NTP не соответствует запросу" }
+        require(readUnsignedInt(bytes, 32) != 0L) { "Нет времени приёма NTP" }
+        val seconds = readUnsignedInt(bytes, 40)
+        val fraction = readUnsignedInt(bytes, 44)
+        val time = (seconds - NTP_EPOCH_OFFSET_SECONDS) * 1000L + ((fraction * 1000L) ushr 32)
+        require(time >= MIN_VALID_EPOCH_MS) { "Некорректное время NTP" }
+        return time
     }
 
     private fun readUnsignedInt(bytes: ByteArray, offset: Int): Long =

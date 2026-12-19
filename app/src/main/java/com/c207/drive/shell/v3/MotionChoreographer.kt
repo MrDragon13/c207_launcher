@@ -287,6 +287,36 @@ class MotionChoreographer {
         }
     }
 
+    /** Crossfade the actual old and new artwork while preserving the player's geometry. */
+    fun transitionArtwork(view: android.widget.ImageView, previous: android.graphics.drawable.Drawable?, mode: MotionMode, move: Boolean) {
+        view.animate().cancel()
+        trackedViews += view
+        view.alpha = 1f
+        view.translationX = 0f
+        view.scaleX = 1f
+        view.scaleY = 1f
+        if (mode == MotionMode.OFF || previous == null || view.drawable == null || view.visibility != View.VISIBLE) return
+        val current = view.drawable
+        val old = previous.constantState?.newDrawable()?.mutate() ?: previous
+        val next = current.constantState?.newDrawable()?.mutate() ?: current
+        val transition = android.graphics.drawable.TransitionDrawable(arrayOf(old, next)).apply {
+            isCrossFadeEnabled = true
+        }
+        view.setImageDrawable(transition)
+        val duration = if (mode == MotionMode.FULL) 300 else 140
+        transition.startTransition(duration)
+        if (move && mode == MotionMode.FULL) {
+            view.translationX = 12f
+            view.scaleX = 1.015f
+            view.scaleY = 1.015f
+            view.animate().translationX(0f).scaleX(1f).scaleY(1f)
+                .setDuration(duration.toLong()).setInterpolator(enter).start()
+        }
+        view.postDelayed({
+            if (view.drawable === transition) view.setImageDrawable(current)
+        }, duration.toLong())
+    }
+
     fun animateMediaArtFade(view: View, mode: MotionMode) {
         if (mode == MotionMode.OFF || view.visibility != View.VISIBLE) return
         trackedViews.add(view)

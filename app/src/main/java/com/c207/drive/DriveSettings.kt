@@ -42,6 +42,8 @@ data class DriveSettings(
     val vdDpi: Int = 300,
     val clockShowsSpeed: Boolean = false,
     val wifiAdbAutoStart: Boolean = false,
+    val preferredWifiAutoConnect: Boolean = true,
+    val catalogSort: AppSort = AppSort.FREQUENT,
     val thirdPartyMediaBroadcast: Boolean = true
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
@@ -108,6 +110,8 @@ object DriveSettingsCodec {
         append(",\"vdDpi\":").append(if (s.vdDpi == 240) 240 else 300)
         append(",\"clockShowsSpeed\":").append(s.clockShowsSpeed)
         append(",\"wifiAdbAutoStart\":").append(s.wifiAdbAutoStart)
+        append(",\"preferredWifiAutoConnect\":").append(s.preferredWifiAutoConnect)
+        append(",\"catalogSort\":\"").append(s.catalogSort.name).append('\"')
         append(",\"thirdPartyMediaBroadcast\":").append(s.thirdPartyMediaBroadcast)
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
@@ -188,6 +192,8 @@ object DriveSettingsCodec {
             vdDpi = if (map["vdDpi"] == "240") 240 else 300,
             clockShowsSpeed = map["clockShowsSpeed"]?.toBooleanStrictOrNull() ?: fallback.clockShowsSpeed,
             wifiAdbAutoStart = map["wifiAdbAutoStart"]?.toBooleanStrictOrNull() ?: fallback.wifiAdbAutoStart,
+            preferredWifiAutoConnect = map["preferredWifiAutoConnect"]?.toBooleanStrictOrNull() ?: fallback.preferredWifiAutoConnect,
+            catalogSort = parseEnum(map["catalogSort"], fallback.catalogSort),
             thirdPartyMediaBroadcast = map["thirdPartyMediaBroadcast"]?.toBooleanStrictOrNull() ?: fallback.thirdPartyMediaBroadcast
         )
     }

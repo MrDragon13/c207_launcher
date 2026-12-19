@@ -20,7 +20,21 @@ data class CuratedAppEntry(
     val category: AppCategory
 )
 
+enum class AppSort { ALPHABET, RECENT, FREQUENT }
+
 object AppDrawerCatalog {
+    fun sortApps(apps: List<CuratedAppEntry>, sort: AppSort, recent: List<String>, counts: Map<String, Long>, defaults: List<String>): List<CuratedAppEntry> {
+        val alphabetical = compareBy<CuratedAppEntry> { it.displayLabel.lowercase() }.thenBy { it.packageName }
+        fun order(list: List<String>, item: CuratedAppEntry): Int = list.indexOf(item.packageName).let { if (it < 0) Int.MAX_VALUE else it }
+        val comparator = when (sort) {
+            AppSort.ALPHABET -> alphabetical
+            AppSort.RECENT -> compareBy<CuratedAppEntry> { order(recent, it) }.then(alphabetical)
+            AppSort.FREQUENT -> compareByDescending<CuratedAppEntry> { counts[it.packageName] ?: 0L }
+                .thenBy { order(defaults, it) }.then(alphabetical)
+        }
+        return apps.sortedWith(comparator)
+    }
+
     private val LABEL_OVERRIDES = mapOf(
         "com.ivicar.avm" to "Камера ГУ (AVM)",
         "com.szchoiceway.ksw_fc" to "Фронт. камера",

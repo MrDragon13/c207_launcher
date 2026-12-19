@@ -55,6 +55,9 @@ object DiagnosticsExporter {
             val dm = context.resources.displayMetrics
             appendLine("DisplayMetrics: ${dm.widthPixels}x${dm.heightPixels} @ ${dm.densityDpi}dpi")
             appendLine("Process UID: ${Process.myUid()}")
+            val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            appendLine("Application: ${packageInfo.versionName} (${packageInfo.longVersionCode})")
+            appendLine("Elapsed realtime: ${android.os.SystemClock.elapsedRealtime()} ms")
             appendLine("ksu exists: ${ksuFile.exists()} | canExecute: ${ksuFile.canExecute()}")
             appendLine("ksu -c id: $ksuId")
             appendLine()
@@ -165,13 +168,30 @@ object DiagnosticsExporter {
             val proc = ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .start()
+            val output = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    proc.inputStream.bufferedReader(Charsets.UTF_8).use { stream ->
+                        val buffer = CharArray(4096)
+                        while (true) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            val remaining = 128_000 - output.length
+                            if (remaining > 0) output.append(buffer, 0, minOf(count, remaining))
+                        }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
             val finished = proc.waitFor(CMD_TIMEOUT_SEC, TimeUnit.SECONDS)
-            if (!finished) {
-                proc.destroyForcibly()
-                return@runCatching "[timeout after ${CMD_TIMEOUT_SEC}s]"
+            if (!finished) proc.destroyForcibly()
+            reader.join(500L)
+            if (reader.isAlive) return@runCatching "[output stream did not close]"
+            val text = output.toString().trim()
+            when {
+                !finished -> "[timeout]\n" + text
+                proc.exitValue() != 0 -> "[nonzero exit]\n" + text
+                else -> text.ifEmpty { "[empty, exit=0]" }
             }
-            proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
-                .ifEmpty { "[empty, exit=${proc.exitValue()}]" }
         }.getOrElse { err ->
             "[error: ${err.javaClass.simpleName}: ${err.message}]"
         }

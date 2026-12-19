@@ -70,7 +70,7 @@ class ClimateAndTelemetryTest {
         assertFalse(raw!!.hasAnyReading())
 
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { 2000L }
-        repo.onClimate(ClimateState(powerOn = true, leftTempC = 21.5f, rightTempC = 50f, fanLevel = 25))
+        repo.onClimate(ClimateState(powerOn = true, leftTempC = 21.5f, rightTempC = 50f, fanLevel = 25, verified = true))
         val c = repo.currentState().climate.value!!
         assertEquals(21.5f, c.leftTempC)
         assertNull(c.rightTempC)

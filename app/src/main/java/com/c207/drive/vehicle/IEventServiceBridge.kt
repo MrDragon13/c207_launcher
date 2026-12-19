@@ -259,7 +259,7 @@ class IEventServiceBridge(
             ringBuffer.toList().takeLast(limit.coerceAtLeast(1))
         }
         if (items.isEmpty()) return "no_events"
-        return items.joinToString("\n") { it.formatLine() }
+        return items.joinToString("\n") { "[" + it.elapsedMs + "] " + it.formatLine() }
     }
 
     fun refreshInfo() {

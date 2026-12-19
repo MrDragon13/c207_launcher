@@ -162,8 +162,8 @@ class CockpitThemeEngine(root: View) {
             if (view is ScenePickerLayout) view.useGrid = modern
             if (view is AdaptivePaneLayout) view.update(modern, binding.surface == "diagPair")
             val menuWidth = when (binding.surface) {
-                "sceneMenu" -> 880
-                "quickMenu" -> 850
+                "sceneMenu" -> 1400
+                "quickMenu" -> 1320
                 "studioMenu" -> 1680
                 "settingsMenu" -> 1640
                 "diagnosticsMenu" -> 1640

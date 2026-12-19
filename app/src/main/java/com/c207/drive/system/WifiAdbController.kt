@@ -77,7 +77,13 @@ object WifiAdbController {
         setProp("service.adb.tcp.port", DEFAULT_PORT)
         setProp("ctl.stop", "adbd")
         setProp("ctl.start", "adbd")
-        val after = probeStatus(checkSocket = true)
+        var after = probeStatus(checkSocket = true)
+        repeat(5) {
+            if (after.localPortReachable != true && after.requestedPort == DEFAULT_PORT) {
+                Thread.sleep(250L)
+                after = probeStatus(checkSocket = true)
+            }
+        }
         if (after.requestedPort != DEFAULT_PORT) {
             error("Свойство не применено (${after.formatLine()}; вероятно ограничение sepolicy)")
         }
@@ -92,6 +98,7 @@ object WifiAdbController {
         setProp("ctl.stop", "adbd")
         setProp("ctl.start", "adbd")
         val after = probeStatus(checkSocket = false)
+        require(after.requestedPort != DEFAULT_PORT && !isPortReachable()) { "Порт всё ещё доступен" }
         "Выключено: ${after.formatLine()}"
     }
 

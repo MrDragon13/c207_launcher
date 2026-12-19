@@ -143,4 +143,17 @@ class FactoryClimateTest {
         assertEquals(SignalQuality.STALE, repo.currentState().parkGear.quality)
         assertEquals(SignalQuality.STALE, repo.currentState().climate.quality)
     }
+
+    @Test
+    fun unverifiedClimateCannotCreateVehicleReadings() {
+        val repo = VehicleStateRepository { 1000L }
+        repo.onClimate(ClimateState(powerOn = false, leftTempC = 22f, verified = false))
+        val state = repo.currentState()
+        assertEquals(SignalQuality.UNVERIFIED, state.climate.quality)
+        assertFalse(VehicleStatus.from(state).hasCarReadings)
+        assertNull(VehicleStatus.from(state).climate)
+        repo.onClimate(ClimateState(powerOn = true, leftTempC = 22f, verified = true))
+        assertEquals(SignalQuality.VALID, repo.currentState().climate.quality)
+        assertTrue(VehicleStatus.from(repo.currentState()).hasCarReadings)
+    }
 }

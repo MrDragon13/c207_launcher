@@ -60,7 +60,7 @@ class ScenePickerLayout(context: Context, attrs: AttributeSet?) : LinearLayout(c
     }
 
     private companion object {
-        const val ROW = 76
+        const val ROW = 108
         const val GAP = 12
     }
 }

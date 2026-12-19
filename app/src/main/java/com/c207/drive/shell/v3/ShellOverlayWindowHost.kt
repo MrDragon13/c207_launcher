@@ -20,7 +20,9 @@ import com.c207.drive.core.geometry.SafeArea
 class ShellOverlayWindowHost(
     private val context: Context,
     private val onBackPressed: () -> Boolean,
-    private val onDockToWorkspace: () -> Unit
+    private val onDockToWorkspace: () -> Unit,
+    private val onBackLongPressed: () -> Unit = {},
+    private val onMediaKey: (Int) -> Boolean = { false }
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
@@ -51,8 +53,16 @@ class ShellOverlayWindowHost(
 
         val scrimWrapper = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                    if (onBackPressed()) return true
+                if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onMediaKey(event.keyCode)
+                    return true
+                }
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                        if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) onBackLongPressed()
+                        else onBackPressed()
+                    }
+                    return true
                 }
                 return super.dispatchKeyEvent(event)
             }
@@ -65,10 +75,17 @@ class ShellOverlayWindowHost(
 
         val dockWrapper = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onMediaKey(event.keyCode)
+                    return true
+                }
                 if (dockKeysActive && (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
                         event.keyCode == KeyEvent.KEYCODE_BACK)
                 ) {
-                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onDockToWorkspace()
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) onBackLongPressed()
+                        else onDockToWorkspace()
+                    }
                     return true
                 }
                 return super.dispatchKeyEvent(event)

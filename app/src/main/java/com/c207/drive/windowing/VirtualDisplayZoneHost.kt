@@ -80,10 +80,11 @@ class VirtualDisplayZoneHost(
 
     private var cornerRadiusPx = DEFAULT_CORNER_RADIUS_PX
     private var borderColor = Color.argb(96, 196, 167, 122)
-    private var focusedBorderColor = Color.argb(220, 214, 184, 134)
+    private var focusedBorderColor = Color.argb(153, 214, 184, 134)
     private var inactiveBorderColor = Color.argb(68, 196, 167, 122)
     private var borderStrokePx = 2
     private var focusedZoneId: String? = null
+    var borderAnimations = true
     private val zones = LinkedHashMap<String, ZoneHolder>()
 
     private inner class ZoneHolder(val zoneId: String) {
@@ -92,6 +93,30 @@ class VirtualDisplayZoneHost(
             cornerRadius = cornerRadiusPx
             setColor(Color.TRANSPARENT)
             setStroke(borderStrokePx, borderColor)
+        }
+
+        val focusGlow = object : View(context) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+            }
+            private val rect = android.graphics.RectF()
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                paint.strokeWidth = 1.5f
+                for (distance in 0..5) {
+                    val d = distance.toFloat()
+                    rect.set(6f - d, 6f - d, width - 6f + d, height - 6f + d)
+                    paint.color = focusedBorderColor
+                    paint.alpha = (80 * (1f - d / 6f) * (1f - d / 6f)).toInt()
+                    canvas.drawRoundRect(rect, cornerRadiusPx + d, cornerRadiusPx + d, paint)
+                }
+            }
+        }.apply {
+            alpha = 0f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            isClickable = false
+            isFocusable = false
+            visibility = View.GONE
         }
 
         val container = FrameLayout(context).apply {
@@ -182,6 +207,18 @@ class VirtualDisplayZoneHost(
                 container,
                 FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START)
             )
+            parentContainer.addView(focusGlow, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START))
+            container.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+                val params = focusGlow.layoutParams as FrameLayout.LayoutParams
+                if (params.width != right - left + 12 || params.height != bottom - top + 12 ||
+                    params.leftMargin != left - 6 || params.topMargin != top - 6) {
+                    params.width = right - left + 12
+                    params.height = bottom - top + 12
+                    params.leftMargin = left - 6
+                    params.topMargin = top - 6
+                    focusGlow.layoutParams = params
+                }
+            }
         }
     }
 
@@ -190,7 +227,7 @@ class VirtualDisplayZoneHost(
 
     fun setBorderStyle(color: Int, radiusPx: Float = DEFAULT_CORNER_RADIUS_PX, strokePx: Int = 2) {
         borderColor = color
-        focusedBorderColor = Color.argb(225, Color.red(color), Color.green(color), Color.blue(color))
+        focusedBorderColor = Color.argb(153, Color.red(color), Color.green(color), Color.blue(color))
         inactiveBorderColor = Color.argb(68, Color.red(color), Color.green(color), Color.blue(color))
         cornerRadiusPx = radiusPx
         borderStrokePx = strokePx
@@ -210,10 +247,24 @@ class VirtualDisplayZoneHost(
             val isFocused = activeCount > 1 && id == focusedZoneId
             holder.borderDrawable.cornerRadius = cornerRadiusPx
             holder.borderDrawable.setStroke(
-                if (isFocused) (borderStrokePx + 2).coerceAtLeast(3) else borderStrokePx,
+                if (isFocused) (borderStrokePx + 1).coerceAtLeast(3) else borderStrokePx,
                 if (isFocused) focusedBorderColor else if (activeCount > 1) inactiveBorderColor else borderColor
             )
             holder.container.invalidateOutline()
+            val glow = holder.focusGlow
+            glow.invalidate()
+            val show = isFocused && holder.container.visibility == View.VISIBLE
+            if (glow.tag == show) continue
+            glow.tag = show
+            glow.animate().cancel()
+            if (show) {
+                glow.visibility = View.VISIBLE
+                glow.animate().alpha(1f).setDuration(if (borderAnimations) 160L else 0L).withEndAction(null).start()
+            } else if (glow.visibility == View.VISIBLE) {
+                glow.animate().alpha(0f).setDuration(if (borderAnimations) 160L else 0L).withEndAction {
+                    if (glow.alpha == 0f) glow.visibility = View.GONE
+                }.start()
+            }
         }
     }
 
@@ -275,7 +326,7 @@ class VirtualDisplayZoneHost(
             val geometryChanged = holder.surfaceW != targetW || holder.surfaceH != targetH ||
                 holder.measured != bounds
             // Re-verify live task & valid Surface instead of trusting stale checkedTask.
-            val liveTaskStillPresent = if (!baseRelaunch && !wasGone && !geometryChanged &&
+            val liveTaskStillPresent = if (!baseRelaunch && !wasGone &&
                 holder.displayId > 0 && holder.surfaceView.holder.surface.isValid &&
                 holder.checkedTask != null && holder.lastError == null
             ) {
@@ -286,7 +337,7 @@ class VirtualDisplayZoneHost(
                 } == true
             } else false
             val needsLaunch = baseRelaunch || (!wasGone && holder.checkedTask != null && !liveTaskStillPresent)
-            val keepVerified = liveTaskStillPresent && !needsLaunch
+            val keepVerified = liveTaskStillPresent && !needsLaunch && !geometryChanged
             holder.activePackage = pkg
             holder.activeActivity = activityName
             holder.lastBounds = Rect(bounds)
@@ -430,7 +481,7 @@ class VirtualDisplayZoneHost(
         return true
     }
 
-    private fun closeZone(holder: ZoneHolder) {
+    private fun closeZone(holder: ZoneHolder, notify: Boolean = true) {
         holder.backPollToken++
         holder.pendingLaunch = false
         holder.container.visibility = View.GONE
@@ -442,7 +493,7 @@ class VirtualDisplayZoneHost(
         if (holder.lastError != null) holder.lastClosedError = holder.lastError
         holder.activePackage = null
         updateBorderVisuals()
-        onZoneClosed(holder.zoneId)
+        if (notify) onZoneClosed(holder.zoneId)
     }
 
     /** Explicit close helper for temporary overlays (e.g. temporary Music cover launch). */
@@ -481,7 +532,6 @@ class VirtualDisplayZoneHost(
             for ((id, request) in requests) {
                 val h = zones[id]
                 if (h == null || h.activePackage != request.packageName) { failed = true; continue }
-                if (h.checkedTask != null) continue
                 val loc = IntArray(2)
                 h.surfaceView.getLocationOnScreen(loc)
                 val rect = Rect(loc[0], loc[1], loc[0]+h.surfaceView.width, loc[1]+h.surfaceView.height)
@@ -495,13 +545,14 @@ class VirtualDisplayZoneHost(
                     h.measured = rect
                     h.lastError = null
                 } else if (request.phase == PlacementPhase.FAILED || SystemClock.uptimeMillis() >= deadline) {
+                    h.checkedTask = null
                     h.lastError = h.lastError ?: "placement_timeout"
                     failed = true
                 } else pending = true
             }
             if (pending) parentContainer.postDelayed({ checkPlacement() }, 110L)
             else {
-                if (failed) requests.keys.mapNotNull(zones::get).filter { it.checkedTask == null }.forEach(::closeZone)
+                if (failed) requests.keys.mapNotNull(zones::get).filter { it.checkedTask == null }.forEach { closeZone(it, notify = false) }
                 done(!failed)
             }
         }
@@ -587,6 +638,8 @@ class VirtualDisplayZoneHost(
             holder.checkedTask = null
             holder.measured = null
             holder.pendingLaunch = false
+            holder.focusGlow.animate().cancel()
+            parentContainer.removeView(holder.focusGlow)
             runCatching { parentContainer.removeView(holder.container) }
         }
     }
@@ -601,6 +654,8 @@ class VirtualDisplayZoneHost(
             holder.checkedTask = null
             holder.measured = null
             holder.pendingLaunch = false
+            holder.focusGlow.animate().cancel()
+            parentContainer.removeView(holder.focusGlow)
             runCatching { parentContainer.removeView(holder.container) }
         }
         zones.clear()

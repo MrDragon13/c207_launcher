@@ -4,7 +4,7 @@
     android:layout_width="960px"
     android:layout_height="630px"
     android:layout_gravity="start|top"
-    android:layout_marginStart="130px"
+    android:layout_marginStart="14px"
     android:layout_marginTop="18px"
     android:background="@drawable/bg_panel_oem"
     android:clickable="true"
@@ -67,6 +67,16 @@
             android:layout_height="match_parent"
             android:orientation="horizontal" />
     </HorizontalScrollView>
+
+    <LinearLayout android:id="@+id/catalogSort" android:layout_width="match_parent" android:layout_height="72px" android:orientation="horizontal" />
+
+    <LinearLayout
+        android:id="@+id/catalogQuickGrid"
+        android:layout_width="match_parent"
+        android:layout_height="0px"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone" />
 
     <ListView
         android:id="@+id/catalogRows"

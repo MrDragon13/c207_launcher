@@ -300,6 +300,8 @@ object SettingsBackup {
             clockShowsSpeed = reqBool("clockShowsSpeed") ?: fallback.clockShowsSpeed,
             // Security invariant: never enable remote debugging from an imported backup.
             wifiAdbAutoStart = false,
+            preferredWifiAutoConnect = reqBool("preferredWifiAutoConnect") ?: fallback.preferredWifiAutoConnect,
+            catalogSort = reqEnumName("catalogSort", com.c207.drive.AppSort.values())?.let(com.c207.drive.AppSort::valueOf) ?: fallback.catalogSort,
             thirdPartyMediaBroadcast = reqBool("thirdPartyMediaBroadcast") ?: fallback.thirdPartyMediaBroadcast
         ).also {
             // Still touch explicit wifiAdbAutoStart key so wrong type like "true" is rejected.

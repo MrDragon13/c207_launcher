@@ -6,6 +6,7 @@ import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState
 
 sealed interface CanReading {
+    data class Dashboard(val speedKmh: Int?, val rpm: Int?, val outsideTempC: Float?) : CanReading
     data class Speed(val kmh: Int) : CanReading
     data class Rpm(val rpm: Int) : CanReading
     data class Seatbelt(val alerted: Boolean) : CanReading
@@ -33,6 +34,13 @@ class VehicleStateRepository(
     }
 
     fun onCanReading(reading: CanReading): VehicleState = when (reading) {
+        is CanReading.Dashboard -> {
+            val now = clockMs()
+            reading.speedKmh?.let { canSpeed = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25") }
+            reading.rpm?.let { state = state.copy(rpm = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25")) }
+            reading.outsideTempC?.let { state = state.copy(outsideTempC = VehicleSignal.valid(it, "zxw_8902_dashboard", now, "factory_25")) }
+            recomputeSpeed()
+        }
         is CanReading.Speed -> onCanSpeed(reading.kmh)
         is CanReading.Rpm -> onCanRpm(reading.rpm)
         is CanReading.Seatbelt -> onSeatbelt(reading.alerted)
@@ -143,7 +151,7 @@ class VehicleStateRepository(
             rightTempC = Ntg45TelemetrySanitizer.sanitizeClimateTempC(climate.rightTempC),
             fanLevel = Ntg45TelemetrySanitizer.sanitizeFanLevel(climate.fanLevel)
         )
-        val quality = if (sanitized.hasAnyReading()) SignalQuality.VALID else SignalQuality.UNVERIFIED
+        val quality = if (sanitized.hasVerifiedReading()) SignalQuality.VALID else SignalQuality.UNVERIFIED
         state = state.copy(
             climate = VehicleSignal(
                 value = sanitized,

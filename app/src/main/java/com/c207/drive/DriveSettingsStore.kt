@@ -6,12 +6,30 @@ class DriveSettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("c207_drive_settings", Context.MODE_PRIVATE)
 
     fun load(): DriveSettings {
-        val raw = prefs.getString("settings_json", null) ?: return DriveSettings()
+        val raw = prefs.getString("settings_json", null) ?: return DriveSettings(
+            cockpitTheme = CockpitTheme.MODERN, cockpitAppearance = CockpitAppearance.NIGHT,
+            musicArtworkBackground = true, musicArtworkBlur = true, musicBackgroundTexture = true
+        )
         return DriveSettingsCodec.fromJson(raw, DriveSettings())
     }
 
     fun save(settings: DriveSettings) {
         prefs.edit().putString("settings_json", DriveSettingsCodec.toJson(settings)).apply()
+    }
+
+    fun saveConfirmed(settings: DriveSettings): Boolean =
+        prefs.edit().putString("settings_json", DriveSettingsCodec.toJson(settings)).commit()
+
+    fun appUseCount(packageName: String): Long = prefs.getLong("use_count_$packageName", 0L)
+
+    fun pinnedApps(defaults: List<String>): List<String> =
+        prefs.getString("pinned_apps", null)?.split('|')?.filter(String::isNotBlank)?.distinct()?.take(6) ?: defaults.take(6)
+
+    fun togglePinnedApp(packageName: String, defaults: List<String>): Boolean {
+        val current = pinnedApps(defaults)
+        val next = if (packageName in current) current - packageName else (current + packageName).takeLast(6)
+        prefs.edit().putString("pinned_apps", next.joinToString("|")).apply()
+        return packageName in next
     }
 
     fun recentApps(): List<String> =
@@ -20,8 +38,7 @@ class DriveSettingsStore(context: Context) {
     fun recordRecentApp(packageName: String) {
         val previous = recentApps()
         val updated = AppDrawerCatalog.recordRecent(previous, packageName)
-        if (updated != previous) {
-            prefs.edit().putString("recent_apps", updated.joinToString("|")).apply()
-        }
+        prefs.edit().putString("recent_apps", updated.joinToString("|"))
+            .putLong("use_count_$packageName", (appUseCount(packageName) + 1L).coerceAtMost(1_000_000L)).apply()
     }
 }
