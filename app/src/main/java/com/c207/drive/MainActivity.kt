@@ -1256,8 +1256,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<View>(R.id.dockBack).setOnLongClickListener { view ->
-            openPanelFromDock(view, CockpitCommand.OpenApplications)
+        findViewById<View>(R.id.dockBack).setOnLongClickListener {
+            // Long-press on the ON-SCREEN back button opens the system recents
+            // (task manager); physical Back long-press keeps the app catalog.
+            expandSystemRecents()
             true
         }
         findViewById<View>(R.id.dockBack).setOnClickListener { view ->
@@ -4485,6 +4487,33 @@ class MainActivity : AppCompatActivity() {
             val sbm = getSystemService("statusbar") ?: return
             val cls = Class.forName("android.app.StatusBarManager")
             cls.getMethod("expandNotificationsPanel").invoke(sbm)
+        }
+    }
+
+    private fun expandSystemRecents() {
+        // Preferred: SystemUI recents panel. Fallback (Android 14 has no such
+        // public method): inject APP_SWITCH, the classic recents key gesture.
+        val viaStatusBar = runCatching {
+            val sbm = getSystemService("statusbar") ?: return@runCatching false
+            val cls = Class.forName("android.app.StatusBarManager")
+            cls.getMethod("expandRecentsPanel").invoke(sbm)
+            true
+        }.getOrDefault(false)
+        if (viaStatusBar) return
+        runCatching {
+            val im = getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager
+            val inject = im.javaClass.getMethod(
+                "injectInputEvent",
+                android.view.InputEvent::class.java,
+                Int::class.javaPrimitiveType
+            )
+            val now = android.os.SystemClock.uptimeMillis()
+            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_APP_SWITCH, 0)
+            val up = KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_APP_SWITCH, 0)
+            inject.invoke(im, down, 0)
+            inject.invoke(im, up, 0)
+        }.onFailure {
+            android.util.Log.w("C207Back", "recents unavailable", it)
         }
     }
 }
