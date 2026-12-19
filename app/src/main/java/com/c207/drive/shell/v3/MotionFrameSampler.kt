@@ -22,11 +22,11 @@ internal class MotionFrameSampler {
         }
     }
 
-    fun watch(refreshPeriodNs: Long) {
+    fun watch(refreshPeriodNs: Long, durationMs: Long = 450L) {
         this.refreshPeriodNs = refreshPeriodNs
         val nowNs = System.nanoTime()
         if (nowNs >= sampleUntilNs) policy.beginBurst()
-        sampleUntilNs = nowNs + 450_000_000L
+        sampleUntilNs = nowNs + durationMs * 1_000_000L
     }
 
     fun modeFor(preferred: MotionMode): MotionMode = policy.modeFor(preferred, System.nanoTime())

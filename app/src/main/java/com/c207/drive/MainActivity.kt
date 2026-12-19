@@ -3630,15 +3630,17 @@ class MainActivity : AppCompatActivity() {
             renderNativeMedia(state)
         }
         if (previous == null || previous.cover !== state.cover) {
-            if (state.cover != null && renderedContextSurface === dockMediaPill) {
-                motion.animateMediaArtFade(ivDockCover, cockpitStore.state.motionMode)
-            }
+            val oldDockCover = motion.artworkTarget(ivDockCover)
             val artwork = state.cover
             if (artwork != null) {
                 ivDockCover.setImageBitmap(artwork)
             } else {
                 ivDockCover.setImageResource(R.drawable.ic_music_note)
             }
+            val dockMode = if (renderedContextSurface === dockMediaPill && previous?.cover != null && artwork != null) {
+                motionFrames.modeFor(cockpitStore.state.motionMode)
+            } else MotionMode.OFF
+            motion.transitionArtwork(ivDockCover, oldDockCover, dockMode, move = false)
         }
         if (previous?.isPlaying != state.isPlaying) {
             btnDockPlayPause.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
@@ -3665,6 +3667,7 @@ class MainActivity : AppCompatActivity() {
         if (backdropSource !== background || backdropBlurred != blurred) {
             backdropSource = background
             backdropBlurred = blurred
+            motion.forgetArtworkTransition(ivCover)
             ivCover.setImageBitmap(if (blurred && background != null) blurAlbumBackdrop(background) else background)
         }
         val showCenter = cover != null && settings.showCenteredMusicArtwork
@@ -3684,17 +3687,23 @@ class MainActivity : AppCompatActivity() {
         if (previous == state) return
         renderedNativeMedia = state
         musicPreviewCallback?.invoke()
-        if (previous?.title != state.title) tvTitle.text = state.title
-        if (previous?.subtitle != state.subtitle) tvArtist.text = state.subtitle
+        val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
+        val textMode = if (previous == null) MotionMode.OFF else mode
+        if (previous?.title != state.title) motion.transitionMediaText(tvTitle, state.title, textMode)
+        if (previous?.subtitle != state.subtitle) motion.transitionMediaText(tvArtist, state.subtitle, textMode)
         if (previous == null || previous.cover !== state.cover) {
-            val oldAlbum = (ivModernAlbum.drawable as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: ivModernAlbum.drawable
-            val oldBackground = (ivCover.drawable as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: ivCover.drawable
+            val oldAlbum = motion.artworkTarget(ivModernAlbum)
+            val oldBackground = motion.artworkTarget(ivCover)
             ivModernAlbum.setImageBitmap(state.cover)
             updateMediaArtworkPresentation()
-            val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
-            if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs)
-            motion.transitionArtwork(ivModernAlbum, oldAlbum, mode, move = true)
-            motion.transitionArtwork(ivCover, oldBackground, mode, move = false)
+            if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1050L)
+            val centered = ivModernAlbum.isShown
+            val softFocus = if (mode == MotionMode.FULL &&
+                ((centered && oldAlbum != null) ||
+                    (!centered && ivCover.isShown && oldBackground != null && !settings.blurMusicArtwork))
+            ) state.cover?.let(::blurAlbumBackdrop) else null
+            motion.transitionArtwork(ivModernAlbum, oldAlbum, mode, move = true, softFocus = softFocus.takeIf { centered })
+            motion.transitionArtwork(ivCover, oldBackground, mode, move = false, softFocus = softFocus.takeUnless { centered })
         }
         if (previous == null || previous.activePackage != state.activePackage) {
             val enabled = state.activePackage != null
@@ -3716,7 +3725,6 @@ class MainActivity : AppCompatActivity() {
             btnPlayPause.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
             btnPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
-        val mode = cockpitStore.state.motionMode
         if (previous?.hasLike != state.hasLike) motion.animateVisibility(btnLike, state.hasLike, mode)
         if (previous?.hasDislike != state.hasDislike) motion.animateVisibility(btnDislike, state.hasDislike, mode)
     }

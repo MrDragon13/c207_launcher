@@ -17,6 +17,9 @@ class MotionChoreographer {
     private val fastOutSlowIn = PathInterpolator(0.2f, 0f, 0f, 1f)
     private val trackedViews = LinkedHashSet<View>()
     private val visibilityTargets = HashMap<View, Int>()
+    private val artworkViews = LinkedHashSet<View>()
+    private val artworkTargets = HashMap<android.widget.ImageView, android.graphics.drawable.Drawable>()
+    private val textTargets = HashMap<android.widget.TextView, CharSequence>()
 
     fun animateCockpitEntrance(cards: List<View>, dock: View, mode: MotionMode) {
         if (mode == MotionMode.OFF) return
@@ -287,57 +290,88 @@ class MotionChoreographer {
         }
     }
 
-    /** Crossfade the actual old and new artwork while preserving the player's geometry. */
-    fun transitionArtwork(view: android.widget.ImageView, previous: android.graphics.drawable.Drawable?, mode: MotionMode, move: Boolean) {
+    fun forgetArtworkTransition(view: android.widget.ImageView) {
+        artworkTargets.remove(view)
+    }
+
+    fun artworkTarget(view: android.widget.ImageView): android.graphics.drawable.Drawable? =
+        artworkTargets[view] ?: (view.drawable as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: view.drawable
+
+    /** Two pre-rendered artwork layers produce a soft focus transition without per-frame blur. */
+    fun transitionArtwork(
+        view: android.widget.ImageView,
+        previous: android.graphics.drawable.Drawable?,
+        mode: MotionMode,
+        move: Boolean,
+        softFocus: android.graphics.Bitmap? = null
+    ) {
+        artworkTargets.remove(view)
         view.animate().cancel()
         trackedViews += view
-        // Preserve the caller's alpha (e.g. dimmed backdrop layer); only the
-        // transform resets so a repeated render never snaps opacity.
-        val preservedAlpha = view.alpha
+        artworkViews += view
         view.translationX = 0f
         view.scaleX = 1f
         view.scaleY = 1f
-        if (mode == MotionMode.OFF || previous == null || view.drawable == null || view.visibility != View.VISIBLE) {
-            view.alpha = preservedAlpha
-            return
+        val current = view.drawable ?: return
+        if (mode == MotionMode.OFF || previous == null || view.visibility != View.VISIBLE || !view.isShown) return
+        val duration = if (mode == MotionMode.FULL) 1000 else 140
+        artworkTargets[view] = current
+        fun copy(drawable: android.graphics.drawable.Drawable) =
+            drawable.constantState?.newDrawable()?.mutate() ?: drawable
+
+        fun fade(from: android.graphics.drawable.Drawable, to: android.graphics.drawable.Drawable, ms: Int, after: () -> Unit) {
+            val transition = android.graphics.drawable.TransitionDrawable(arrayOf(copy(from), copy(to))).apply {
+                isCrossFadeEnabled = true
+            }
+            view.setImageDrawable(transition)
+            transition.startTransition(ms)
+            view.postDelayed({
+                if (artworkTargets[view] === current && view.drawable === transition) after()
+            }, ms.toLong())
         }
-        // Fast skips can re-enter while a transition is still running: unwrap to the
-        // newest layer so TransitionDrawables never nest into a chain.
-        fun android.graphics.drawable.Drawable.unwrap(): android.graphics.drawable.Drawable =
-            (this as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: this
-        val current = view.drawable.unwrap()
-        val old = previous.unwrap().constantState?.newDrawable()?.mutate() ?: previous.unwrap()
-        val next = current.constantState?.newDrawable()?.mutate() ?: current
-        view.alpha = preservedAlpha
-        val transition = android.graphics.drawable.TransitionDrawable(arrayOf(old, next)).apply {
-            isCrossFadeEnabled = true
+
+        fun finish() {
+            view.setImageDrawable(current)
+            artworkTargets.remove(view)
         }
-        view.setImageDrawable(transition)
-        val duration = if (mode == MotionMode.FULL) 300 else 140
-        transition.startTransition(duration)
+
+        if (softFocus != null && mode == MotionMode.FULL) {
+            val soft = android.graphics.drawable.BitmapDrawable(view.resources, softFocus)
+            fade(previous, soft, 350) { fade(soft, current, 650) { finish() } }
+        } else {
+            fade(previous, current, duration) { finish() }
+        }
         if (move && mode == MotionMode.FULL) {
-            view.translationX = 12f
-            view.scaleX = 1.015f
-            view.scaleY = 1.015f
+            view.translationX = 24f
+            view.scaleX = 1.035f
+            view.scaleY = 1.035f
             view.animate().translationX(0f).scaleX(1f).scaleY(1f)
                 .setDuration(duration.toLong()).setInterpolator(enter).start()
         }
-        view.postDelayed({
-            if (view.drawable === transition) view.setImageDrawable(current)
-        }, duration.toLong())
     }
 
-    fun animateMediaArtFade(view: View, mode: MotionMode) {
-        if (mode == MotionMode.OFF || view.visibility != View.VISIBLE) return
-        trackedViews.add(view)
+    /** Keep the labels synchronized with the change of artwork. */
+    fun transitionMediaText(view: android.widget.TextView, text: CharSequence, mode: MotionMode) {
+        textTargets.remove(view)
         view.animate().cancel()
-        view.alpha = 0.3f
-        view.animate()
-            .alpha(1f)
-            .setDuration(if (mode == MotionMode.FULL) 220L else 100L)
-            .setInterpolator(fastOutSlowIn)
-            .start()
+        trackedViews += view
+        if (mode == MotionMode.OFF || !view.isShown || view.text.isEmpty()) {
+            view.text = text
+            view.alpha = 1f
+            return
+        }
+        textTargets[view] = text
+        val fadeOut = if (mode == MotionMode.FULL) 260L else 60L
+        val fadeIn = if (mode == MotionMode.FULL) 540L else 90L
+        view.animate().alpha(0f).setDuration(fadeOut).setInterpolator(exit).withEndAction {
+            if (textTargets[view] == text) {
+                view.text = text
+                textTargets.remove(view)
+                view.animate().alpha(1f).setDuration(fadeIn).setInterpolator(enter).start()
+            }
+        }.start()
     }
+
 
     fun showMediaCapsule(
         capsule: View,
@@ -546,9 +580,13 @@ class MotionChoreographer {
     }
 
     fun cancelAll() {
+        artworkTargets.forEach { (view, drawable) -> view.setImageDrawable(drawable) }
+        artworkTargets.clear()
+        textTargets.forEach { (view, text) -> view.text = text }
+        textTargets.clear()
         for (v in trackedViews) {
             v.animate().cancel()
-            v.alpha = 1f
+            if (v !in artworkViews) v.alpha = 1f
             v.scaleX = 1f
             v.scaleY = 1f
             v.translationY = 0f
