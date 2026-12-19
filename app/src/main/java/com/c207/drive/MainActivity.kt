@@ -1757,7 +1757,7 @@ class MainActivity : AppCompatActivity() {
         val wifiButton = findViewById<Button>(R.id.btnPreferredWifi)
         preferredWifi = com.c207.drive.system.PreferredWifiController(this) { status ->
             preferredWifiStatus = status
-            wifiButton.text = "iPhone 16 pro\n$status"
+            wifiButton.text = "Wi-Fi · iPhone 16 pro — $status"
         }
         wifiButton.setOnClickListener {
             if (preferredWifiStatus == "Подключено" || preferredWifiStatus == "Без интернета" || preferredWifiStatus == "Открыть Wi-Fi" || preferredWifiStatus == "Wi-Fi выключен") {
@@ -1765,6 +1765,14 @@ class MainActivity : AppCompatActivity() {
             } else preferredWifi.connect()
         }
         findViewById<ImageButton>(R.id.btnCloseQuickControls).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ClosePanels)
+        }
+        wifiButton.setOnLongClickListener {
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
+            true
+        }
+        findViewById<Button>(R.id.btnNormalDisplay).isSelected = true
+        findViewById<Button>(R.id.btnNormalDisplay).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
         findViewById<Button>(R.id.btnQuickScreenOff).setOnClickListener {
@@ -1781,8 +1789,8 @@ class MainActivity : AppCompatActivity() {
         var brightnessTracking = false
         var activeLight: Int? = null
         fun brightnessLabel(value: Int): String = when (activeLight) {
-            0 -> "День · $value%"
-            1 -> "Ночь · $value%"
+            0 -> "Авто · день · $value%"
+            1 -> "Авто · ночь · $value%"
             else -> "$value%"
         }
         tvQuickBrightnessVal.text = "—"

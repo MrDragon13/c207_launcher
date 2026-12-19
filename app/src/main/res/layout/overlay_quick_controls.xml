@@ -63,68 +63,84 @@
             android:progress="80" />
     </LinearLayout>
 
-    <LinearLayout
+    <TextView android:tag="cockpit:|secondary"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
-        android:orientation="horizontal">
-        <Button
-            android:tag="cockpit:quickAction|primary"
-            android:id="@+id/btnPreferredWifi"
-            android:layout_width="0dp"
-            android:layout_height="116px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="iPhone 16 pro"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp"
-            android:drawableStart="@drawable/ic_dock_wifi"
-            android:drawablePadding="16px"
-            android:paddingStart="26px"
-            android:paddingEnd="26px" />
-        <Space android:layout_width="14px" android:layout_height="1px" />
-        <Button
-            android:tag="cockpit:quickAction|primary"
-            android:id="@+id/btnQuickScreenOff"
-            android:layout_width="0dp"
-            android:layout_height="116px"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tile_oem"
-            android:focusable="true"
-            android:text="Погасить экран"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp"
-            android:drawableStart="@drawable/ic_quick_screen"
-            android:drawablePadding="16px"
-            android:paddingStart="26px"
-            android:paddingEnd="26px" />
-    </LinearLayout>
+        android:layout_height="38px"
+        android:layout_marginTop="8px"
+        android:gravity="center_vertical"
+        android:text="Режим дисплея"
+        android:textColor="@color/text_secondary"
+        android:textSize="15sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12px"
+        android:layout_height="100px"
         android:orientation="horizontal">
-        <Button
-            android:tag="cockpit:quickAction|primary"
+        <Button android:tag="cockpit:sceneChoice|accent"
+            android:id="@+id/btnNormalDisplay"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="Обычный"
+            android:textAllCaps="false"
+            android:textSize="16sp"
+            android:minHeight="0dp"
+            android:includeFontPadding="false"
+            android:padding="12px" />
+        <Space android:layout_width="12px" android:layout_height="1px" />
+        <Button android:tag="cockpit:quickAction|primary"
             android:id="@+id/btnNightDrive"
             android:layout_width="0dp"
-            android:layout_height="116px"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/bg_tile_oem"
             android:focusable="true"
             android:text="Ночная трасса"
             android:textAllCaps="false"
-            android:textColor="@color/text_primary"
             android:textSize="16sp"
-            android:drawableStart="@drawable/ic_quick_night"
-            android:drawablePadding="16px"
-            android:paddingStart="26px"
-            android:paddingEnd="26px" />
+            android:minHeight="0dp"
+            android:includeFontPadding="false"
+            android:padding="12px" />
+        <Space android:layout_width="12px" android:layout_height="1px" />
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnQuickScreenOff"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="Выключен"
+            android:textAllCaps="false"
+            android:textSize="16sp"
+            android:minHeight="0dp"
+            android:includeFontPadding="false"
+            android:padding="12px" />
     </LinearLayout>
+
+    <Button android:tag="cockpit:quickAction|primary"
+        android:id="@+id/btnPreferredWifi"
+        android:layout_width="match_parent"
+        android:layout_height="98px"
+        android:layout_marginTop="16px"
+        android:background="@drawable/bg_tile_oem"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:text="Wi-Fi · iPhone 16 pro"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        android:minHeight="0dp"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:drawableStart="@drawable/ic_dock_wifi"
+        android:drawablePadding="20px"
+        android:paddingStart="26px"
+        android:paddingEnd="26px"
+        android:paddingTop="0px"
+        android:paddingBottom="0px" />
 
     <LinearLayout
         android:layout_width="match_parent"
