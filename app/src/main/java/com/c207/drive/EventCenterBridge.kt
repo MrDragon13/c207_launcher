@@ -56,6 +56,18 @@ class EventCenterBridge(
             }
         }
 
+        private val DIAG_TRACED_ACTIONS = setOf(
+            BroadcastSanitizer.ACTION_ZXW_8902MOD,
+            BroadcastSanitizer.ACTION_CAN_SPEED,
+            BroadcastSanitizer.ACTION_CAN_RPM,
+            BroadcastSanitizer.ACTION_CAN_SEATBELT,
+            BroadcastSanitizer.ACTION_MCU_CAN,
+            BroadcastSanitizer.ACTION_MCU_MSG_CAN_ALL_INFO,
+            BroadcastSanitizer.FACTORY_FRAME,
+            BroadcastSanitizer.ACTION_ZXW_KEY_EVT,
+            BroadcastSanitizer.ACTION_CAN_KEY
+        )
+
         fun notifyThirdPartyMediaActive(context: Context, active: Boolean) {
             runCatching {
                 context.sendBroadcast(
@@ -93,7 +105,7 @@ class EventCenterBridge(
     private var repeatedEvents = 0L
     private var lastEventAt = 0L
     private var lastLogLine: String? = null
-    private var last8902LogAt = 0L
+    private val lastLogAtByAction = HashMap<String, Long>()
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -263,16 +275,13 @@ class EventCenterBridge(
             } ?: ""
         }
         val line = BroadcastSanitizer.sanitizeLogLine(action, extras)
-        // Throttled field-level trace for the vehicle channels: lets a real-car
-        // session prove which source (8902MOD vs CAN speed/rpm) actually arrives.
-        if (action == BroadcastSanitizer.ACTION_ZXW_8902MOD ||
-            action == BroadcastSanitizer.ACTION_CAN_SPEED ||
-            action == BroadcastSanitizer.ACTION_CAN_RPM
-        ) {
+        // Throttled field-level trace for vehicle channels: lets a real-car
+        // session prove which broadcast carries which value (gear, speed, rpm...).
+        if (action in DIAG_TRACED_ACTIONS) {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - last8902LogAt >= 500L) {
-                last8902LogAt = now
-                android.util.Log.d("C207Can8902", line)
+            if (now - (lastLogAtByAction[action] ?: 0L) >= 400L) {
+                lastLogAtByAction[action] = now
+                android.util.Log.d("C207CanBus", line)
             }
         }
         // Suppress consecutive identical high-rate frames (e.g. ZXW_SENDBROADCAST8902MOD).

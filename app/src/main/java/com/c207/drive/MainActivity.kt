@@ -3601,12 +3601,12 @@ class MainActivity : AppCompatActivity() {
         tvZone3Gear.text = gearTxtShort
         zone3TelemetryContainer.visibility = if (hasTelemetry) View.VISIBLE else View.GONE
         tvZone3EmptyStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
-        // Staleness is marked by '*' only: dimming stable idle values looked like
-        // the widget had lost data even though the reading was still the last true one.
-        tvZone3Speed.text = shownSpeed?.let { "$it${if (status.speedStale) "*" else ""}" } ?: "—"
-        tvZone3Speed.alpha = 1f
-        tvZone3Rpm.text = shownRpm?.let { "$it${if (status.rpmStale) "*" else ""}" } ?: "—"
-        tvZone3Rpm.alpha = 1f
+        // Grey only after the 2-minute hold expires: a stable idle reading stays
+        // white, a value unconfirmed for minutes dims without disappearing.
+        tvZone3Speed.text = shownSpeed?.toString() ?: "—"
+        tvZone3Speed.alpha = if (status.speedStale) 0.55f else 1f
+        tvZone3Rpm.text = shownRpm?.toString() ?: "—"
+        tvZone3Rpm.alpha = if (status.rpmStale) 0.55f else 1f
         fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean) {
             val leftCell = left.parent as View
             val rightCell = right.parent as View
@@ -3668,7 +3668,7 @@ class MainActivity : AppCompatActivity() {
         }
         metric(tvMetricSpeed, shownSpeed?.let { "$it км/ч" })
         tvMetricSpeed.alpha = if (status.speedStale) 0.55f else 1f
-        metric(tvMetricRpm, shownRpm?.let { "$it${if (status.rpmStale) "*" else ""} об/мин" })
+        metric(tvMetricRpm, shownRpm?.let { "$it об/мин" })
         metric(tvMetricCoolant, status.coolantTempC?.let { "$it °C" })
         metric(tvMetricOutside, outsideStr)
         metric(tvMetricVoltage, voltStr)
