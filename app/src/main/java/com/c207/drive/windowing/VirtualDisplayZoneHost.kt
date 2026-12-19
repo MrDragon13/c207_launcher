@@ -519,6 +519,12 @@ class VirtualDisplayZoneHost(
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val options = ActivityOptions.makeBasic()
         options.launchDisplayId = vdId
+        // Always launch VirtualDisplay apps in FULLSCREEN mode (1) so stale freeform
+        // caption bars (← / □ / ×) never appear inside VirtualDisplay surfaces.
+        runCatching {
+            options.javaClass.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                .invoke(options, 1)
+        }
         return runCatching {
             context.startActivity(intent, options.toBundle())
             holder.lastError = null
@@ -620,6 +626,12 @@ class VirtualDisplayZoneHost(
 
         val options = ActivityOptions.makeBasic()
         options.launchDisplayId = vdId
+        // Always launch VirtualDisplay apps in FULLSCREEN mode (1) so stale freeform
+        // caption bars (← / □ / ×) never appear inside VirtualDisplay surfaces.
+        runCatching {
+            options.javaClass.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                .invoke(options, 1)
+        }
         return runCatching {
             context.startActivity(intent, options.toBundle())
             holder.lastError = null
@@ -657,7 +669,18 @@ class VirtualDisplayZoneHost(
                 if (basePkg != packageName) continue
                 val tid = info.javaClass.getField("taskId").getInt(info)
                 val curDisplay = runCatching { info.javaClass.getField("displayId").getInt(info) }.getOrDefault(-1)
-                if (curDisplay != targetDisplayId) {
+                val curMode = runCatching {
+                    val cfg = info.javaClass.getField("configuration").get(info)
+                    val wc = cfg?.javaClass?.getField("windowConfiguration")?.get(cfg)
+                    wc?.javaClass?.getMethod("getWindowingMode")?.invoke(wc) as? Int
+                }.getOrNull()
+                if (curMode == 5) {
+                    // Task was previously opened in Freeform mode (e.g. from legacy 0.1 launcher):
+                    // removing it lets startActivity relaunch it cleanly FULLSCREEN on the VD
+                    // with zero caption bar.
+                    android.util.Log.d("ZoneHost", "Removing stale freeform task $tid for $packageName before VD launch")
+                    runCatching { service.javaClass.getMethod("removeTask", Int::class.javaPrimitiveType).invoke(service, tid) }
+                } else if (curDisplay != targetDisplayId) {
                     runCatching { moveMethod.invoke(service, tid, targetDisplayId) }
                 }
                 break

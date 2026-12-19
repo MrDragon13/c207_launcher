@@ -83,6 +83,7 @@ class EventCenterBridge(
         onSystemCallChanged(callPriority.active)
     }
     private val recentLogs = ArrayDeque<String>(40)
+    private var lastLogLine: String? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -241,6 +242,9 @@ class EventCenterBridge(
             "$k=$vs"
         } ?: ""
         val line = BroadcastSanitizer.sanitizeLogLine(action, extras)
+        // Suppress consecutive identical high-rate frames (e.g. ZXW_SENDBROADCAST8902MOD).
+        if (line == lastLogLine) return
+        lastLogLine = line
         if (recentLogs.size >= 40) recentLogs.removeFirst()
         recentLogs.addLast(line)
         onCanLogEvent(line)

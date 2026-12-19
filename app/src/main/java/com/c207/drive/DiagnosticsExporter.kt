@@ -150,7 +150,13 @@ object DiagnosticsExporter {
     }
 
     private fun runReadOnly(shellCmd: String, useRoot: Boolean): String {
-        val cmd = if (useRoot) listOf(KSU_PATH, "-c", shellCmd) else listOf("sh", "-c", shellCmd)
+        // GT7HPro /system/xbin/ksu executes its -c target directly via execvp (not via sh),
+        // so pass shell pipes/builtins explicitly to /system/bin/sh -c.
+        val cmd = if (useRoot) {
+            listOf(KSU_PATH, "-c", "/system/bin/sh", "-c", shellCmd)
+        } else {
+            listOf("/system/bin/sh", "-c", shellCmd)
+        }
         return runProcess(cmd)
     }
 

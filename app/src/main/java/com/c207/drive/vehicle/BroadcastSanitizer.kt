@@ -36,6 +36,7 @@ object BroadcastSanitizer {
     const val ACTION_VIDEO_BAN_PARK = "com.choiceway.eventcenter.EventUtils.KSW_ZXW_VIDEO_BAN_PARK"
     const val ACTION_DSP_VOL_VALUE = "ZXW_ACTION_SYS_DSP_VOL_VALUE_EVT"
     const val ACTION_WYD_CAR_INFO = "com.szchoiceway.eventcenter.ACTION_WYD_WIDGETS_CAR_INFOR_EVT"
+    const val ACTION_ZXW_8902MOD = "com.szchoiceway.eventcenter.EventUtils.ZXW_SENDBROADCAST8902MOD"
 
     val ALLOWED_INCOMING_ACTIONS = setOf(
         ACTION_INTERFACE_STATUS_CHANGED,
@@ -62,7 +63,8 @@ object BroadcastSanitizer {
         ACTION_MCU_MSG_CAN_ALL_INFO,
         ACTION_VIDEO_BAN_PARK,
         ACTION_DSP_VOL_VALUE,
-        ACTION_WYD_CAR_INFO
+        ACTION_WYD_CAR_INFO,
+        ACTION_ZXW_8902MOD
     )
 
     private const val MAX_SPEED_KMH = 350
