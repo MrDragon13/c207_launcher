@@ -405,7 +405,12 @@ class MotionChoreographer {
     }
 
     /** Keep the labels synchronized with the change of artwork. */
-    fun transitionMediaText(view: android.widget.TextView, text: CharSequence, mode: MotionMode) {
+    fun transitionMediaText(
+        view: android.widget.TextView,
+        text: CharSequence,
+        mode: MotionMode,
+        totalMs: Long = ArtworkTransitionTimeline.DURATION_MS
+    ) {
         textTargets.remove(view)
         view.animate().cancel()
         trackedViews += view
@@ -416,10 +421,11 @@ class MotionChoreographer {
         }
         textTargets[view] = text
         // FULL mirrors the artwork choreography phases: out during A, swap,
-        // hold through the middle of B, in during C.
-        val fadeOut = if (mode == MotionMode.FULL) ArtworkTransitionTimeline.PHASE_A_END_MS else 60L
-        val fadeIn = if (mode == MotionMode.FULL) 600L else 90L
-        val holdAfterSwap = if (mode == MotionMode.FULL) 200L else 0L
+        // hold through the middle of B, in during C, scaled to totalMs.
+        val ratio = totalMs.toFloat() / ArtworkTransitionTimeline.DURATION_MS
+        val fadeOut = if (mode == MotionMode.FULL) (ArtworkTransitionTimeline.PHASE_A_END_MS * ratio).toLong() else 60L
+        val fadeIn = if (mode == MotionMode.FULL) (600L * ratio).toLong() else 90L
+        val holdAfterSwap = if (mode == MotionMode.FULL) (200L * ratio).toLong() else 0L
         view.animate().alpha(0f).setDuration(fadeOut).setInterpolator(exit).withEndAction {
             if (textTargets[view] == text) {
                 view.text = text

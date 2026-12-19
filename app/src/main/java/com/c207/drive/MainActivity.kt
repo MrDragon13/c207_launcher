@@ -2174,6 +2174,29 @@ class MainActivity : AppCompatActivity() {
         blur.setOnClickListener { saveMusicOptions(settings.copy(musicArtworkBlur = blur.isChecked)) }
         center.setOnClickListener { saveMusicOptions(settings.copy(musicArtworkCenter = center.isChecked)) }
         texture.setOnClickListener { saveMusicOptions(settings.copy(musicBackgroundTexture = texture.isChecked)) }
+        val artworkSeek = panel.findViewById<SeekBar>(R.id.seekArtworkMotion)
+        val artworkValue = panel.findViewById<TextView>(R.id.tvArtworkMotionVal)
+        val artworkAccent = android.content.res.ColorStateList.valueOf(
+            themeEngine.styledColor("accent", getColor(R.color.accent_amber))
+        )
+        artworkSeek.progressTintList = artworkAccent
+        artworkSeek.thumbTintList = artworkAccent
+        fun renderArtworkDuration() {
+            artworkValue.text = "${settings.artworkTransitionMs} мс"
+            artworkSeek.progress = (settings.artworkTransitionMs - 500).coerceIn(0, 4500)
+        }
+        renderArtworkDuration()
+        artworkSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                artworkValue.text = "${progress + 500} мс"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                val ms = ((sb?.progress ?: 0) + 500).coerceIn(500, 5000)
+                saveMusicOptions(settings.copy(artworkTransitionMs = ms))
+            }
+        })
         fun selectTab(selected: View) {
             selectedSettingsTab = selected
             for ((tab, page) in tabs) {
@@ -3698,8 +3721,9 @@ class MainActivity : AppCompatActivity() {
         // adaptive load policy must not silently cut it to a short fade.
         val artworkMode = cockpitStore.state.motionMode
         val textMode = if (previous == null) MotionMode.OFF else artworkMode
-        if (previous?.title != state.title) motion.transitionMediaText(tvTitle, state.title, textMode)
-        if (previous?.subtitle != state.subtitle) motion.transitionMediaText(tvArtist, state.subtitle, textMode)
+        val textDuration = settings.artworkTransitionMs.toLong()
+        if (previous?.title != state.title) motion.transitionMediaText(tvTitle, state.title, textMode, textDuration)
+        if (previous?.subtitle != state.subtitle) motion.transitionMediaText(tvArtist, state.subtitle, textMode, textDuration)
         if (previous == null || previous.cover !== state.cover) {
             val oldAlbum = motion.artworkTarget(ivModernAlbum)
             val oldBackground = motion.artworkTarget(ivCover)
@@ -3718,7 +3742,10 @@ class MainActivity : AppCompatActivity() {
                     ?: blurAlbumBackdrop(oldBackgroundBitmap)
                 val newSoft = blurAlbumBackdrop(newCover)
                 softArtworkCache = newCover to newSoft
-                motion.transitionBackdropArtwork(ivCover, oldBackgroundBitmap, oldSoft, newCover, newSoft, artworkMode)
+                motion.transitionBackdropArtwork(
+                    ivCover, oldBackgroundBitmap, oldSoft, newCover, newSoft, artworkMode,
+                    durationMs = settings.artworkTransitionMs.toLong()
+                )
             } else {
                 val softFocus = if (mode == MotionMode.FULL &&
                     ((centered && oldAlbum != null) ||

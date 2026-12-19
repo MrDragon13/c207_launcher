@@ -304,7 +304,10 @@ object SettingsBackup {
             catalogSort = reqEnumName("catalogSort", com.c207.drive.AppSort.values())?.let(com.c207.drive.AppSort::valueOf) ?: fallback.catalogSort,
             fullCatalogTab = reqEnumName("fullCatalogTab", com.c207.drive.FullCatalogTab.values())?.let(com.c207.drive.FullCatalogTab::valueOf) ?: fallback.fullCatalogTab,
             favoritePackages = reqString("favoritePackages")?.split(',')?.filter(String::isNotBlank)?.distinct()?.also { packages -> packages.forEach { validatePackage("favoritePackages", it) } } ?: fallback.favoritePackages,
-            thirdPartyMediaBroadcast = reqBool("thirdPartyMediaBroadcast") ?: fallback.thirdPartyMediaBroadcast
+            thirdPartyMediaBroadcast = reqBool("thirdPartyMediaBroadcast") ?: fallback.thirdPartyMediaBroadcast,
+            artworkTransitionMs = reqInt("artworkTransitionMs")?.also { ms ->
+                require(ms in 500..5000) { "artworkTransitionMs вне диапазона (500..5000): $ms" }
+            } ?: fallback.artworkTransitionMs
         ).also {
             // Still touch explicit wifiAdbAutoStart key so wrong type like "true" is rejected.
             reqBool("wifiAdbAutoStart")

@@ -260,13 +260,19 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- Живое превью виджета музыки -->
-            <FrameLayout android:tag="cockpit:widgetGlass|"
-                android:id="@+id/musicSettingsPreview"
+            <!-- Живое превью виджета музыки + длительность анимации смены обложки -->
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="24px"
                 android:layout_weight="0.85"
+                android:orientation="vertical">
+
+            <FrameLayout android:tag="cockpit:widgetGlass|"
+                android:id="@+id/musicSettingsPreview"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_zone_card"
                 android:clipToOutline="true">
 
@@ -327,6 +333,43 @@
                         android:textSize="10sp" />
                 </LinearLayout>
             </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="54px"
+                    android:layout_marginTop="10px"
+                    android:background="@drawable/bg_tile_oem"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="18px"
+                    android:paddingEnd="18px">
+
+                    <TextView android:tag="cockpit:|secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Анимация смены обложки"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView android:tag="cockpit:|primary"
+                        android:id="@+id/tvArtworkMotionVal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="1400 мс"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <SeekBar
+                    android:id="@+id/seekArtworkMotion"
+                    android:layout_width="match_parent"
+                    android:layout_height="48px"
+                    android:max="4500"
+                    android:paddingStart="12px"
+                    android:paddingEnd="12px"
+                    android:progress="900" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- 3. Запуск -->
