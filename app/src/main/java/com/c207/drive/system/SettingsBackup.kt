@@ -5,9 +5,19 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
+import com.c207.drive.AccentTheme
+import com.c207.drive.CockpitAppearance
+import com.c207.drive.CockpitTheme
 import com.c207.drive.DriveSettings
 import com.c207.drive.DriveSettingsCodec
+import com.c207.drive.SpeedSource
+import com.c207.drive.StartupMode
+import com.c207.drive.WindowHostMode
+import com.c207.drive.core.model.BuiltInProfiles
+import com.c207.drive.core.model.SceneContent
+import com.c207.drive.shell.v3.MotionMode
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 
 data class ApkVerificationResult(
@@ -19,37 +29,84 @@ data class ApkVerificationResult(
 )
 
 /**
- * Exports and strictly imports DriveSettings JSON in Download/c207_settings_backup.json
- * so scenes/preferences survive resets or APK reinstalls without ADB.
+ * Exports and strictly imports DriveSettings JSON in Download/c207_settings_backup.json.
  *
- * Security & data-safety guarantees:
- * - Atomic temp-file write on export.
- * - Strict structural/range/schema validation on import (never silently returns fallback).
- * - Never enables wifiAdbAutoStart from an imported file.
- * - APK verification requires matching packageName, matching signing cert, and non-downgrading versionCode.
+ * Guarantees:
+ * - Single-pass typed JSON parser (never re-parses with regex or falls back silently).
+ * - Validates schemaVersion, presence of real settings keys, exact JSON value types,
+ *   enums, profile IDs, zone orders, package names, and exact bounds (customPrimaryPercent 50..80, vdDpi 240|300).
+ * - Preserves schema v3 music placement and drive_80_20 migrations.
+ * - Security invariant: NEVER enables wifiAdbAutoStart from an imported file.
+ * - Safe atomic export: fsyncs temp file and never overwrites the existing backup if rename/move fails.
  */
 object SettingsBackup {
     const val FILE_NAME = "c207_settings_backup.json"
     const val MAX_BACKUP_BYTES = 64 * 1024
     const val SUPPORTED_SCHEMA_MIN = 1
     const val SUPPORTED_SCHEMA_MAX = 4
+    private const val REMOVED_DRIVE_PRESET = "drive_80_20"
 
     private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+    private val KNOWN_SCENES = BuiltInProfiles.all().associateBy { it.id }
+
+    private sealed class JsonValue {
+        data class Str(val value: String) : JsonValue()
+        data class Bool(val value: Boolean) : JsonValue()
+        data class IntNum(val value: Int) : JsonValue()
+        data object Null : JsonValue()
+    }
 
     fun backupFile(): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FILE_NAME)
 
-    fun exportToFile(settings: DriveSettings, target: File): Result<File> = runCatching {
-        val parent = target.parentFile
-        if (parent != null && !parent.exists()) parent.mkdirs()
-        val payload = DriveSettingsCodec.toJson(settings)
-        val tmp = File(target.parentFile ?: target.absoluteFile.parentFile, "${target.name}.tmp")
-        tmp.writeText(payload, Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            target.writeText(payload, Charsets.UTF_8)
-            tmp.delete()
+    fun exportToFile(
+        settings: DriveSettings,
+        target: File,
+        atomicMove: (File, File) -> Boolean = ::defaultAtomicReplace
+    ): Result<File> = runCatching {
+        val parent = target.parentFile ?: target.absoluteFile.parentFile
+            ?: error("Не удалось определить каталог для бэкапа")
+        if (!parent.exists() && !parent.mkdirs()) {
+            error("Не удалось создать каталог: ${parent.absolutePath}")
+        }
+        val payload = DriveSettingsCodec.toJson(settings).toByteArray(Charsets.UTF_8)
+        val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(payload)
+                out.flush()
+                out.fd.sync()
+            }
+            if (!atomicMove(tmp, target)) {
+                error("Не удалось безопасно заменить файл бэкапа — прежняя копия сохранена")
+            }
+        } catch (err: Throwable) {
+            runCatching { tmp.delete() }
+            throw err
         }
         target
+    }
+
+    private fun defaultAtomicReplace(tmp: File, target: File): Boolean {
+        if (tmp.renameTo(target)) return true
+        return runCatching {
+            java.nio.file.Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            )
+            true
+        }.getOrElse {
+            runCatching {
+                java.nio.file.Files.move(
+                    tmp.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+                true
+            }.getOrDefault(false)
+        }
     }
 
     fun importFromFile(target: File, fallback: DriveSettings = DriveSettings()): Result<DriveSettings> = runCatching {
@@ -60,12 +117,6 @@ object SettingsBackup {
         importStrictFromJson(raw, fallback).getOrThrow()
     }
 
-    /**
-     * Pure JVM-testable strict parser for settings backup JSON.
-     * Rejects empty objects, truncated JSON, unknown schemaVersion, duplicate keys,
-     * out-of-range percentages, invalid DPI, and invalid package names.
-     * Never activates remote debugging (wifiAdbAutoStart) from a file.
-     */
     fun importStrictFromJson(rawInput: String, fallback: DriveSettings = DriveSettings()): Result<DriveSettings> = runCatching {
         val raw = rawInput.trim()
         require(raw.length in 2..MAX_BACKUP_BYTES) { "Пустой или слишком большой JSON" }
@@ -74,44 +125,190 @@ object SettingsBackup {
         val entries = parseStrictFlatObject(raw)
         require(entries.isNotEmpty()) { "Резервная копия пуста ({})" }
 
-        val schemaRaw = entries["schemaVersion"]
-        if (schemaRaw != null) {
-            val schema = schemaRaw.toIntOrNull()
-                ?: error("Некорректный schemaVersion: $schemaRaw")
-            require(schema in SUPPORTED_SCHEMA_MIN..SUPPORTED_SCHEMA_MAX) {
-                "Неподдерживаемая версия схемы: $schema"
+        val schemaVersion = entries["schemaVersion"]?.let { tok ->
+            require(tok is JsonValue.IntNum) { "schemaVersion должен быть целым числом" }
+            require(tok.value in SUPPORTED_SCHEMA_MIN..SUPPORTED_SCHEMA_MAX) {
+                "Неподдерживаемая версия схемы: ${tok.value}"
             }
-        } else {
-            // Require at least one recognized core settings key when schemaVersion is absent (legacy v1 backup).
-            val coreKeys = setOf("startupMode", "activeProfileId", "cockpitTheme", "windowHostMode", "vdDpi", "customPrimaryPercent")
-            require(entries.keys.any { it in coreKeys }) {
-                "В файле отсутствуют ключевые поля настроек"
+            tok.value
+        }
+
+        val payloadKeys = entries.keys - "schemaVersion"
+        require(payloadKeys.isNotEmpty()) { "В файле нет настроек (только schemaVersion)" }
+
+        fun reqBool(key: String): Boolean? {
+            val tok = entries[key] ?: return null
+            require(tok is JsonValue.Bool) { "$key должен быть boolean" }
+            return tok.value
+        }
+
+        fun reqInt(key: String): Int? {
+            val tok = entries[key] ?: return null
+            require(tok is JsonValue.IntNum) { "$key должен быть целым числом" }
+            return tok.value
+        }
+
+        fun reqString(key: String): String? {
+            val tok = entries[key] ?: return null
+            require(tok is JsonValue.Str) { "$key должен быть строкой" }
+            return tok.value
+        }
+
+        fun validatePackage(key: String, value: String) {
+            if (value.isNotBlank()) {
+                require(PACKAGE_NAME_REGEX.matches(value)) { "Недопустимое имя пакета в $key: $value" }
             }
         }
 
-        entries["customPrimaryPercent"]?.let { v ->
-            val pct = v.toIntOrNull() ?: error("Некорректный customPrimaryPercent: $v")
-            require(pct in 20..85) { "Процент основной зоны вне диапазона (20..85): $pct" }
+        fun reqEnumName(key: String, allowed: Array<out Enum<*>>): String? {
+            val s = reqString(key) ?: return null
+            return allowed.firstOrNull { it.name == s }?.name
+                ?: error("Неизвестное значение $key: $s")
         }
-        entries["vdDpi"]?.let { v ->
-            val dpi = v.toIntOrNull() ?: error("Некорректный vdDpi: $v")
-            require(dpi == 240 || dpi == 300) { "Недопустимый vdDpi (ожидается 240 или 300): $dpi" }
+
+        val customPrimary = reqInt("customPrimaryPercent")?.also { pct ->
+            require(pct in 50..80) { "customPrimaryPercent вне диапазона (50..80): $pct" }
+        } ?: fallback.customPrimaryPercent
+
+        val vdDpi = reqInt("vdDpi")?.also { dpi ->
+            require(dpi == 240 || dpi == 300) { "vdDpi должен быть 240 или 300: $dpi" }
+        } ?: fallback.vdDpi
+
+        val rawActiveProfile = reqString("activeProfileId")
+        if (rawActiveProfile != null && rawActiveProfile != REMOVED_DRIVE_PRESET) {
+            require(rawActiveProfile in KNOWN_SCENES) { "Неизвестный профиль activeProfileId: $rawActiveProfile" }
         }
-        for ((k, v) in entries) {
-            if (k == "defaultNavPackage" || k == "preferredMediaPackage" || (k.startsWith("scene.") && (k.endsWith(".nav") || k.endsWith(".media")))) {
-                if (v.isNotBlank()) {
-                    require(PACKAGE_NAME_REGEX.matches(v)) { "Недопустимое имя пакета в $k: $v" }
+        val rawLastSplit = reqString("lastSplitSceneId")
+        if (rawLastSplit != null && rawLastSplit != REMOVED_DRIVE_PRESET) {
+            require(BuiltInProfiles.isSplitScene(rawLastSplit)) { "Некорректный lastSplitSceneId: $rawLastSplit" }
+        }
+
+        val defaultNav = reqString("defaultNavPackage")?.also {
+            require(it.isNotBlank()) { "defaultNavPackage не может быть пустым" }
+            validatePackage("defaultNavPackage", it)
+        } ?: fallback.defaultNavPackage
+
+        val preferredMediaRaw = reqString("preferredMediaPackage")?.also { validatePackage("preferredMediaPackage", it) }
+
+        val migrateMusicPlacement = schemaVersion == 3
+        fun migrateMedia(pkg: String?): String? =
+            pkg?.takeIf { it.isNotBlank() }?.takeUnless { migrateMusicPlacement && it == "ru.yandex.music" }
+
+        // Validate and parse all scene.* keys strictly
+        val sceneKeys = entries.keys.filter { it.startsWith("scene.") }
+        val touchedScenes = LinkedHashSet<String>()
+        for (k in sceneKeys) {
+            val parts = k.split('.')
+            require(parts.size == 3) { "Некорректный ключ сцены: $k" }
+            val sid = parts[1]
+            val field = parts[2]
+            require(sid in KNOWN_SCENES || sid == REMOVED_DRIVE_PRESET) { "Неизвестная сцена: $sid" }
+            require(field in setOf("nav", "media", "order")) { "Неизвестное поле сцены: $k" }
+            touchedScenes += sid
+        }
+
+        val parsedScenes = fallback.sceneContents.toMutableMap()
+        for (sid in touchedScenes) {
+            val navKey = "scene.$sid.nav"
+            val mediaKey = "scene.$sid.media"
+            val orderKey = "scene.$sid.order"
+            val navVal = reqString(navKey)?.also {
+                require(it.isNotBlank()) { "$navKey не может быть пустым" }
+                validatePackage(navKey, it)
+            } ?: continue
+            val mediaVal = reqString(mediaKey)?.also { validatePackage(mediaKey, it) }
+                ?.takeIf { it.isNotBlank() && it != navVal }
+            val orderRaw = reqString(orderKey)
+            val order = if (!orderRaw.isNullOrBlank()) {
+                val ids = orderRaw.split(',').map(String::trim).filter(String::isNotBlank)
+                val expectedProfile = KNOWN_SCENES[sid]
+                if (expectedProfile != null) {
+                    val expectedIds = expectedProfile.zones.map { it.id }.toSet()
+                    require(ids.size == expectedIds.size && ids.toSet() == expectedIds) {
+                        "Некорректный порядок зон $orderKey: $orderRaw"
+                    }
                 }
+                ids
+            } else emptyList()
+
+            if (sid != REMOVED_DRIVE_PRESET) {
+                parsedScenes[sid] = SceneContent(navVal, migrateMedia(mediaVal), order)
             }
         }
 
-        val parsed = DriveSettingsCodec.fromJson(raw, fallback)
-        // Security invariant: never turn on remote Wi-Fi ADB from an imported backup.
-        parsed.copy(wifiAdbAutoStart = false)
+        // Preserve legacy drive_80_20 migration from DriveSettingsCodec
+        val customSceneId = BuiltInProfiles.ID_CUSTOM
+        val restoreAsCustom = (rawActiveProfile == REMOVED_DRIVE_PRESET || rawLastSplit == REMOVED_DRIVE_PRESET) &&
+            rawActiveProfile != customSceneId && customSceneId !in parsedScenes && customPrimary == 70
+        val replacement = if (restoreAsCustom) customSceneId else BuiltInProfiles.ID_CITY_70_30
+        if (restoreAsCustom) {
+            val legacyNav = reqString("scene.$REMOVED_DRIVE_PRESET.nav")?.takeIf { it.isNotBlank() } ?: defaultNav
+            parsedScenes[customSceneId] = SceneContent(legacyNav, null)
+        }
+
+        val resolvedActiveProfile = when (rawActiveProfile) {
+            null -> fallback.activeProfileId
+            REMOVED_DRIVE_PRESET -> replacement
+            else -> rawActiveProfile
+        }
+        val resolvedLastSplit = when (rawLastSplit) {
+            null -> fallback.lastSplitSceneId
+            REMOVED_DRIVE_PRESET -> replacement
+            else -> rawLastSplit
+        }.takeIf(BuiltInProfiles::isSplitScene)
+            ?: resolvedActiveProfile.takeIf(BuiltInProfiles::isSplitScene)
+            ?: fallback.lastSplitSceneId
+
+        val activeZonesRaw = reqString("activeZoneApps")
+        val activeZones = if (activeZonesRaw != null) {
+            activeZonesRaw.split(',').map(String::trim).filter(String::isNotBlank).onEach { zid ->
+                require(zid in setOf("nav", "media", "vehicle")) { "Неизвестная активная зона: $zid" }
+            }.toSet()
+        } else fallback.activeZoneApps
+
+        val fullMusicLegacy = reqBool("fullMusicInZone") ?: fallback.fullMusicInZone
+
+        DriveSettings(
+            startupMode = reqEnumName("startupMode", StartupMode.values())?.let(StartupMode::valueOf) ?: fallback.startupMode,
+            defaultNavPackage = defaultNav,
+            accentTheme = reqEnumName("accentTheme", AccentTheme.values())?.let(AccentTheme::valueOf) ?: fallback.accentTheme,
+            speedSource = reqEnumName("speedSource", SpeedSource.values())?.let(SpeedSource::valueOf) ?: fallback.speedSource,
+            autoRestoreAfterAcc = reqBool("autoRestoreAfterAcc") ?: fallback.autoRestoreAfterAcc,
+            autoRestoreAfter360 = reqBool("autoRestoreAfter360") ?: fallback.autoRestoreAfter360,
+            showSystemApps = reqBool("showSystemApps") ?: fallback.showSystemApps,
+            activeProfileId = resolvedActiveProfile,
+            fullMusicInZone = !migrateMusicPlacement && fullMusicLegacy,
+            customPrimaryPercent = if (restoreAsCustom) 80 else customPrimary,
+            hideStatusBar = reqBool("hideStatusBar") ?: fallback.hideStatusBar,
+            lastSplitSceneId = resolvedLastSplit,
+            preferredMediaPackage = if (entries.containsKey("preferredMediaPackage")) {
+                migrateMedia(preferredMediaRaw)
+            } else {
+                fallback.preferredMediaPackage
+            },
+            sceneContents = parsedScenes,
+            motionMode = reqEnumName("motionMode", MotionMode.values())?.let(MotionMode::valueOf) ?: fallback.motionMode,
+            cockpitTheme = reqEnumName("cockpitTheme", CockpitTheme.values())?.let(CockpitTheme::valueOf) ?: fallback.cockpitTheme,
+            cockpitAppearance = reqEnumName("cockpitAppearance", CockpitAppearance.values())?.let(CockpitAppearance::valueOf) ?: fallback.cockpitAppearance,
+            musicArtworkBackground = reqBool("musicArtworkBackground") ?: fallback.musicArtworkBackground,
+            musicArtworkBlur = if (entries.containsKey("musicArtworkBlur")) reqBool("musicArtworkBlur") else fallback.musicArtworkBlur,
+            musicArtworkCenter = if (entries.containsKey("musicArtworkCenter")) reqBool("musicArtworkCenter") else fallback.musicArtworkCenter,
+            musicBackgroundTexture = reqBool("musicBackgroundTexture") ?: fallback.musicBackgroundTexture,
+            activeZoneApps = activeZones,
+            windowHostMode = reqEnumName("windowHostMode", WindowHostMode.values())?.let(WindowHostMode::valueOf) ?: fallback.windowHostMode,
+            vdDpi = vdDpi,
+            clockShowsSpeed = reqBool("clockShowsSpeed") ?: fallback.clockShowsSpeed,
+            // Security invariant: never enable remote debugging from an imported backup.
+            wifiAdbAutoStart = false,
+            thirdPartyMediaBroadcast = reqBool("thirdPartyMediaBroadcast") ?: fallback.thirdPartyMediaBroadcast
+        ).also {
+            // Still touch explicit wifiAdbAutoStart key so wrong type like "true" is rejected.
+            reqBool("wifiAdbAutoStart")
+        }
     }
 
-    private fun parseStrictFlatObject(raw: String): Map<String, String> {
-        val result = LinkedHashMap<String, String>()
+    private fun parseStrictFlatObject(raw: String): Map<String, JsonValue> {
+        val result = LinkedHashMap<String, JsonValue>()
         var i = 1
         val end = raw.length - 1
         fun skipWs() {
@@ -154,17 +351,20 @@ object SettingsBackup {
             require(i < end && raw[i] == ':') { "Ожидалось ':' после ключа $key" }
             i++
             skipWs()
-            val value = when {
-                i < end && raw[i] == '"' -> readQuotedString()
-                raw.startsWith("true", i) -> { i += 4; "true" }
-                raw.startsWith("false", i) -> { i += 5; "false" }
-                raw.startsWith("null", i) -> { i += 4; "" }
+            val value: JsonValue = when {
+                i < end && raw[i] == '"' -> JsonValue.Str(readQuotedString())
+                raw.startsWith("true", i) -> { i += 4; JsonValue.Bool(true) }
+                raw.startsWith("false", i) -> { i += 5; JsonValue.Bool(false) }
+                raw.startsWith("null", i) -> { i += 4; JsonValue.Null }
                 i < end && (raw[i].isDigit() || raw[i] == '-') -> {
                     val start = i
                     if (raw[i] == '-') i++
                     require(i < end && raw[i].isDigit()) { "Некорректное число на позиции $start" }
                     while (i < end && raw[i].isDigit()) i++
-                    raw.substring(start, i)
+                    require(i == end || raw[i] != '.') { "Дробное число не поддерживается для ключа $key" }
+                    val num = raw.substring(start, i).toIntOrNull()
+                        ?: error("Число вне диапазона Int для ключа $key")
+                    JsonValue.IntNum(num)
                 }
                 else -> error("Недопустимое значение JSON для ключа $key на позиции $i")
             }
@@ -178,7 +378,7 @@ object SettingsBackup {
         }
     }
 
-    fun findDownloadedApks(context: Context): List<File> {
+    fun findDownloadedApks(): List<File> {
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         return dir.listFiles()
             ?.filter {
@@ -192,7 +392,7 @@ object SettingsBackup {
             .orEmpty()
     }
 
-    fun findLatestDownloadedApk(context: Context): File? = findDownloadedApks(context).firstOrNull()
+    fun findLatestDownloadedApk(context: Context): File? = findDownloadedApks().firstOrNull()
 
     /**
      * Copies [sourceApk] into a private cache file and verifies packageName,

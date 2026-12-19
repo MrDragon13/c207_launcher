@@ -16,7 +16,8 @@ class SettingsBackupTest {
             vdDpi = 240,
             clockShowsSpeed = true,
             wifiAdbAutoStart = true,
-            thirdPartyMediaBroadcast = true
+            thirdPartyMediaBroadcast = true,
+            customPrimaryPercent = 65
         )
         val exported = SettingsBackup.exportToFile(original, tmp)
         assertTrue(exported.isSuccess)
@@ -25,8 +26,24 @@ class SettingsBackupTest {
         assertEquals(240, imported.vdDpi)
         assertEquals(true, imported.clockShowsSpeed)
         assertEquals(true, imported.thirdPartyMediaBroadcast)
+        assertEquals(65, imported.customPrimaryPercent)
         // Security invariant: remote debugging must NEVER be enabled by importing a backup file.
         assertFalse(imported.wifiAdbAutoStart)
+    }
+
+    @Test
+    fun exportPreservesPreviousBackupWhenAtomicMoveFails() {
+        val tmp = File.createTempFile("c207_keep_old", ".json")
+        tmp.deleteOnExit()
+        tmp.writeText("ORIGINAL_BACKUP_CONTENT", Charsets.UTF_8)
+
+        val res = SettingsBackup.exportToFile(
+            DriveSettings(vdDpi = 240),
+            tmp,
+            atomicMove = { _, _ -> false }
+        )
+        assertTrue(res.isFailure)
+        assertEquals("ORIGINAL_BACKUP_CONTENT", tmp.readText(Charsets.UTF_8))
     }
 
     @Test
@@ -41,15 +58,24 @@ class SettingsBackupTest {
     }
 
     @Test
-    fun strictImportRejectsEmptyUnknownSchemaTruncatedDuplicateBadBoundsAndPackages() {
+    fun strictImportRejectsInvalidTypesEnumsSchemaOnlyAndOutOfRangePercent() {
         assertTrue(SettingsBackup.importStrictFromJson("{}").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4}""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":99,"vdDpi":300}""").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"vdDpi":"240"}""").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"bad"}""").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"wifiAdbAutoStart":"true"}""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300,"vdDpi":240}""").isFailure)
-        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":99}""").isFailure)
-        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":10}""").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":49}""").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":81}""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"vdDpi":180}""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"defaultNavPackage":"bad pkg!"}""").isFailure)
-        assertTrue(SettingsBackup.importStrictFromJson("""{"unrelatedKey":"hello"}""").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"activeProfileId":"unknown_scene"}""").isFailure)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"scene.city_70_30.nav":"ru.yandex.yandexnavi","scene.city_70_30.order":"nav,bad"}""").isFailure)
+
+        // Exact inclusive bounds 50 and 80 must succeed.
+        assertEquals(50, SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":50}""").getOrThrow().customPrimaryPercent)
+        assertEquals(80, SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":80}""").getOrThrow().customPrimaryPercent)
     }
 }

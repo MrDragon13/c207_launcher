@@ -121,6 +121,7 @@ class VirtualDisplayZoneHost(
         var graceUntil = 0L
         var pendingLaunch = false
         var lastError: String? = null
+        var lastClosedError: String? = null
         var backPollToken = 0
 
         init {
@@ -231,18 +232,33 @@ class VirtualDisplayZoneHost(
                 lp.topMargin = localTop
                 holder.container.layoutParams = lp
             }
-            val needsLaunch = holder.activePackage != pkg ||
+            val baseRelaunch = holder.activePackage != pkg ||
                 zoneId in forceRelaunchZones ||
                 (holder.displayId <= 0)
             val wasGone = holder.container.visibility != View.VISIBLE
             val geometryChanged = holder.surfaceW != targetW || holder.surfaceH != targetH ||
                 holder.measured != bounds
-            val keepVerified = !needsLaunch && !wasGone && !geometryChanged && holder.checkedTask != null
+            // Re-verify live task & valid Surface instead of trusting stale checkedTask.
+            val liveTaskStillPresent = if (!baseRelaunch && !wasGone && !geometryChanged &&
+                holder.displayId > 0 && holder.surfaceView.holder.surface.isValid &&
+                holder.checkedTask != null && holder.lastError == null
+            ) {
+                tasksOnDisplay(holder.displayId)?.any {
+                    visibleTask(it) &&
+                        it.taskId == holder.checkedTask &&
+                        (it.baseActivity?.packageName == pkg || it.topActivity?.packageName == pkg)
+                } == true
+            } else false
+            val needsLaunch = baseRelaunch || (!wasGone && holder.checkedTask != null && !liveTaskStillPresent)
+            val keepVerified = liveTaskStillPresent && !needsLaunch
             holder.activePackage = pkg
             holder.activeActivity = activityName
             holder.lastBounds = Rect(bounds)
             holder.backPollToken++
 
+            if (needsLaunch || wasGone) {
+                holder.lastError = null
+            }
             if (!keepVerified) {
                 holder.checkedTask = null
                 holder.measured = null
@@ -382,9 +398,19 @@ class VirtualDisplayZoneHost(
         holder.checkedTask = null
         holder.measured = null
         holder.misses = 0
-        holder.lastError = null
+        // Preserve diagnostic failure reason before clearing active package.
+        if (holder.lastError != null) holder.lastClosedError = holder.lastError
         holder.activePackage = null
         onZoneClosed(holder.zoneId)
+    }
+
+    /** Explicit close helper for temporary overlays (e.g. temporary Music cover launch). */
+    fun closeZoneExplicit(zoneId: String): Boolean {
+        val holder = zones[zoneId] ?: return false
+        if (holder.container.visibility != View.VISIBLE && holder.activePackage == null) return false
+        holder.lastError = null
+        closeZone(holder)
+        return true
     }
 
     private val taskApi by lazy {
@@ -445,7 +471,9 @@ class VirtualDisplayZoneHost(
         if (zones.isEmpty()) return "VD: none"
         return zones.values.joinToString(" | ") { h ->
             val vis = if (h.container.visibility == View.VISIBLE) "VIS" else "HIDE"
-            "${h.zoneId}:VD#${h.displayId}($vis,${h.activePackage ?: "-"},${h.surfaceW}x${h.surfaceH})"
+            val err = h.lastError ?: h.lastClosedError
+            val errPart = if (err != null) ",err=$err" else ""
+            "${h.zoneId}:VD#${h.displayId}($vis,${h.activePackage ?: "-"},${h.surfaceW}x${h.surfaceH}$errPart)"
         }
     }
 

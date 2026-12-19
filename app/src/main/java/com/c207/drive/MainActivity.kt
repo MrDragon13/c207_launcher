@@ -272,8 +272,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var zone3ClimateContainer: View
     private lateinit var tvZone3EmptyStatus: TextView
     private lateinit var btnToggleAccRestore: Button
-    @Volatile private var lastAdbReachable: Boolean? = null
+    @Volatile private var lastAdbProbe: com.c207.drive.system.AdbProbeStatus? = null
     private var lastAdbProbeMs: Long = 0L
+    private var musicPreviewCallback: (() -> Unit)? = null
+    private var previewBlurredFor: Bitmap? = null
+    private var previewBlurredBitmap: Bitmap? = null
     private lateinit var tvDiagnosticEvents: TextView
     private lateinit var tvDiagnosticsInfo: TextView
     private var lastDiagReport: java.io.File? = null
@@ -1628,19 +1631,50 @@ class MainActivity : AppCompatActivity() {
             settingsStore.save(settings)
             applyThemeAndLabels()
         }
-        findViewById<Button>(R.id.btnSyncCarTime).setOnClickListener {
-            val cal = java.util.Calendar.getInstance()
-            val year = cal.get(java.util.Calendar.YEAR)
-            if (year < 2026) {
-                Toast.makeText(this, "Время системы невалидно ($year) — пропуск", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+        findViewById<Button>(R.id.btnSyncCarTime).setOnClickListener { button ->
+            button.isEnabled = false
+            Toast.makeText(this, "Проверка сетевого времени…", Toast.LENGTH_SHORT).show()
             deviceWorker.execute {
-            val ok = iEventServiceBridge.sendRtcTime(
-                year, cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH),
-                cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND)
-            )
-            runOnUiThread { Toast.makeText(this, if (ok) "Команда отправлена в MCU" else "IEventService недоступен", Toast.LENGTH_SHORT).show() }
+                val cm = getSystemService(android.net.ConnectivityManager::class.java)
+                val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                val hasValidatedInternet = caps != null &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (!hasValidatedInternet) {
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            button.isEnabled = true
+                            Toast.makeText(this, "RTC не отправлено: нет подтверждённого доступа в интернет", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    return@execute
+                }
+                val ntp = com.c207.drive.system.NetworkTimeProbe.queryNtp(timeoutMs = 1500)
+                val timeResult = ntp.getOrElse { err ->
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            button.isEnabled = true
+                            Toast.makeText(this, "RTC не отправлено: ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    return@execute
+                }
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = timeResult.epochMillis }
+                val year = cal.get(java.util.Calendar.YEAR)
+                val ok = iEventServiceBridge.sendRtcTime(
+                    year, cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH),
+                    cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND)
+                )
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        button.isEnabled = true
+                        Toast.makeText(
+                            this,
+                            if (ok) "Команда отправлена в MCU (${timeResult.source})" else "IEventService недоступен (время проверено: ${timeResult.source})",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
         btnToggleAccRestore.setOnClickListener {
@@ -1662,18 +1696,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnRestoreSettings).setOnClickListener {
-            val fallback = settings
+            val previous = settings
             deviceWorker.execute {
-                val res = SettingsBackup.importFromFile(SettingsBackup.backupFile(), fallback)
+                val res = SettingsBackup.importFromFile(SettingsBackup.backupFile(), previous)
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     res.onSuccess { loaded ->
-                        settings = loaded
-                        settingsStore.save(settings)
-                        vdHost.setDensityDpi(settings.vdDpi)
-                        applyThemeAndLabels()
-                        updateSceneLayout(settings.profile(settings.activeProfileId))
-                        Toast.makeText(this, "Настройки строго проверены и восстановлены", Toast.LENGTH_SHORT).show()
+                        applyImportedSettings(previous, loaded)
                     }.onFailure { err ->
                         Toast.makeText(this, "Импорт отклонён: ${err.message}", Toast.LENGTH_LONG).show()
                     }
@@ -1732,32 +1761,51 @@ class MainActivity : AppCompatActivity() {
         val previewArt = panel.findViewById<ImageView>(R.id.ivMusicPreviewArt)
         val previewTrackTitle = panel.findViewById<TextView>(R.id.tvMusicPreviewTitle)
         val previewTrackSub = panel.findViewById<TextView>(R.id.tvMusicPreviewSub)
+        val musicPage = panel.findViewById<View>(R.id.settingsPageMusic)
         fun updateMusicSettingsPreview() {
-            val hasArt = backdropSource != null
-            val showBg = settings.musicArtworkBackground && hasArt
+            val cover = renderedNativeMedia?.cover
+            val showBg = settings.musicArtworkBackground && cover != null
             previewBg.visibility = if (showBg) View.VISIBLE else View.GONE
-            if (showBg) {
-                previewBg.setImageBitmap(backdropSource)
-                previewBg.alpha = if (settings.blurMusicArtwork) 0.28f else 0.42f
+            if (showBg && cover != null) {
+                val bgBitmap = if (settings.blurMusicArtwork) {
+                    if (previewBlurredFor !== cover || previewBlurredBitmap == null) {
+                        previewBlurredFor = cover
+                        previewBlurredBitmap = blurAlbumBackdrop(cover)
+                    }
+                    previewBlurredBitmap
+                } else {
+                    cover
+                }
+                previewBg.setImageBitmap(bgBitmap)
+                previewBg.alpha = if (settings.showCenteredMusicArtwork) 0.38f else 0.90f
+            } else {
+                previewBg.setImageDrawable(null)
             }
             previewTexture.visibility = if (settings.musicBackgroundTexture) View.VISIBLE else View.GONE
+            previewTexture.alpha = if (showBg) 0.32f else 0.92f
             previewArt.visibility = if (settings.showCenteredMusicArtwork) View.VISIBLE else View.INVISIBLE
             if (settings.showCenteredMusicArtwork) {
-                if (hasArt) {
-                    previewArt.setImageBitmap(backdropSource)
+                if (cover != null) {
+                    previewArt.setImageBitmap(cover)
                     previewArt.scaleType = ImageView.ScaleType.CENTER_CROP
                 } else {
                     previewArt.setImageResource(R.drawable.ic_music_note)
                     previewArt.scaleType = ImageView.ScaleType.CENTER_INSIDE
                 }
             }
-            val currentTitle = tvTitle.text?.toString()?.takeIf { it.isNotBlank() } ?: "Превью виджета"
+            val currentTitle = renderedNativeMedia?.title?.takeIf { it.isNotBlank() } ?: "Нет активного трека"
+            val currentSub = renderedNativeMedia?.subtitle?.takeIf { it.isNotBlank() }
             previewTrackTitle.text = currentTitle
-            previewTrackSub.text = buildString {
+            previewTrackSub.text = currentSub ?: buildString {
                 append(if (settings.musicArtworkBackground) "Фон: арт" else "Фон: тема")
                 if (settings.musicArtworkBackground && settings.blurMusicArtwork) append(" · размытие")
                 append(if (settings.showCenteredMusicArtwork) " · обложка" else " · без обложки")
                 if (settings.musicBackgroundTexture) append(" · текстура")
+            }
+        }
+        musicPreviewCallback = {
+            if (panel.visibility == View.VISIBLE && musicPage.visibility == View.VISIBLE) {
+                updateMusicSettingsPreview()
             }
         }
         fun saveMusicOptions(updated: DriveSettings) {
@@ -3192,6 +3240,7 @@ class MainActivity : AppCompatActivity() {
         val previous = renderedNativeMedia
         if (previous == state) return
         renderedNativeMedia = state
+        musicPreviewCallback?.invoke()
         if (previous?.title != state.title) tvTitle.text = state.title
         if (previous?.subtitle != state.subtitle) tvArtist.text = state.subtitle
         if (previous == null || previous.cover !== state.cover) {
@@ -3540,11 +3589,12 @@ class MainActivity : AppCompatActivity() {
                             ev.getPointerId(1), ev.getX(1), ev.getY(1)
                         )
                     } else {
-                        twoFingerSwipe.reset()
+                        twoFingerSwipe.onPointerUpOrExtraFinger()
                     }
                 } else {
-                    twoFingerSwipe.reset()
+                    twoFingerSwipe.onPointerUpOrExtraFinger()
                 }
+                MotionEvent.ACTION_POINTER_UP -> twoFingerSwipe.onPointerUpOrExtraFinger()
                 MotionEvent.ACTION_MOVE -> {
                     val dir = twoFingerSwipe.onMove(ev.pointerCount) { id ->
                         val idx = ev.findPointerIndex(id)
@@ -3558,10 +3608,10 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> twoFingerSwipe.reset()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> twoFingerSwipe.onGestureEnd()
             }
         } else {
-            twoFingerSwipe.reset()
+            twoFingerSwipe.onGestureEnd()
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -3573,8 +3623,8 @@ class MainActivity : AppCompatActivity() {
             lastAdbProbeMs = nowMs
             deviceWorker.execute {
                 val probe = WifiAdbController.probeStatus(checkSocket = true)
-                val changed = probe.portReachable != lastAdbReachable
-                lastAdbReachable = probe.portReachable
+                val changed = probe != lastAdbProbe
+                lastAdbProbe = probe
                 if (changed) runOnUiThread {
                     if (!isDestroyed && cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) {
                         updateDiagnosticsView()
@@ -3586,7 +3636,7 @@ class MainActivity : AppCompatActivity() {
         val st = cockpitStore.state
         val rawClimate = latestVehicleState.climate.value
         val diagText = buildString {
-            appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbReachable)} | NL: ${mediaController.isListenerGranted()}")
+            appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbProbe)} | NL: ${mediaController.isListenerGranted()}")
             appendLine(iEventServiceBridge.summaryStatus())
             if (rawClimate != null && !rawClimate.verified && rawClimate.rawHex.isNotEmpty()) {
                 appendLine("Climate[UNVERIFIED]: L=${rawClimate.leftTempC ?: rawClimate.leftLimit} R=${rawClimate.rightTempC ?: rawClimate.rightLimit} fan=${rawClimate.fanLevel} hex=${rawClimate.rawHex.take(40)}")
@@ -3649,6 +3699,39 @@ class MainActivity : AppCompatActivity() {
         if (layer.isLaidOut && layer.height > 0) block() else layer.post(block)
     }
 
+    private fun applyImportedSettings(previous: DriveSettings, loaded: DriveSettings) {
+        val hostChanged = loaded.windowHostMode != previous.windowHostMode
+        val sceneChanged = loaded.activeProfileId != previous.activeProfileId ||
+            loaded.customPrimaryPercent != previous.customPrimaryPercent ||
+            loaded.sceneContent(loaded.activeProfileId) != previous.sceneContent(previous.activeProfileId)
+        val saved = runCatching {
+            settingsStore.save(loaded)
+            true
+        }.getOrDefault(false)
+        if (!saved) {
+            Toast.makeText(this, "Не удалось сохранить импортированные настройки — прежние сохранены", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (hostChanged) {
+            if (useVirtualDisplay) vdHost.release() else freeformTasks.demoteOrphanedFreeformZones()
+            settings = loaded.copy(activeZoneApps = emptySet())
+            settingsStore.save(settings)
+            Toast.makeText(this, "Режим окон изменён — перезапуск интерфейса", Toast.LENGTH_SHORT).show()
+            recreate()
+            return
+        }
+        settings = loaded
+        vdHost.setDensityDpi(settings.vdDpi)
+        cockpitStore.dispatch(ShellEvent.MotionModeChanged(settings.motionMode))
+        applyThemeAndLabels()
+        if (sceneChanged) {
+            commandRouter.dispatch(CockpitCommand.SwitchScene(settings.activeProfileId))
+        } else {
+            updateSceneLayout(settings.profile(settings.activeProfileId))
+        }
+        Toast.makeText(this, "Настройки строго проверены и применены", Toast.LENGTH_SHORT).show()
+    }
+
     private fun sendBackToActiveZone() {
         val activeZone = cockpitStore.state.activeZoneId
         if (useVirtualDisplay) {
@@ -3657,6 +3740,13 @@ class MainActivity : AppCompatActivity() {
                 vdHost.activePackageForZone("nav") != null -> "nav"
                 vdHost.activePackageForZone("media") != null -> "media"
                 else -> return
+            }
+            // Temporary cover-tap Music closes explicitly back to the native widget
+            // without sending a blind double-Back (avoids Yandex Music EntryScreen black frame).
+            // Explicitly assigned media apps keep normal internal Back navigation.
+            if (targetZone == "media" && temporaryMusicSceneId == cockpitStore.state.appliedSceneId) {
+                vdHost.closeZoneExplicit("media")
+                return
             }
             vdHost.sendKey(targetZone, KeyEvent.KEYCODE_BACK)
             return
@@ -3754,6 +3844,8 @@ class MainActivity : AppCompatActivity() {
         sportCockpitOverlay.visibility = View.GONE
         nightDriveVisible = true
         overlayHost.setDockVisible(false)
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+            .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         val hint = nightDriveOverlay.findViewById<TextView>(R.id.nightHint)
         hint.animate().cancel()
         hint.alpha = 1f
@@ -3765,7 +3857,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideTransientFullscreenOverlays() {
         val hadAny = sportCockpitVisible || nightDriveVisible
-        if (nightDriveVisible && cockpitStarted && !cockpitStore.state.windowChangesSuspended) overlayHost.setDockVisible(true)
+        if (nightDriveVisible && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
+            overlayHost.setDockVisible(true)
+            if (!settings.hideStatusBar) {
+                androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+                    .show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            }
+        }
         sportCockpitVisible = false
         nightDriveVisible = false
         sportCockpitOverlay.visibility = View.GONE
