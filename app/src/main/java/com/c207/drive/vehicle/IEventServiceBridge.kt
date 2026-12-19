@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import java.util.ArrayDeque
@@ -48,6 +49,13 @@ class IEventServiceBridge(
         private const val TX_GET_TFT_VER = 113
         private const val TX_GET_PARK = 117
         private const val TX_GET_GEAR_TYPE = 154
+        // Also verified against EventCenter.apk IEventService$Stub$Proxy bytecode.
+        // These replace the previous holder (single-slot), so registration runs
+        // once per Binder connection; stock UI re-registers when it starts.
+        private const val TX_SET_DASHBOARD_CALLBACK = 120
+        private const val TX_SET_AIR_DATA_CALLBACK = 153
+        private const val DESCRIPTOR_CALLBACK = "com.szchoiceway.eventcenter.ICallbackfn"
+        private const val TX_NOTIFY_EVT = 1
 
         const val MAX_RING_SIZE = 120
 
@@ -63,7 +71,69 @@ class IEventServiceBridge(
     private val ringBuffer = ArrayDeque<RawEventRecord>(MAX_RING_SIZE)
     private val lock = Any()
 
-    // The vendor service has single-slot callback setters. Never displace CustomerUI.
+    /**
+     * Receives ICallbackfn.notifyEvt(p1,p2,p3,data,extra) pushes from EventCenter.
+     * One binder instance is registered per channel; the channel tag is bound by
+     * using a separate binder instance per registration.
+     */
+    private inner class CallbackBinder(private val channel: String) : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == INTERFACE_TRANSACTION) {
+                reply?.writeString(DESCRIPTOR_CALLBACK)
+                return true
+            }
+            if (code != TX_NOTIFY_EVT) return super.onTransact(code, data, reply, flags)
+            return runCatching {
+                data.enforceInterface(DESCRIPTOR_CALLBACK)
+                val p1 = data.readInt()
+                val p2 = data.readInt()
+                val p3 = data.readInt()
+                val payload = data.createByteArray()
+                val extra = data.readString()
+                android.util.Log.d(
+                    "C207EvtCb",
+                    "$channel p1=$p1 p2=$p2 p3=$p3 data=[${formatHex(payload)}] extra=${extra.orEmpty()}"
+                )
+                recordExternal(RawEventRecord(channel, p1, p2, p3, formatHex(payload), extra, android.os.SystemClock.elapsedRealtime()))
+                reply?.writeNoException()
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    private val dashboardCallback = CallbackBinder("DASH")
+    private val airDataCallback = CallbackBinder("AIRCB")
+    private var callbacksRegisteredFor: IBinder? = null
+
+    /**
+     * Registers dashboard/air-data push channels. These setters are single-slot:
+     * registering replaces the previous holder, so this runs once per Binder
+     * connection and the stock UI re-registers its own callbacks when it starts.
+     */
+    private fun registerPushCallbacks() {
+        val svc = binder ?: return
+        if (callbacksRegisteredFor === svc) return
+        callbacksRegisteredFor = svc
+        fun register(tx: Int, callback: IBinder, label: String) {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DESCRIPTOR_SERVICE)
+                data.writeStrongBinder(callback)
+                val ok = svc.transact(tx, data, reply, 0)
+                reply.readException()
+                android.util.Log.d("C207EvtCb", "register $label tx=$tx ok=$ok")
+            } catch (t: Throwable) {
+                android.util.Log.w("C207EvtCb", "register $label failed", t)
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+        }
+        register(TX_SET_DASHBOARD_CALLBACK, dashboardCallback, "dashboard")
+        register(TX_SET_AIR_DATA_CALLBACK, airDataCallback, "airdata")
+    }
+
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var running = false
     private var waitMs = 1000L
@@ -87,6 +157,7 @@ class IEventServiceBridge(
             if (service != null) {
                 main.removeCallbacks(retry)
                 waitMs = 1000L
+                registerPushCallbacks()
             } else reconnect()
             onConnectionChanged(service != null)
         }
@@ -268,7 +339,7 @@ class IEventServiceBridge(
     }
 
     fun summaryStatus(): String =
-        if (isConnected()) "IEventService (пассивный Binder) · подключён · " + info else "IEventService (пассивный Binder) · нет связи"
+        if (isConnected()) "IEventService (Binder+колбэки) · подключён · " + info else "IEventService · нет связи"
 
     private fun transactString(txCode: Int): String? {
         val svc = binder ?: return null

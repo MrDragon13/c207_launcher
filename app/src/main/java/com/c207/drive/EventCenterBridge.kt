@@ -56,18 +56,6 @@ class EventCenterBridge(
             }
         }
 
-        private val DIAG_TRACED_ACTIONS = setOf(
-            BroadcastSanitizer.ACTION_ZXW_8902MOD,
-            BroadcastSanitizer.ACTION_CAN_SPEED,
-            BroadcastSanitizer.ACTION_CAN_RPM,
-            BroadcastSanitizer.ACTION_CAN_SEATBELT,
-            BroadcastSanitizer.ACTION_MCU_CAN,
-            BroadcastSanitizer.ACTION_MCU_MSG_CAN_ALL_INFO,
-            BroadcastSanitizer.FACTORY_FRAME,
-            BroadcastSanitizer.ACTION_ZXW_KEY_EVT,
-            BroadcastSanitizer.ACTION_CAN_KEY
-        )
-
         fun notifyThirdPartyMediaActive(context: Context, active: Boolean) {
             runCatching {
                 context.sendBroadcast(
@@ -275,14 +263,12 @@ class EventCenterBridge(
             } ?: ""
         }
         val line = BroadcastSanitizer.sanitizeLogLine(action, extras)
-        // Throttled field-level trace for vehicle channels: lets a real-car
-        // session prove which broadcast carries which value (gear, speed, rpm...).
-        if (action in DIAG_TRACED_ACTIONS) {
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (now - (lastLogAtByAction[action] ?: 0L) >= 400L) {
-                lastLogAtByAction[action] = now
-                android.util.Log.d("C207CanBus", line)
-            }
+        // Throttled field-level trace for every incoming vehicle broadcast: lets
+        // a real-car session prove which action carries which value or key.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - (lastLogAtByAction[action] ?: 0L) >= 400L) {
+            lastLogAtByAction[action] = now
+            android.util.Log.d("C207CanBus", line)
         }
         // Suppress consecutive identical high-rate frames (e.g. ZXW_SENDBROADCAST8902MOD).
         receivedEvents++
