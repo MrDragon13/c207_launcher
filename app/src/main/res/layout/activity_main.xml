@@ -438,13 +438,6 @@
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_catalog_search" />
 
-                <TextView android:tag="cockpit:|secondary"
-                    android:id="@+id/tvCatalogPage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10px"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
             </LinearLayout>
 
             <include layout="@layout/overlay_scene_picker" />

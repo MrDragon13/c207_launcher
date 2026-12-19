@@ -144,7 +144,6 @@ class MainActivity : AppCompatActivity() {
     private var catalogExpanded = false
     private var catalogSearchOpen = false
     private var catalogTab = "FREQ"
-    private val catalogPageSize = 12
     private var searchQuery = ""
     private var curatedApps = emptyList<CuratedAppEntry>()
     private var catalogLoaded = false
@@ -276,7 +275,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var catalogFloatingControls: View
     private lateinit var btnCatalogFloatingClose: ImageButton
     private lateinit var btnCatalogSearchToggle: ImageButton
-    private lateinit var tvCatalogPage: TextView
 
     // Vehicle Center & CAN Lab Views
     private lateinit var diagnosticsPanel: View
@@ -932,7 +930,6 @@ class MainActivity : AppCompatActivity() {
         catalogFloatingControls = findViewById(R.id.catalogFloatingControls)
         btnCatalogFloatingClose = findViewById(R.id.btnCatalogFloatingClose)
         btnCatalogSearchToggle = findViewById(R.id.btnCatalogSearchToggle)
-        tvCatalogPage = findViewById(R.id.tvCatalogPage)
 
         diagnosticsPanel = findViewById(R.id.diagnosticsPanel)
         tvVehicleStatus = findViewById(R.id.tvVehicleStatus)
@@ -3841,10 +3838,14 @@ class MainActivity : AppCompatActivity() {
             if (browsing && zone == null) View.VISIBLE else View.GONE
         startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility =
             if (browsing && zone == null) View.VISIBLE else View.GONE
-        tvCatalogPage.visibility = if (browsing && !catalogSearchOpen) View.VISIBLE else View.GONE
         if (browsing && zone == null) refreshCatalogTabs()
         startMenuPanel.findViewById<TextView>(R.id.tvAppsEmpty).apply {
-            setText(R.string.catalog_no_results)
+            text = when {
+                items.isNotEmpty() -> ""
+                browsing && zone == null && catalogTab == "FAV" ->
+                    "Нет избранных — отметьте приложение звездой"
+                else -> getString(R.string.catalog_no_results)
+            }
             visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         }
         val quickGrid = startMenuPanel.findViewById<LinearLayout>(R.id.catalogQuickGrid)
@@ -3867,10 +3868,21 @@ class MainActivity : AppCompatActivity() {
                     Destination.AskUser -> R.string.catalog_choose_zone
                     Destination.Fullscreen -> R.string.catalog_fullscreen
                 })
+                card.tag = app.packageName
                 card.findViewById<ImageView>(R.id.cardIcon).setImageDrawable(appIconCache[app.packageName])
                 card.findViewById<TextView>(R.id.cardName).apply {
                     text = AppDrawerCatalog.shortLabel(app.packageName, app.displayLabel)
                     setTextColor(themeEngine.styledColor("primary", getColor(R.color.text_primary)))
+                }
+                card.findViewById<TextView>(R.id.cardPin).apply {
+                    val isPinned = app.packageName in pinned
+                    text = if (isPinned) "★" else "☆"
+                    setTextColor(getColor(if (isPinned) R.color.accent_amber else R.color.text_secondary))
+                    contentDescription = if (isPinned) "Убрать из избранного" else "В избранное"
+                    setOnClickListener {
+                        settingsStore.togglePinnedApp(app.packageName, defaultPinnedApps())
+                        refreshAppCatalog()
+                    }
                 }
                 card.background = themeEngine.styledSurface("catalogCard", null)
                 card.contentDescription = getString(R.string.catalog_launch_app, app.displayLabel, destinationText)
@@ -3884,13 +3896,6 @@ class MainActivity : AppCompatActivity() {
                 return card
             }
         }
-        catalogGrid.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
-            override fun onScrollStateChanged(view: android.widget.AbsListView?, scrollState: Int) = Unit
-            override fun onScroll(view: android.widget.AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
-                updateCatalogPage(firstVisibleItem, totalItemCount)
-            }
-        })
-        updateCatalogPage(catalogGrid.firstVisiblePosition, items.size)
     }
 
     private fun matchesCatalogTab(item: CuratedAppEntry, pinned: List<String>): Boolean =
@@ -3907,12 +3912,6 @@ class MainActivity : AppCompatActivity() {
             lp.topMargin = top
             catalogFloatingControls.layoutParams = lp
         }
-    }
-
-    private fun updateCatalogPage(firstVisible: Int, total: Int) {
-        val page = firstVisible / catalogPageSize + 1
-        val pages = ((total + catalogPageSize - 1) / catalogPageSize).coerceAtLeast(1)
-        tvCatalogPage.text = if (pages > 1) "$page/$pages" else ""
     }
 
     private fun renderCatalogSort(selected: AppSort) {
