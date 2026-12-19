@@ -440,6 +440,19 @@
 
             </LinearLayout>
 
+            <!-- Floating close for Scene/Settings panels, anchored right of the panel top. -->
+            <ImageButton android:tag="cockpit:catalogClose|icon"
+                android:id="@+id/btnPanelFloatingClose"
+                android:layout_width="56px"
+                android:layout_height="56px"
+                android:layout_gravity="top|start"
+                android:background="@drawable/bg_tile_oem"
+                android:contentDescription="@string/catalog_close"
+                android:focusable="true"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_close"
+                android:visibility="gone" />
+
             <include layout="@layout/overlay_scene_picker" />
 
             <include layout="@layout/overlay_zone_actions" />

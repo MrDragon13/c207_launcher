@@ -275,6 +275,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var catalogFloatingControls: View
     private lateinit var btnCatalogFloatingClose: ImageButton
     private lateinit var btnCatalogSearchToggle: ImageButton
+    private lateinit var btnPanelFloatingClose: ImageButton
 
     // Vehicle Center & CAN Lab Views
     private lateinit var diagnosticsPanel: View
@@ -463,6 +464,8 @@ class MainActivity : AppCompatActivity() {
         motionFrames.observe(window.decorView, shellDockView, overlayPanels)
         setupBackHandler()
         startMenuPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionCatalogFloatingControls() }
+        scenePickerPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(scenePickerPanel) }
+        settingsV3Panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(settingsV3Panel) }
         var renderedState: ShellStateV3? = null
         var renderedSlot: ContextSlotState? = null
         cockpitStore.addListener { state, slot ->
@@ -928,6 +931,7 @@ class MainActivity : AppCompatActivity() {
         etStartSearch = findViewById(R.id.etStartSearch)
         catalogGrid = findViewById(R.id.catalogGrid)
         catalogFloatingControls = findViewById(R.id.catalogFloatingControls)
+        btnPanelFloatingClose = findViewById(R.id.btnPanelFloatingClose)
         btnCatalogFloatingClose = findViewById(R.id.btnCatalogFloatingClose)
         btnCatalogSearchToggle = findViewById(R.id.btnCatalogSearchToggle)
 
@@ -1539,6 +1543,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupScenePickerListeners() {
         findViewById<ImageButton>(R.id.btnCloseScenePicker).setOnClickListener {
+            commandRouter.dispatch(CockpitCommand.ClosePanels)
+        }
+        btnPanelFloatingClose.setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
         for ((sceneId, button) in scenePickerButtons) {
@@ -2734,6 +2741,15 @@ class MainActivity : AppCompatActivity() {
                 renderDiagnosticEvents()
             }
             catalogFloatingControls.visibility = if (p == ShellPanel.APPLICATIONS) View.VISIBLE else View.GONE
+            val floatingPanel = when (p) {
+                ShellPanel.SCENE_PICKER -> scenePickerPanel
+                ShellPanel.SETTINGS -> settingsV3Panel
+                else -> null
+            }
+            btnPanelFloatingClose.visibility = if (floatingPanel != null) View.VISIBLE else View.GONE
+            floatingPanel?.let { panel ->
+                panel.post { positionPanelFloatingClose(panel) }
+            }
             if (p == ShellPanel.APPLICATIONS) {
                 if (previousPanel != ShellPanel.APP_TARGET_PICKER) {
                     catalogExpanded = state.zoneActionsTargetId != null
@@ -3923,6 +3939,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun matchesCatalogTab(item: CuratedAppEntry, pinned: List<String>): Boolean =
         catalogTab != "FAV" || item.packageName in pinned
+
+    /** Anchors the shared floating close button just right of the given panel's top. */
+    private fun positionPanelFloatingClose(panel: View) {
+        if (!::btnPanelFloatingClose.isInitialized || panel.width == 0) return
+        val lp = btnPanelFloatingClose.layoutParams as? FrameLayout.LayoutParams ?: return
+        val left = panel.left + panel.width + 16
+        val top = panel.top
+        if (lp.leftMargin != left || lp.topMargin != top) {
+            lp.leftMargin = left
+            lp.topMargin = top
+            btnPanelFloatingClose.layoutParams = lp
+        }
+    }
 
     /** Keeps the floating close/search/page column anchored at the panel's top-right. */
     private fun positionCatalogFloatingControls() {
