@@ -28,13 +28,16 @@ internal class McuLogObserver(private val onFrame: (ByteArray) -> Unit) {
                     process = child
                 }
                 Log.d("C207McuRaw", "Passive MCU log reader started")
+                val lastByCmd = HashMap<Int, ByteArray>()
                 child.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
                         if (!running) break
                         val frame = parseReceived(line) ?: continue
-                        // Only the driver door is currently independently validated
-                        // from the live serial log; ignore unrelated traffic.
-                        if (FactoryMcuFrame.driverDoor(frame) == null) continue
+                        val cmd = frame[4].toInt() and 0xFF
+                        if (!isSupportedFrame(frame)) continue
+                        val prev = lastByCmd[cmd]
+                        if (prev != null && prev.contentEquals(frame)) continue
+                        lastByCmd[cmd] = frame
                         main.post { if (running) onFrame(frame) }
                     }
                 }
@@ -59,6 +62,11 @@ internal class McuLogObserver(private val onFrame: (ByteArray) -> Unit) {
 
     companion object {
         private val hex = Regex("0x([0-9a-fA-F]{2})(?=\\s|$)")
+        fun isSupportedFrame(frame: ByteArray): Boolean =
+            FactoryMcuFrame.driverDoor(frame) != null ||
+                FactoryMcuFrame.controls(frame) != null ||
+                FactoryMcuFrame.dashboard(frame) != null ||
+                FactoryClimate.decode(frame) != null
         fun parseReceived(line: String): ByteArray? {
             if (!line.contains("SerialPortData") || !line.contains("receiveData:")) return null
             val payload = line.substringAfter("receiveData:").trim()

@@ -20,7 +20,7 @@ object RawCanC207Decoder {
     enum class IgnitionState { OFF, ACC, ON, CRANK }
 
     sealed interface Reading {
-        /** 0x001 (CAN1/CAN2): b0 = 0xCF off, 0xC2 acc, 0xCC ignition on, 0x07 crank. */
+        /** 0x001 (CAN1/CAN2): b0 = 0xCF off, 0xC2 acc, 0xCC ignition on, 0x07/0xC4/0xC5 crank. */
         data class Ignition(val state: IgnitionState) : Reading
 
         /** 0x002 (CAN1): b0 = 0x01 closed, 0x02 open (W204 cluster). */
@@ -84,8 +84,8 @@ object RawCanC207Decoder {
         /** 0x375 (CAN1, SEATBELT_SENSORS): b2 bit 0 = driver latched, bit 2 = passenger latched (active-low). */
         data class Seatbelts(val driverAlert: Boolean, val passengerAlert: Boolean) : Reading
 
-        /** 0x388 (CAN1): b5 * 0.1 V (preferred over 0x0bb.b1 at 0.7 Hz). */
-        data class BatteryVoltage(val volts: Float) : Reading
+        /** 0x205 (CAN1/CAN2): b1 * 0.1 V (confirmed on 19:01:55 crank capture: 14.8→12.5→11.1→14.8 V). */
+        data class BatteryVoltage(val volts: Float, val chargingStateRaw: Int? = null) : Reading
     }
 
     private const val MPH_BIT_TO_KMH = 0.0375f * 1.609344f
@@ -108,7 +108,7 @@ object RawCanC207Decoder {
                     0xCF -> IgnitionState.OFF
                     0xC2 -> IgnitionState.ACC
                     0xCC -> IgnitionState.ON
-                    0x07 -> IgnitionState.CRANK
+                    0x07, 0xC4, 0xC5 -> IgnitionState.CRANK
                     else -> return null
                 }
                 Reading.Ignition(state)
@@ -186,6 +186,11 @@ object RawCanC207Decoder {
                 )
             } else null
 
+            0x205 -> if (data.size >= 5) {
+                Ntg45TelemetrySanitizer.sanitizeBatteryVoltage(b(1) * 0.1f)
+                    ?.let { Reading.BatteryVoltage(volts = it, chargingStateRaw = b(4)) }
+            } else null
+
             0x321 -> {
                 val raw = b(0)
                 if (raw !in 0..100) null
@@ -198,11 +203,6 @@ object RawCanC207Decoder {
                     driverAlert = (flags and 0x01) != 0,
                     passengerAlert = (flags and 0x04) != 0
                 )
-            } else null
-
-            0x388 -> if (data.size >= 6) {
-                Ntg45TelemetrySanitizer.sanitizeBatteryVoltage(b(5) * 0.1f)
-                    ?.let(Reading::BatteryVoltage)
             } else null
 
             else -> null

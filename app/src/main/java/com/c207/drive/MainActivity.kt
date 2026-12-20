@@ -107,10 +107,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private val mcuLogObserver = com.c207.drive.vehicle.McuLogObserver { frame ->
         if (!isDestroyed && !cockpitStore.state.accSleeping) {
-            android.util.Log.d("C207McuRaw", "driverDoor=" + com.c207.drive.vehicle.FactoryMcuFrame.driverDoor(frame))
+            val cmd = frame[4].toInt() and 0xFF
+            android.util.Log.d("C207McuRaw", "mcuCmd=0x${cmd.toString(16)}" +
+                (com.c207.drive.vehicle.FactoryMcuFrame.driverDoor(frame)?.let { " driverDoor=$it" } ?: ""))
             receiveVehicleReading(CanReading.Raw(frame))
         }
     }
+    private var cockpitResumed = false
     private lateinit var telemetryController: TelemetryController
     private var latestVehicleState: VehicleState = VehicleState()
     private var gearObservationGeneration = 0L
@@ -584,6 +587,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        cockpitResumed = true
         if (useVirtualDisplay && !cockpitStore.state.accSleeping) {
             vdHost.setDisplayAwake("nav", true)
             vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
@@ -605,6 +609,11 @@ class MainActivity : AppCompatActivity() {
             focusMainDisplayForShell()
             claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
         }
+    }
+
+    override fun onPause() {
+        cockpitResumed = false
+        super.onPause()
     }
 
     override fun onStart() {
@@ -1554,6 +1563,15 @@ class MainActivity : AppCompatActivity() {
             motion.pulseAnchorTap(view, cockpitStore.state.motionMode)
             if (nightDriveVisible) {
                 hideTransientFullscreenOverlays(animate = true)
+            } else if (!cockpitResumed) {
+                // System Recents (or another fullscreen activity) is covering
+                // the launcher; HOME brings E Coupé back cleanly because
+                // CATEGORY_HOME launchers are excluded from Recents.
+                startActivity(
+                    Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_HOME)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                )
             } else if (!cockpitStore.onBackPressed()) {
                 sendBackToActiveZone()
             }

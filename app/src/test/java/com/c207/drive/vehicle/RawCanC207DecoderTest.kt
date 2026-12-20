@@ -39,6 +39,14 @@ class RawCanC207DecoderTest {
             as RawCanC207Decoder.Reading.Ignition
         assertEquals(RawCanC207Decoder.IgnitionState.ON, ign.state)
 
+        val crankC4 = RawCanC207Decoder.decode(0x001, bytes(0xc4, 0x81, 0x1f, 0xae, 0xaa, 0x03, 0x10, 0xd6))
+            as RawCanC207Decoder.Reading.Ignition
+        assertEquals(RawCanC207Decoder.IgnitionState.CRANK, crankC4.state)
+
+        val crankC5 = RawCanC207Decoder.decode(0x001, bytes(0xc5, 0x81, 0x1f, 0xae, 0xaa, 0x03, 0x10, 0xd6))
+            as RawCanC207Decoder.Reading.Ignition
+        assertEquals(RawCanC207Decoder.IgnitionState.CRANK, crankC5.state)
+
         val door = RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0xc0, 0x00, 0x0f))
             as RawCanC207Decoder.Reading.DoorSummary
         assertFalse(door.anyOpen)
@@ -80,14 +88,21 @@ class RawCanC207DecoderTest {
         val repo = VehicleStateRepository(clockMs = { 2000L })
         repo.onRawCanFrame(0x19f, bytes(0x00, 0x00, 0x57, 0xf0, 0x1e, 0x12, 0x6a, 0xcf))
         repo.onRawCanFrame(0x321, bytes(0x55, 0x00, 0x0a, 0x00))
-        repo.onRawCanFrame(0x388, bytes(0x08, 0xff, 0x07, 0x30, 0x00, 0x8f, 0x07, 0xff))
+        // 0x388 is disproved as battery voltage (dropped to 0x0f when engine stopped).
+        assertNull(RawCanC207Decoder.decode(0x388, bytes(0x08, 0xff, 0x07, 0x30, 0x00, 0x8f, 0x07, 0xff)))
+        // 0x205.b1 * 0.1 V is confirmed from 19:01:55 crank capture (0x94 = 14.8 V idle, 0x6f = 11.1 V crank).
+        val crankV = RawCanC207Decoder.decode(0x205, bytes(0x00, 0x6f, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.BatteryVoltage
+        assertEquals(11.1f, crankV.volts, 0.01f)
+        assertEquals(0x3f, crankV.chargingStateRaw)
+        repo.onRawCanFrame(0x205, bytes(0x00, 0x94, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
         repo.onRawCanFrame(0x02f, bytes(0x00, 0x30, 0x64, 0x3c, 0x04, 0x02, 0x02))
         val state = repo.onRawCanFrame(0x203, bytes(0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0xc0, 0x00))
 
         assertEquals(3.5f, state.outsideTempC.value)
         assertEquals(85, state.fuelPercent.value) // 0x321.b0 = 85% (~57/66 L)
         assertEquals("85% (0x321 provisional)", state.rawFuel.value)
-        assertEquals(14.3f, state.batteryVoltage.value!!, 0.01f)
+        assertEquals(14.8f, state.batteryVoltage.value!!, 0.01f)
         assertEquals(true, state.doorPassenger.value)
         assertEquals(0, state.speedKmh.value)
 
@@ -95,7 +110,7 @@ class RawCanC207DecoderTest {
         assertTrue(status.hasCarReadings)
         assertEquals(3.5f, status.outsideTempC)
         assertEquals(85, status.fuelPercent)
-        assertEquals(14.3f, status.batteryVoltage!!, 0.01f)
+        assertEquals(14.8f, status.batteryVoltage!!, 0.01f)
         assertEquals(true, status.passengerDoorOpen)
     }
 
