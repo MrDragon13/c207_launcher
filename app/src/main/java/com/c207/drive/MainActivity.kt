@@ -105,14 +105,21 @@ class MainActivity : AppCompatActivity() {
     private var refreshQuickBrightness: (() -> Unit)? = null
     private val deviceWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private lateinit var iEventServiceBridge: IEventServiceBridge
-    private val mcuLogObserver = com.c207.drive.vehicle.McuLogObserver { frame ->
-        if (!isDestroyed && !cockpitStore.state.accSleeping) {
-            val cmd = frame[4].toInt() and 0xFF
-            android.util.Log.d("C207McuRaw", "mcuCmd=0x${cmd.toString(16)}" +
-                (com.c207.drive.vehicle.FactoryMcuFrame.driverDoor(frame)?.let { " driverDoor=$it" } ?: ""))
-            receiveVehicleReading(CanReading.Raw(frame))
+    private val mcuLogObserver = com.c207.drive.vehicle.McuLogObserver(
+        onFrame = { frame ->
+            if (!isDestroyed && !cockpitStore.state.accSleeping) {
+                val cmd = frame[4].toInt() and 0xFF
+                android.util.Log.d("C207McuRaw", "mcuCmd=0x${cmd.toString(16)}" +
+                    (com.c207.drive.vehicle.FactoryMcuFrame.driverDoor(frame)?.let { " driverDoor=$it" } ?: ""))
+                receiveVehicleReading(CanReading.Raw(frame))
+            }
+        },
+        onRawCan = { canId, data ->
+            if (!isDestroyed && !cockpitStore.state.accSleeping) {
+                telemetryController.onRawCanFrame(canId, data, bus = 1)
+            }
         }
-    }
+    )
     private var cockpitResumed = false
     private lateinit var telemetryController: TelemetryController
     private var latestVehicleState: VehicleState = VehicleState()
@@ -581,6 +588,9 @@ class MainActivity : AppCompatActivity() {
         iEventServiceBridge.start()
         telemetryController.start()
         mcuLogObserver.start()
+        if (!cockpitStore.state.accSleeping) {
+            iEventServiceBridge.setCanGatherStreamEnabled(true, busIndex = 1)
+        }
         if (settings.wifiAdbAutoStart) {
             Thread { WifiAdbController.enableTcp5555() }.start()
         }
@@ -868,6 +878,7 @@ class MainActivity : AppCompatActivity() {
         mediaController.stop()
         eventBridge.stop()
         mcuLogObserver.stop()
+        iEventServiceBridge.setCanGatherStreamEnabled(false)
         iEventServiceBridge.stop()
         deviceWorker.shutdownNow()
         telemetryController.stop()

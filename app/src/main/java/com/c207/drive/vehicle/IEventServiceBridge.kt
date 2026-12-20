@@ -51,6 +51,7 @@ class IEventServiceBridge(
         // Callback setters in this firmware are single-slot. Never claim or clear them.
 
         const val MAX_RING_SIZE = 120
+        private const val ACTION_SEND_MCU_DATA = "ZXW_ACTION_SEND_MCU_DATA"
 
         fun formatHex(bytes: ByteArray?): String {
             if (bytes == null || bytes.isEmpty()) return ""
@@ -139,6 +140,29 @@ class IEventServiceBridge(
         }
         override fun onBindingDied(name: ComponentName?) = onServiceDisconnected(name)
         override fun onNullBinding(name: ComponentName?) = onServiceDisconnected(name)
+    }
+
+    /**
+     * Toggles the OEM MCU's read-only CAN1 stream (`sendKSW_0x00_0x70(0x0F, busIndex)`).
+     * When `EventService.canGatherPath` is empty, `EventCenter` receives `0x1D` frames
+     * over UART and logs them to `SerialPortData` in RAM without writing to eMMC.
+     */
+    fun setCanGatherStreamEnabled(enabled: Boolean, busIndex: Int = 1) {
+        val bus = if (enabled) busIndex.coerceIn(1, 3) else 0
+        val flag = if (enabled) 1 else 0
+        val cmd = byteArrayOf(
+            0xF2.toByte(), 0x00, 0x70, 0x03, 0x0F, flag.toByte(), bus.toByte()
+        )
+        runCatching {
+            context.sendBroadcast(
+                Intent(ACTION_SEND_MCU_DATA)
+                    .setPackage(EVENT_PKG)
+                    .putExtra("data", cmd)
+            )
+            android.util.Log.d("C207McuRaw", "CAN gather stream enabled=$enabled bus=$bus")
+        }.onFailure {
+            android.util.Log.w("C207McuRaw", "CAN gather broadcast failed", it)
+        }
     }
 
     fun start() {

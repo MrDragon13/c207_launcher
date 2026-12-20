@@ -128,4 +128,26 @@ class RawCanC207DecoderTest {
         assertEquals(86, after.coolantTempC.value)
         assertEquals(SignalQuality.PROVISIONAL, after.coolantTempC.quality)
     }
+
+    @Test
+    fun decodesRawCan1DEnvelopeFromMcuSerialLog() {
+        // 0xF2 0x00 0xA1 <len=0x10> 0x1D <b5=0> <b6=0> <id=0x02 0x05> <b9=0 data> <b10=0 std> <dlc=8> <8 bytes> <csum>
+        val body = intArrayOf(
+            0xF2, 0x00, 0xA1, 0x10, 0x1D,
+            0x00, 0x00,
+            0x02, 0x05, // CAN ID 0x205 (battery voltage)
+            0x00,       // data frame
+            0x00,       // standard 11-bit ID
+            0x08,       // DLC = 8
+            0x00, 0x94, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 // b1=0x94 -> 14.8 V
+        )
+        val csum = 0xFF - (body.drop(1).sum() and 0xFF)
+        val frame = (body + csum).map { it.toByte() }.toByteArray()
+        val parsed = FactoryMcuFrame.rawCan1D(frame)!!
+        assertEquals(0x205, parsed.first)
+        assertEquals(8, parsed.second.size)
+
+        val decoded = RawCanC207Decoder.decode(parsed.first, parsed.second) as RawCanC207Decoder.Reading.BatteryVoltage
+        assertEquals(14.8f, decoded.volts, 0.01f)
+    }
 }

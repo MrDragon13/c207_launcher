@@ -27,6 +27,19 @@ object FactoryMcuFrame {
         return frame[5].toInt() and 0x10 != 0
     }
 
+    /** 0x1D raw CAN frame envelope forwarded by EventCenter (`onCmdKSW0x00_0xA1_0x1DEvent`).
+     * Supports standard 11-bit data frames (`frame[9] & 0xF == 0`, `frame[10] & 0xF == 0`). */
+    fun rawCan1D(frame: ByteArray?): Pair<Int, ByteArray>? {
+        if (!isValid(frame, 0x1D) || frame == null || frame.size < 13) return null
+        fun b(i: Int) = frame[i].toInt() and 255
+        if ((b(9) and 0x0F) != 0) return null // data frame only
+        if ((b(10) and 0x0F) != 0) return null // standard 11-bit ID only
+        val dlc = b(11) and 0x0F
+        if (dlc !in 1..8 || 12 + dlc >= frame.size) return null
+        val canId = (b(7) shl 8) or b(8)
+        return canId to frame.copyOfRange(12, 12 + dlc)
+    }
+
     /** 0x10 status as decoded by EventService and the OEM gear enum. */
     fun controls(frame: ByteArray?): CanReading.Controls? {
         if (!isValid(frame, 0x10) || frame?.size != 8) return null
