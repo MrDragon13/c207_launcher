@@ -2939,10 +2939,10 @@ class MainActivity : AppCompatActivity() {
             setPanelEntryFocus(state, targetView)
         }
 
-        dockApps.isSelected = p == ShellPanel.APPLICATIONS || (p == ShellPanel.APP_TARGET_PICKER && state.appTargetFromCatalog)
-        dockScene.isSelected = p == ShellPanel.SCENE_PICKER || p == ShellPanel.SCENE_EDITOR || p == ShellPanel.ZONE_ACTIONS
-        dockVehicle.isSelected = p == ShellPanel.VEHICLE_CENTER
-        dockQuickControls.isSelected = p == ShellPanel.QUICK_CONTROLS || p == ShellPanel.SETTINGS || p == ShellPanel.DIAGNOSTICS
+        setDockSelected(dockApps, p == ShellPanel.APPLICATIONS || (p == ShellPanel.APP_TARGET_PICKER && state.appTargetFromCatalog))
+        setDockSelected(dockScene, p == ShellPanel.SCENE_PICKER || p == ShellPanel.SCENE_EDITOR || p == ShellPanel.ZONE_ACTIONS)
+        setDockSelected(dockVehicle, p == ShellPanel.VEHICLE_CENTER)
+        setDockSelected(dockQuickControls, p == ShellPanel.QUICK_CONTROLS || p == ShellPanel.SETTINGS || p == ShellPanel.DIAGNOSTICS)
 
         // Scene selection already owns focus, including after its window transaction commits.
         if (justClosedPanel && cockpitStarted && !state.isSceneTransitionActive &&
@@ -4235,6 +4235,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (animateContent) fadeInContent(catalogGrid, uiMode)
+    }
+
+    private val dockSelectionState = HashMap<View, Boolean>()
+
+    /**
+     * Selection changes settle instead of swapping in one frame: the newly
+     * selected anchor blooms with a soft overshoot, the old one eases out.
+     */
+    private fun setDockSelected(view: View, selected: Boolean) {
+        val previous = dockSelectionState[view] ?: false
+        view.isSelected = selected
+        if (previous == selected) return
+        dockSelectionState[view] = selected
+        val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
+        view.animate().cancel()
+        if (mode == MotionMode.OFF) {
+            view.scaleX = 1f
+            view.scaleY = 1f
+            return
+        }
+        if (selected) {
+            view.scaleX = 0.95f
+            view.scaleY = 0.95f
+            view.animate().scaleX(1f).scaleY(1f)
+                .setDuration(if (mode == MotionMode.FULL) 200L else 100L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
+                .start()
+        } else {
+            view.animate().scaleX(1f).scaleY(1f).setDuration(80L).start()
+        }
     }
 
     private fun fadeInContent(view: View, mode: MotionMode) {
