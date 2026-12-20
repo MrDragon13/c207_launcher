@@ -4275,19 +4275,20 @@ class MainActivity : AppCompatActivity() {
             tvZone3ClimStatus.text = flags
             pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
         }
-        // 8-slot semantic status bar (active bronze / warning amber / danger red / inactive muted).
-        val statusSlots = listOf(
-            Triple("Ручник", if (status.parkGear == true) 1 else 0, status.parkGear == true),
-            Triple("Ремень", if (status.seatbeltAlert == true) 2 else 0, status.seatbeltAlert == true),
-            Triple("Вод. дверь", if (status.driverDoorOpen == true) 3 else 0, status.driverDoorOpen == true),
-            Triple("Пасс. дверь", if (status.passengerDoorOpen == true) 3 else 0, status.passengerDoorOpen == true),
-            Triple("Ближний", if (status.lowBeam == true || status.highBeam == true) 1 else 0, status.lowBeam == true || status.highBeam == true),
-            Triple("ПТФ", if (status.frontFogOn == true || status.rearFogOn == true) 1 else 0, status.frontFogOn == true || status.rearFogOn == true),
-            Triple(status.steeringAngleDeg?.let { "Руль %.0f°".format(it) } ?: "Руль —", if (status.steeringAngleDeg != null && kotlin.math.abs(status.steeringAngleDeg) >= 1f) 1 else 0, status.steeringAngleDeg != null),
-            Triple(status.gasPedalPercent?.let { "Газ $it%" } ?: "Газ 0%", if ((status.gasPedalPercent ?: 0) > 0) 1 else 0, (status.gasPedalPercent ?: 0) > 0)
+        // Compact sculpted semantic status pills (active bronze / warning amber / danger red).
+        val statusSlots = listOfNotNull(
+            ("Ручник" to 1).takeIf { status.parkGear == true },
+            ("Ремень" to 2).takeIf { status.seatbeltAlert == true },
+            ("Вод. дверь" to 3).takeIf { status.driverDoorOpen == true },
+            ("Пасс. дверь" to 3).takeIf { status.passengerDoorOpen == true },
+            ("Ближний" to 1).takeIf { status.lowBeam == true },
+            ("Дальний" to 1).takeIf { status.highBeam == true },
+            ("ПТФ" to 1).takeIf { status.frontFogOn == true },
+            ("ЗПТФ" to 3).takeIf { status.rearFogOn == true },
+            status.steeringAngleDeg?.takeIf { kotlin.math.abs(it) >= 1f }?.let { "Руль %.0f°".format(it) to 1 },
+            status.gasPedalPercent?.takeIf { it > 0 }?.let { "Газ $it%" to 1 }
         )
-        val activeLabels = statusSlots.filter { it.third }.map { it.first }
-        val badges = activeLabels.joinToString("  ·  ")
+        val badges = statusSlots.joinToString("  ·  ") { it.first }
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
         val pillKey = statusSlots.joinToString("|") { "${it.first}:${it.second}" }
@@ -4295,12 +4296,11 @@ class MainActivity : AppCompatActivity() {
             lastVehiclePillKey = pillKey
             vehiclePillRow.removeAllViews()
             for ((idx, slot) in statusSlots.withIndex()) {
-                val (label, level, _) = slot
+                val (label, level) = slot
                 val (bgRes, textColor) = when (level) {
                     3 -> R.drawable.bg_ecoupe_status_danger to getColor(R.color.ecoupe_status_danger)
                     2 -> R.drawable.bg_ecoupe_status_warning to getColor(R.color.ecoupe_status_warning)
-                    1 -> R.drawable.bg_ecoupe_status_active to getColor(R.color.ecoupe_accent_primary)
-                    else -> R.drawable.bg_ecoupe_status_inactive to getColor(R.color.ecoupe_status_inactive)
+                    else -> R.drawable.bg_ecoupe_status_active to getColor(R.color.ecoupe_accent_primary)
                 }
                 val chip = TextView(this).apply {
                     text = label
@@ -4311,11 +4311,13 @@ class MainActivity : AppCompatActivity() {
                     fontFeatureSettings = "tnum"
                     includeFontPadding = false
                     letterSpacing = 0.02f
-                    setPadding(10, 0, 10, 0)
+                    setPadding(22, 10, 22, 10)
                     setBackgroundResource(bgRes)
                 }
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                    .apply { if (idx > 0) marginStart = 10 }
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idx > 0) marginStart = 12 }
                 vehiclePillRow.addView(chip, lp)
             }
         }
