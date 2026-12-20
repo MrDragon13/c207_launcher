@@ -342,7 +342,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMetricFuel: TextView
     private lateinit var tvMetricRange: TextView
     private lateinit var tvVehicleBadges: TextView
+    private lateinit var ivCarLightsLow: ImageView
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
+    private var lastCarLightsAlpha = -1f
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
     private lateinit var tvClimateModes: TextView
@@ -1048,6 +1050,7 @@ class MainActivity : AppCompatActivity() {
         tvMetricFuel = findViewById(R.id.tvMetricFuel)
         tvMetricRange = findViewById(R.id.tvMetricRange)
         tvVehicleBadges = findViewById(R.id.tvVehicleBadges)
+        ivCarLightsLow = findViewById(R.id.ivCarLightsLow)
         carTelemetryOverlay = findViewById(R.id.carTelemetryOverlay)
         tvClimateTempLeft = findViewById(R.id.tvClimateTempLeft)
         tvClimateTempRight = findViewById(R.id.tvClimateTempRight)
@@ -4290,6 +4293,21 @@ class MainActivity : AppCompatActivity() {
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
         tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
+        val targetLightsAlpha = if (status.lowBeam == true || status.highBeam == true) 1f else 0f
+        if (targetLightsAlpha != lastCarLightsAlpha) {
+            lastCarLightsAlpha = targetLightsAlpha
+            ivCarLightsLow.animate().cancel()
+            val mode = cockpitStore.state.motionMode
+            if (mode == MotionMode.OFF || !vehicleCenterPanel.isShown) {
+                ivCarLightsLow.alpha = targetLightsAlpha
+            } else {
+                ivCarLightsLow.animate()
+                    .alpha(targetLightsAlpha)
+                    .setDuration(if (mode == MotionMode.REDUCED) 160L else 380L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            }
+        }
         carTelemetryOverlay.update(status)
 
         val metricViews = listOf(tvMetricCoolant, tvMetricVoltage, tvMetricFuel, tvMetricRange)
