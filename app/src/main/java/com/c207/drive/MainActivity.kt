@@ -53,7 +53,6 @@ import com.c207.drive.shell.v3.ContextSlotKind
 import com.c207.drive.shell.v3.ContextSlotState
 import com.c207.drive.shell.v3.Destination
 import com.c207.drive.shell.v3.MotionChoreographer
-import com.c207.drive.shell.v3.MotionFrameSampler
 import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.shell.v3.ObservedVisibility
 import com.c207.drive.shell.v3.SceneDraft
@@ -134,8 +133,6 @@ class MainActivity : AppCompatActivity() {
     private val musicVisibilityHysteresis = VisibilityHysteresis(holdMs = 220L, initial = ObservedVisibility.VISIBLE)
     private val motion = MotionChoreographer()
     private lateinit var themeEngine: CockpitThemeEngine
-    private val motionFrames = MotionFrameSampler()
-    private var refreshPeriodNs = 18_181_818L
 
     private var navZoneBounds = Rect(14, 126, 1665, 882)
     private var mediaZoneBounds = Rect(1679, 126, 2386, 882)
@@ -458,14 +455,13 @@ class MainActivity : AppCompatActivity() {
                 findViewById(R.id.btnQuickScreenOff),
                 findViewById(R.id.btnOpenAllSettings)
             )
-        ) { motionFrames.modeFor(cockpitStore.state.motionMode) }
+        ) { cockpitStore.state.motionMode }
         val overlayPanels = findViewById<View>(R.id.overlayPanels)
         overlayHost.attach(
             dock = shellDockView,
             scrim = overlayPanels,
             layout = layoutSnapshot
         )
-        motionFrames.observe(window.decorView, shellDockView, overlayPanels)
         setupBackHandler()
         startMenuPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionCatalogFloatingControls() }
         scenePickerPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(scenePickerPanel) }
@@ -528,7 +524,6 @@ class MainActivity : AppCompatActivity() {
                 settings = settings.copy(motionMode = state.motionMode)
                 settingsStore.save(settings)
             }
-            if (modeChanged) motionFrames.reset()
             if (modeChanged && state.motionMode == MotionMode.OFF) {
                 motion.cancelAll()
                 veilOverlay.hideAllImmediate()
@@ -583,10 +578,6 @@ class MainActivity : AppCompatActivity() {
         displayManager.registerDisplayListener(displayListener, snapBackHandler)
         refreshCockpitDisplayState()
         oemGate.accSleeping()?.let { cockpitStore.dispatch(ShellEvent.AccSleepChanged(it)) }
-        val refreshRate = display?.mode?.refreshRate ?: 55f
-        if (refreshRate.isFinite() && refreshRate > 0f) {
-            refreshPeriodNs = (1_000_000_000 / refreshRate.toDouble()).toLong()
-        }
         refreshComandDisplayOwnership()
         eventBridge.refreshCallStatus()
         if (waitingForDisplayReturn || cockpitStore.state.windowChangesSuspended) {
@@ -650,7 +641,6 @@ class MainActivity : AppCompatActivity() {
                 pendingForegroundRestore = null
                 cancelSceneAfterPanel()
                 cancelSceneStatus()
-                motionFrames.reset()
                 motion.cancelAll()
                 renderedContextSurface = null
                 taskController.setOemPriorityActive(true)
@@ -796,7 +786,6 @@ class MainActivity : AppCompatActivity() {
         cancelSceneAfterPanel()
         cancelSceneStatus()
         renderedContextSurface = null
-        motionFrames.reset()
         stopArtworkDemo()
         dockSelectionIndicator.select(null, MotionMode.OFF)
         motion.cancelAll()
@@ -824,7 +813,6 @@ class MainActivity : AppCompatActivity() {
             lastThirdPartyMediaActive = false
             eventBridge.notifyThirdPartyMediaActive(false)
         }
-        motionFrames.release()
         if (::dockSelectionIndicator.isInitialized) dockSelectionIndicator.release()
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
@@ -1346,7 +1334,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.dockBack).setOnClickListener { view ->
             overlayHost.setDockKeyFocus(false)
-            motion.pulseAnchorTap(view, motionFrames.modeFor(cockpitStore.state.motionMode))
+            motion.pulseAnchorTap(view, cockpitStore.state.motionMode)
             if (nightDriveVisible) {
                 hideTransientFullscreenOverlays()
             } else if (!cockpitStore.onBackPressed()) {
@@ -1473,7 +1461,7 @@ class MainActivity : AppCompatActivity() {
         }
         dockSystemShade.setOnClickListener {
             overlayHost.setDockKeyFocus(false)
-            motion.pulseAnchorTap(dockSystemShade, motionFrames.modeFor(cockpitStore.state.motionMode))
+            motion.pulseAnchorTap(dockSystemShade, cockpitStore.state.motionMode)
             expandSystemShade()
         }
     }
@@ -2782,7 +2770,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (surface === renderedContextSurface && !instant) return
         val state = cockpitStore.state
-        val mode = if (instant || renderedContextSurface == null) MotionMode.OFF else transitionMotionMode(state.motionMode)
+        val mode = if (instant || renderedContextSurface == null) MotionMode.OFF else state.motionMode
         if (!showMedia) {
             motion.hideMediaCapsule(
                 dockMediaPill, dockMediaBackdrop, ivDockCover, dockMediaActions, mode,
@@ -2902,7 +2890,7 @@ class MainActivity : AppCompatActivity() {
                 (handlingPanelBackKey || panelView(previousPanel)?.isInTouchMode == false) &&
                     !state.isSceneTransitionActive
             }
-            motion.hideAllPanels(allPanels, overlayScrim, transitionMotionMode(state.motionMode)) {
+            motion.hideAllPanels(allPanels, overlayScrim, state.motionMode) {
                 val current = cockpitStore.state
                 if (!nightDriveVisible && current.activePanel == ShellPanel.NONE) {
                     overlayHost.setPanelsVisible(false)
@@ -2918,7 +2906,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else if (panelChanged && targetView != null) {
             veilOverlay.hideAllImmediate()
-            val mode = transitionMotionMode(state.motionMode)
+            val mode = state.motionMode
             if (p == ShellPanel.SCENE_PICKER) renderScenePicker(state.appliedSceneId)
             if (p == ShellPanel.SCENE_EDITOR) editStudioScene(state.appliedSceneId)
             if (p == ShellPanel.VEHICLE_CENTER) renderVehicleState(telemetryController.currentVehicleState())
@@ -2971,7 +2959,7 @@ class MainActivity : AppCompatActivity() {
         dockQuickControls.isSelected = p == ShellPanel.QUICK_CONTROLS || p == ShellPanel.SETTINGS || p == ShellPanel.DIAGNOSTICS
         dockSelectionIndicator.select(
             listOf(dockApps, dockScene, dockVehicle, dockQuickControls).firstOrNull { it.isSelected },
-            motionFrames.modeFor(state.motionMode)
+            state.motionMode
         )
         // Scene selection already owns focus, including after its window transaction commits.
         if (justClosedPanel && cockpitStarted && !state.isSceneTransitionActive &&
@@ -3089,18 +3077,6 @@ class MainActivity : AppCompatActivity() {
     private val freeformTasks: FreeformTaskController
         get() = taskController as FreeformTaskController
 
-    private fun transitionMotionMode(preferred: MotionMode): MotionMode {
-        val mode = motionFrames.modeFor(preferred)
-        if (preferred == MotionMode.FULL) motionFrames.watch(refreshPeriodNs)
-        val traceName = when {
-            mode != preferred -> "C207.motion.adaptiveReduced"
-            mode == MotionMode.FULL -> "C207.motion.full"
-            mode == MotionMode.REDUCED -> "C207.motion.reduced"
-            else -> "C207.motion.off"
-        }
-        return traceScene(traceName) { mode }
-    }
-
     private inline fun <T> traceScene(section: String, action: () -> T): T {
         Trace.beginSection(section)
         try {
@@ -3212,8 +3188,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Недостаточно места для выбранной сцены", Toast.LENGTH_SHORT).show()
             return
         }
-
-        transitionMotionMode(cockpitStore.state.motionMode)
         val previousProfile = presentedProfile(liveProfile(settings.activeProfileId), state.maximizedZoneId)
         val coversNativeMedia = previousProfile.zones.any { it.id == "media" && it.content is ContentSpec.MiniMedia } &&
             profile.zones.any { it.id == "media" && it.content is ContentSpec.AndroidApp }
@@ -3236,7 +3210,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (coversNativeMedia && openingZoneInPlace == null && state.activePanel == ShellPanel.NONE && veilOverlay.showWidgetHandoff(
-                "media", musicCompanionPanel, motionFrames.modeFor(state.motionMode), applyWindows
+                "media", musicCompanionPanel, state.motionMode, applyWindows
             )
         ) return
         applyWindows(false)
@@ -3331,7 +3305,7 @@ class MainActivity : AppCompatActivity() {
                                 musicCompanionPanel.takeIf { profile.zones.any { zone -> zone.content is ContentSpec.MiniMedia } },
                                 vehicleZoneCard.takeIf { profile.zones.any { zone -> zone.id == "vehicle" } }
                             ),
-                            transitionMotionMode(cockpitStore.state.motionMode)
+                            cockpitStore.state.motionMode
                         )
                         cockpitStore.dispatch(ShellEvent.TransactionUpdated(
                             generation, TransactionPhase.COMMITTED, profile.id,
@@ -3384,7 +3358,7 @@ class MainActivity : AppCompatActivity() {
                 val label = curatedApps.firstOrNull { it.packageName == packageName }?.displayLabel
                     ?: if (zoneId == "nav") "Навигатор" else "Музыка"
                 if (cockpitStore.state.activePanel == ShellPanel.NONE && (zoneId != "media" || !widgetHandoff)) {
-                    veilOverlay.showVeil(zoneId, bounds, label = label, mode = motionFrames.modeFor(cockpitStore.state.motionMode))
+                    veilOverlay.showVeil(zoneId, bounds, label = label, mode = cockpitStore.state.motionMode)
                 }
                 val musicFromArtwork = zoneId == "media" && openingMusicFrameGeneration == generation
                 freeformTasks.placeAppInZone(
@@ -3406,7 +3380,7 @@ class MainActivity : AppCompatActivity() {
         }
         val finish: (Boolean) -> Unit = finish@{ verified ->
             freeformTasks.cancelPendingPlacements()
-            val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
+            val mode = cockpitStore.state.motionMode
             for (zoneId in missing) {
                 if (zoneId != "media" || !widgetHandoff) veilOverlay.dismissVeil(zoneId, mode)
             }
@@ -3440,7 +3414,7 @@ class MainActivity : AppCompatActivity() {
                         musicCompanionPanel.takeIf { profile.zones.any { zone -> zone.content is ContentSpec.MiniMedia } },
                         vehicleZoneCard.takeIf { profile.zones.any { zone -> zone.id == "vehicle" } }
                     ),
-                    transitionMotionMode(cockpitStore.state.motionMode)
+                    cockpitStore.state.motionMode
                 )
                 cockpitStore.dispatch(ShellEvent.TransactionUpdated(
                     generation, TransactionPhase.COMMITTED, profile.id,
@@ -3656,7 +3630,7 @@ class MainActivity : AppCompatActivity() {
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
         updateMediaArtworkPresentation()
         motion.modernTheme = settings.cockpitTheme == CockpitTheme.MODERN
-        dockSelectionIndicator.configure(motion.modernTheme, color, motionFrames.modeFor(settings.motionMode))
+        dockSelectionIndicator.configure(motion.modernTheme, color, settings.motionMode)
         vdHost.borderAnimations = cockpitStore.state.motionMode != MotionMode.OFF
         overlayHost.setWorkspaceDockAlignment(motion.modernTheme, layoutSnapshot)
         tvDockEmblem.setTextColor(color)
@@ -3720,7 +3694,7 @@ class MainActivity : AppCompatActivity() {
                 ivDockCover.setImageResource(R.drawable.ic_music_note)
             }
             val dockMode = if (renderedContextSurface === dockMediaPill && previous?.cover != null && artwork != null) {
-                motionFrames.modeFor(cockpitStore.state.motionMode)
+                cockpitStore.state.motionMode
             } else MotionMode.OFF
             motion.transitionArtwork(ivDockCover, oldDockCover, dockMode, move = false)
         }
@@ -3769,9 +3743,8 @@ class MainActivity : AppCompatActivity() {
         if (previous == state) return
         renderedNativeMedia = state
         musicPreviewCallback?.invoke()
-        val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
-        // The artwork choreography always runs at the user's own setting: the
-        // adaptive load policy must not silently cut it to a short fade.
+        val mode = cockpitStore.state.motionMode
+        // The manual motion setting applies to every animation.
         val artworkMode = if (instant) MotionMode.OFF else cockpitStore.state.motionMode
         val textMode = if (previous == null) MotionMode.OFF else artworkMode
         val textDuration = settings.artworkTransitionMs.toLong().coerceIn(500L, 5000L)
@@ -3785,7 +3758,6 @@ class MainActivity : AppCompatActivity() {
             val oldBackgroundBitmap = interruptedBackdrop ?: (oldBackground as? android.graphics.drawable.BitmapDrawable)?.bitmap
             ivModernAlbum.setImageBitmap(state.cover)
             updateMediaArtworkPresentation()
-            if (artworkMode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = textDuration + 50L)
             val centered = ivModernAlbum.isShown
             val newCover = state.cover
             if (newCover == null) softArtworkCache = null
@@ -3962,7 +3934,7 @@ class MainActivity : AppCompatActivity() {
         motion.animateVisibility(
             zone3ClimateContainer,
             verifiedClim != null,
-            motionFrames.modeFor(cockpitStore.state.motionMode)
+            cockpitStore.state.motionMode
         )
         if (verifiedClim != null) {
             tvZone3ClimL.text = climateLabel(verifiedClim.leftTempC, verifiedClim.leftLimit)
@@ -4149,7 +4121,7 @@ class MainActivity : AppCompatActivity() {
         }
         val animateContent = catalogRenderKey != null && catalogRenderKey != renderKey
         catalogRenderKey = renderKey
-        val uiMode = motionFrames.modeFor(cockpitStore.state.motionMode)
+        val uiMode = cockpitStore.state.motionMode
         val query = searchQuery
         val pinned = settings.favoritePackages ?: defaultPinnedApps()
         val eligible = when {
@@ -4505,7 +4477,7 @@ class MainActivity : AppCompatActivity() {
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
-                            val closeMs = when (motionFrames.modeFor(cockpitStore.state.motionMode)) {
+                            val closeMs = when (cockpitStore.state.motionMode) {
                                 MotionMode.FULL -> 130L
                                 MotionMode.REDUCED -> 60L
                                 MotionMode.OFF -> 0L
@@ -4572,7 +4544,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Scene: ${st.appliedSceneId} (${st.transactionPhase}) | NavZone: $navZoneBounds | Dock: ${layoutSnapshot.topCommandBarBounds()}")
             appendLine("Snapshot: ${layoutSnapshot.widthPx}x${layoutSnapshot.heightPx} insetTop=${layoutSnapshot.effectiveInsetTop} | MusicVis: ${st.musicZoneVisibility}")
             appendLine("Active Media: ${mediaController.activePackage() ?: "none"}")
-            appendLine("Motion: ${st.motionMode} / ${motionFrames.modeFor(st.motionMode)}")
+            appendLine("Motion: ${st.motionMode} (manual)")
             appendLine("ACC sleep: ${st.accSleeping} | OEM 360: ${st.oemCameraActive} | Camera request: ${st.cameraLaunchPending} | Call audio: ${st.systemCallActive}")
             appendLine("COMAND display: ${st.comandDisplayActive} | COMAND request: ${st.comandLaunchPending}")
             if (lastRes != null) {
@@ -4774,7 +4746,12 @@ class MainActivity : AppCompatActivity() {
         val hint = nightDriveOverlay.findViewById<TextView>(R.id.nightHint)
         hint.animate().cancel()
         hint.alpha = 1f
-        hint.animate().alpha(0f).setStartDelay(2800L).setDuration(350L).start()
+        val hintFadeMs = when (cockpitStore.state.motionMode) {
+            MotionMode.FULL -> 350L
+            MotionMode.REDUCED -> 150L
+            MotionMode.OFF -> 0L
+        }
+        hint.animate().alpha(0f).setStartDelay(2800L).setDuration(hintFadeMs).start()
         nightDriveOverlay.visibility = View.VISIBLE
         overlayHost.setPanelsVisible(true)
         updateTopClockAndConn()

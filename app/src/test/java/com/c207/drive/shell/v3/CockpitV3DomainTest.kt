@@ -56,6 +56,27 @@ private class RecordingEffects : CockpitEffectHandler {
 class CockpitV3DomainTest {
 
     @Test
+    fun manualMotionModeSurvivesSceneMediaAndOemStateChanges() {
+        val store = CockpitStore()
+        val router = CommandRouter(store, RecordingEffects())
+        for (mode in MotionMode.entries) {
+            router.dispatch(CockpitCommand.SetMotionMode(mode))
+            assertEquals(mode, store.state.motionMode)
+            for (event in listOf(
+                ShellEvent.OpenPanel(ShellPanel.APPLICATIONS),
+                ShellEvent.MediaPlaybackChanged(true, "Track", "Artist"),
+                ShellEvent.AccSleepChanged(true),
+                ShellEvent.AccSleepChanged(false),
+                ShellEvent.ComandDisplayChanged(true),
+                ShellEvent.ComandDisplayChanged(false),
+                ShellEvent.ClosePanels
+            )) {
+                store.dispatch(event)
+                assertEquals(mode, store.state.motionMode)
+            }
+        }
+    }
+    @Test
     fun comandRequestSuspendsCockpitBeforeTheVendorResponds() {
         val store = CockpitStore()
         val effects = RecordingEffects()
