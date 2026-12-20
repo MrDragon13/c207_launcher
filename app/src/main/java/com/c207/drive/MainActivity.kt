@@ -3047,7 +3047,6 @@ class MainActivity : AppCompatActivity() {
         panelDefaultFocus = saved ?: entry?.takeIf { it.isShown && it.isEnabled }
             ?: panel?.getFocusables(View.FOCUS_FORWARD)?.firstOrNull()
         panelDefaultFocus?.let {
-            it.setFocusedByDefault(true)
             if (!it.isInTouchMode) it.requestFocus()
         }
     }
