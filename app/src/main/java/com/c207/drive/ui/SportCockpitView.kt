@@ -85,16 +85,16 @@ class SportCockpitView @JvmOverloads constructor(
 
     private val hood = Path().apply {
         moveTo(7f, 530f)
-        cubicTo(22f, 398f, 53f, 201f, 163f, 106f)
-        cubicTo(330f, -23f, 663f, 5f, 837f, 83f)
-        cubicTo(866f, 95f, 885f, 107f, 900f, 122f)
+        cubicTo(20f, 392f, 48f, 188f, 158f, 92f)
+        cubicTo(328f, -34f, 668f, -4f, 842f, 76f)
+        cubicTo(870f, 89f, 888f, 102f, 900f, 118f)
         lineTo(900f, 530f)
         close()
     }
     private val outerRidge = Path().apply {
-        moveTo(8f, 430f)
-        cubicTo(36f, 275f, 89f, 139f, 222f, 76f)
-        cubicTo(426f, -14f, 719f, 14f, 898f, 122f)
+        moveTo(6f, 422f)
+        cubicTo(28f, 258f, 78f, 120f, 214f, 58f)
+        cubicTo(422f, -28f, 724f, 4f, 902f, 115f)
     }
     private val innerWave = Path().apply {
         moveTo(12f, 443f)
@@ -148,8 +148,8 @@ class SportCockpitView @JvmOverloads constructor(
             tickPoints[j + 3] = point[1] + ny * extent
             if (i % 10 == 0) {
                 val digit = i / 10 * 2
-                labels[digit] = point[0] + nx * 27f
-                labels[digit + 1] = point[1] + ny * 27f + 9f
+                labels[digit] = point[0] + nx * 29f
+                labels[digit + 1] = point[1] + ny * 29f + 9f
             }
         }
         measure.getSegment(length * 6f / 7f, length, redPath, true)

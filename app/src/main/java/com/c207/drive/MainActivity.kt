@@ -4398,18 +4398,31 @@ class MainActivity : AppCompatActivity() {
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
 
         val clim = verifiedClim
-        val ignLabel = when (status.ignitionState) {
-            "ON" -> "Зажигание ON"
-            "ACC" -> "Режим ACC"
-            "CRANK" -> "Запуск двигателя"
-            "OFF" -> "Двигатель заглушён"
+        val statusPresentation = when {
+            status.ignitionState == "CRANK" -> ("Запуск" to getColor(R.color.ecoupe_status_warning))
+            (status.rpm ?: 0) > 150 -> ("Двигатель" to getColor(R.color.ecoupe_status_success))
+            status.ignitionState == "ON" -> ("Зажигание" to getColor(R.color.ecoupe_accent_primary))
+            status.ignitionState == "ACC" -> ("ACC" to getColor(R.color.ecoupe_text_secondary))
+            status.ignitionState == "OFF" -> ("Выкл." to getColor(R.color.ecoupe_text_muted))
             else -> null
         }
-        if (ignLabel != null) {
-            tvVehicleStatus.text = ignLabel
+        if (statusPresentation != null) {
+            val (label, dotColor) = statusPresentation
+            val span = android.text.SpannableString("●  $label")
+            span.setSpan(
+                android.text.style.ForegroundColorSpan(dotColor),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            span.setSpan(
+                android.text.style.RelativeSizeSpan(0.75f),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            tvVehicleStatus.text = span
+            tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_secondary))
             motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
         } else {
             tvVehicleStatus.text = "Нет данных автомобиля"
+            tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_muted))
             motion.toggleNative(tvVehicleStatus, !hasAnyCarData, metricMode, 150L)
         }
         motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), clim != null, metricMode, 180L)
