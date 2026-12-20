@@ -23,7 +23,11 @@ class ShellOverlayWindowHost(
     private val onDockToWorkspace: () -> Unit,
     private val onBackLongPressed: () -> Unit = {},
     private val onMediaKey: (Int) -> Boolean = { false },
-    private val onObservedKey: (KeyEvent) -> Unit = {}
+    private val onObservedKey: (KeyEvent) -> Unit = {},
+    // Factory knob keys (scanCode 0): rotation TAB/DPAD_UP skips tracks,
+    // tilt-away/toward MEDIA_NEXT/PREVIOUS navigates as arrows. Real media
+    // buttons fall through to the media handling below.
+    private val onKnobRotateKey: (KeyEvent) -> Boolean = { false }
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
@@ -34,7 +38,10 @@ class ShellOverlayWindowHost(
         private set
     private var dockHadWindowFocus = false
     private val verifyDockFocus = Runnable {
-        if (dockKeysActive && dockWindow?.hasWindowFocus() != true) setDockKeyFocus(false)
+        if (dockKeysActive && dockWindow?.hasWindowFocus() != true) {
+            android.util.Log.d("C207Knob", "dock window never gained focus, releasing claim")
+            setDockKeyFocus(false)
+        }
     }
     private var scrimView: View? = null
     private var dockAttached = false
@@ -55,6 +62,9 @@ class ShellOverlayWindowHost(
         val scrimWrapper = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 onObservedKey(event)
+                // Knob keys first: tilt-away/toward arrive as MEDIA_NEXT/
+                // PREVIOUS but must navigate as arrows inside the overlays.
+                if (onKnobRotateKey(event)) return true
                 if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)) {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onMediaKey(event.keyCode)
                     return true
@@ -78,6 +88,7 @@ class ShellOverlayWindowHost(
         val dockWrapper = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 onObservedKey(event)
+                if (onKnobRotateKey(event)) return true
                 if (event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)) {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onMediaKey(event.keyCode)
                     return true

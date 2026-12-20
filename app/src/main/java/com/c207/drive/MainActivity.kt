@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
     private var panelDefaultFocus: View? = null
     private val panelFocusHistory = mutableMapOf<ShellPanel, View>()
     private var renderedPanel = ShellPanel.NONE
+    private var renderedTransitionActive = false
     private var renderedContextSurface: View? = null
     private var pendingSceneStatus: Runnable? = null
     private var pendingSceneAfterPanel: Runnable? = null
@@ -384,7 +385,8 @@ class MainActivity : AppCompatActivity() {
         overlayHost = ShellOverlayWindowHost(this, ::handlePanelBackKey, ::returnKeyboardToWorkspace,
             onBackLongPressed = { openPanelFromDock(dockApps, CockpitCommand.OpenApplications) },
             onMediaKey = { handleHardwareMedia(it, "android") },
-            onObservedKey = { observeHardwareKey(it, "overlay") })
+            onObservedKey = { observeHardwareKey(it, "overlay") },
+            onKnobRotateKey = ::handleKnobRotateKey)
         oemGate = OemActionGate(this)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
@@ -580,6 +582,13 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.settings_home_app)
         } else {
             getString(R.string.settings_home_app_current, launcherLabel)
+        }
+        // Return to the main screen: claim the knob for the shell when settled
+        // (no-op while a scene transition is still running; the settled-main
+        // path in syncOverlayViews claims it when the transition finishes).
+        if (cockpitStarted && cockpitStore.state.activePanel == ShellPanel.NONE) {
+            focusMainDisplayForShell()
+            claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
         }
     }
 
@@ -885,13 +894,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun observeHardwareKey(event: KeyEvent, source: String) {
-        if (!::iEventServiceBridge.isInitialized || !iEventServiceBridge.monitoringEnabled) return
+        // Unconditional trace: hardware keys are rare, and this is the only way
+        // to prove whether a knob/key event reached the activity at all.
         android.util.Log.d("C207HardwareKey", "source=$source code=" + event.keyCode + " scan=" + event.scanCode +
-            " action=" + event.action + " repeat=" + event.repeatCount + " t=" + event.eventTime)
+            " action=" + event.action + " repeat=" + event.repeatCount + " src=" + event.source +
+            " meta=" + event.metaState + " t=" + event.eventTime)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         observeHardwareKey(event, "activity")
+        if (handleMainScreenKnobKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
                 if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
@@ -1172,22 +1184,30 @@ class MainActivity : AppCompatActivity() {
      * global Android events or touch the factory phone/camera interfaces.
      */
     private fun handleFactoryKnob(action: KnobAction) {
+        rotateFocus(action)
+    }
+
+    /** Returns true when the action was consumed by our focus handling. */
+    private fun rotateFocus(action: KnobAction): Boolean {
         val state = cockpitStore.state
+        android.util.Log.d("C207Knob", "handle action=$action panel=${state.activePanel} started=$cockpitStarted" +
+            " suspended=${state.windowChangesSuspended} waiting=$waitingForDisplayReturn" +
+            " transition=${state.isSceneTransitionActive} night=$nightDriveVisible dockKeys=${overlayHost.dockKeysActive}")
         if (!cockpitStarted || state.windowChangesSuspended || waitingForDisplayReturn ||
-            state.isSceneTransitionActive || nightDriveVisible) return
+            state.isSceneTransitionActive || nightDriveVisible) return false
         val panel = state.activePanel
         val dock = panel == ShellPanel.NONE
         if (dock && overlayHost.dockKeysActive && action == KnobAction.DOWN) {
             returnKeyboardToWorkspace()
-            return
+            return true
         }
         val newlyClaimed = dock && !overlayHost.dockKeysActive
-        if (newlyClaimed && !claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)) return
+        if (newlyClaimed && !claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)) return false
         val root = panelView(panel) ?: dockFocusRoot
         val current = root.findFocus()?.takeIf { it.isShown && it.isEnabled }
         if (current == null) {
             (if (dock) panelOpener ?: dockVehicle else panelDefaultFocus)?.requestFocusFromTouch()
-            return
+            return true
         }
         // Tilt adjusts the focused duration slider; rotation remains available
         // for navigating to another control. Use the same SeekBar key path as Android.
@@ -1198,7 +1218,7 @@ class MainActivity : AppCompatActivity() {
             val now = android.os.SystemClock.uptimeMillis()
             current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0))
             current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0))
-            return
+            return true
         }
         if (action == KnobAction.ENTER) {
             if (!newlyClaimed) {
@@ -1209,7 +1229,7 @@ class MainActivity : AppCompatActivity() {
                     current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
                 }
             }
-            return
+            return true
         }
         val direction = when (action) {
             KnobAction.LEFT -> View.FOCUS_LEFT
@@ -1218,19 +1238,116 @@ class MainActivity : AppCompatActivity() {
             KnobAction.DOWN -> View.FOCUS_DOWN
             KnobAction.ROTATE_LEFT -> View.FOCUS_BACKWARD
             KnobAction.ROTATE_RIGHT -> View.FOCUS_FORWARD
-            KnobAction.ENTER -> return
+            KnobAction.ENTER -> return true
         }
-        FocusFinder.getInstance().findNextFocus(root, current, direction)?.requestFocusFromTouch()
+        val next = FocusFinder.getInstance().findNextFocus(root, current, direction)
+        if (next != null) {
+            next.requestFocusFromTouch()
+        } else if (action == KnobAction.ROTATE_RIGHT || action == KnobAction.ROTATE_LEFT) {
+            // Rotary navigation wraps around, like the stock COMAND lists:
+            // past the last control comes the first one again, and back.
+            val candidates = ArrayList<View>()
+            fun collect(v: View) {
+                if (v.isFocusable && v.isShown && v.isEnabled) candidates.add(v)
+                if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+            }
+            collect(root)
+            val wrapped = if (action == KnobAction.ROTATE_RIGHT) candidates.firstOrNull()
+                else candidates.lastOrNull()
+            wrapped?.requestFocusFromTouch()
+        }
+        return true
+    }
+
+    /**
+     * Factory knob input arrives as injected keys (scanCode 0, captured on the
+     * real car): rotation clockwise is TAB, counter-clockwise is DPAD_UP;
+     * tilting away/toward is MEDIA_NEXT/MEDIA_PREVIOUS, tilting left/right is
+     * DPAD_LEFT/RIGHT. Owner logic: rotation skips tracks (clockwise next,
+     * counter-clockwise previous) on the main screen, and scrolls focus
+     * sequentially while a subsystem panel is open; tilts navigate like
+     * ordinary arrows, so the tilt-away/toward media codes are remapped to
+     * FOCUS_UP/FOCUS_DOWN here in the overlays. Real media buttons
+     * (non-zero scanCode) keep the media path in the host wrappers.
+     */
+    private fun handleKnobRotateKey(event: KeyEvent): Boolean {
+        if (event.scanCode != 0) return false
+        val mainScreen = cockpitStore.state.activePanel == ShellPanel.NONE
+        val action = when (event.keyCode) {
+            KeyEvent.KEYCODE_TAB -> {
+                if (event.action != KeyEvent.ACTION_DOWN) return false
+                return if (mainScreen) rotateTrack(event, KeyEvent.KEYCODE_MEDIA_NEXT)
+                    else rotateFocus(KnobAction.ROTATE_RIGHT)
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (event.action != KeyEvent.ACTION_DOWN) return false
+                return if (mainScreen) rotateTrack(event, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                    else rotateFocus(KnobAction.ROTATE_LEFT)
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> KnobAction.UP
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> KnobAction.DOWN
+            else -> return false
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        return rotateFocus(action)
+    }
+
+    private fun rotateTrack(event: KeyEvent, mediaKey: Int): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        return handleHardwareMedia(mediaKey, "knob", event.scanCode, event.eventTime)
+    }
+
+    /**
+     * Knob keys that reach the activity window itself (main screen with no
+     * overlay focused; dock/panel contexts go through the overlay wrappers
+     * and [handleKnobRotateKey]): rotation skips tracks, tilt-away/toward
+     * moves focus like ordinary up/down arrows in the focused widget.
+     */
+    private fun handleMainScreenKnobKey(event: KeyEvent): Boolean {
+        if (event.scanCode != 0 || cockpitStore.state.activePanel != ShellPanel.NONE) return false
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_TAB -> rotateTrack(event, KeyEvent.KEYCODE_MEDIA_NEXT)
+            KeyEvent.KEYCODE_DPAD_UP -> rotateTrack(event, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            KeyEvent.KEYCODE_MEDIA_NEXT -> syntheticArrow(event, KeyEvent.KEYCODE_DPAD_UP)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> syntheticArrow(event, KeyEvent.KEYCODE_DPAD_DOWN)
+            else -> false
+        }
+    }
+
+    private fun syntheticArrow(event: KeyEvent, keyCode: Int): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val current = window.decorView.findFocus()?.takeIf { it.isShown && it.isEnabled } ?: return false
+        val now = android.os.SystemClock.uptimeMillis()
+        current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        return true
     }
 
     private fun claimDockKeyboard(anchor: View, fromTouch: Boolean = false): Boolean {
         val state = cockpitStore.state
+        val guards = "started=$cockpitStarted panel=${state.activePanel} suspended=${state.windowChangesSuspended}" +
+            " transition=${state.isSceneTransitionActive} waiting=$waitingForDisplayReturn"
         if (!cockpitStarted || state.activePanel != ShellPanel.NONE || state.windowChangesSuspended ||
             state.isSceneTransitionActive || waitingForDisplayReturn || !overlayHost.setDockKeyFocus(true)
-        ) return false
+        ) {
+            android.util.Log.d("C207Knob", "claimDock FAILED guards=$guards dockKeys=${overlayHost.dockKeysActive}")
+            return false
+        }
         val focused = if (fromTouch) anchor.requestFocusFromTouch() else anchor.requestFocus()
+        android.util.Log.d("C207Knob", "claimDock focused=$focused dockKeys=${overlayHost.dockKeysActive}")
         if (!focused) overlayHost.setDockKeyFocus(false)
         return focused
+    }
+
+    /** Bring our own (main-display) task to the front so the main display
+     * becomes the focused display for key input, ahead of VD zone tasks. */
+    private fun focusMainDisplayForShell() {
+        val ok = runCatching {
+            (getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
+                .appTasks.firstOrNull()?.moveToFront()
+            true
+        }.getOrDefault(false)
+        android.util.Log.d("C207Knob", "focusMainDisplay moveToFront=$ok")
     }
 
     private fun returnKeyboardToWorkspace() {
@@ -2840,6 +2957,9 @@ class MainActivity : AppCompatActivity() {
     private fun syncOverlayViews(state: ShellStateV3 = cockpitStore.state) {
         val p = state.activePanel
         val justClosedPanel = p == ShellPanel.NONE && renderedPanel != ShellPanel.NONE
+        val justFinishedTransition = p == ShellPanel.NONE && renderedTransitionActive &&
+            !state.isSceneTransitionActive
+        renderedTransitionActive = state.isSceneTransitionActive
         val panelChanged = p != renderedPanel
         val previousPanel = renderedPanel
         renderedPanel = p
@@ -2966,7 +3086,7 @@ class MainActivity : AppCompatActivity() {
             state.motionMode
         )
         // Scene selection already owns focus, including after its window transaction commits.
-        if (justClosedPanel && cockpitStarted && !state.isSceneTransitionActive &&
+        if ((justClosedPanel || justFinishedTransition) && cockpitStarted && !state.isSceneTransitionActive &&
             !state.windowChangesSuspended && !waitingForDisplayReturn
         ) {
             snapBackHandler.postDelayed({
@@ -2975,7 +3095,15 @@ class MainActivity : AppCompatActivity() {
                     cockpitStore.state.transactionGeneration == state.transactionGeneration &&
                     !cockpitStore.state.isSceneTransitionActive && !overlayHost.dockKeysActive
                 ) {
-                    if (!useVirtualDisplay) freeformTasks.bringZonesToFront(this, zonesToRefocus(state), state.activeZoneId)
+                    if (!useVirtualDisplay) {
+                        freeformTasks.bringZonesToFront(this, zonesToRefocus(state), state.activeZoneId)
+                    } else {
+                        // Main screen settled: the knob belongs to the shell
+                        // (rotation = tracks), so claim dock key focus here
+                        // instead of leaving it to the zone apps.
+                        focusMainDisplayForShell()
+                        claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
+                    }
                 }
             }, 220L)
         }

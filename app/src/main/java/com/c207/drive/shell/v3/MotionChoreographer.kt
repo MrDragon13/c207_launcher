@@ -17,6 +17,10 @@ class MotionChoreographer {
     private val enter = PathInterpolator(0.16f, 1f, 0.30f, 1f)
     private val exit = PathInterpolator(0.40f, 0f, 1f, 1f)
     private val fastOutSlowIn = PathInterpolator(0.2f, 0f, 0f, 1f)
+    // Symmetric ease-in-out for the play/pause coin flip: one continuous
+    // angular velocity through the edge-on swap, no stop-start jerk.
+    private val flipCurve = PathInterpolator(0.45f, 0f, 0.55f, 1f)
+    private val flipAnimators = HashMap<android.widget.ImageView, android.animation.ValueAnimator>()
     private val trackedViews = LinkedHashSet<View>()
     private val visibilityTargets = HashMap<View, Int>()
     private val artworkViews = LinkedHashSet<View>()
@@ -406,21 +410,40 @@ class MotionChoreographer {
             return
         }
         view.animate().cancel()
+        flipAnimators.remove(view)?.cancel()
+        view.rotationX = 0f
         forgetArtworkTransition(view)
         if (mode == MotionMode.OFF || !view.isShown) {
-            view.rotationX = 0f
             view.setImageDrawable(icon)
             return
         }
-        val half = if (mode == MotionMode.FULL) 110L else 55L
-        view.animate().rotationX(90f).setDuration(half)
-            .setInterpolator(fastOutSlowIn)
-            .withEndAction {
-                view.setImageDrawable(icon)
-                view.rotationX = -90f
-                view.animate().rotationX(0f).setDuration(half)
-                    .setInterpolator(fastOutSlowIn).start()
-            }.start()
+        // One continuous 0->180 turn (440 ms in FULL, twice the old pace);
+        // the icon swaps at the edge-on frame, where it is invisible.
+        val total = if (mode == MotionMode.FULL) 440L else 220L
+        var swapped = false
+        val animator = android.animation.ValueAnimator.ofFloat(0f, 180f).apply {
+            duration = total
+            interpolator = flipCurve
+            addUpdateListener { anim ->
+                val v = anim.animatedValue as Float
+                if (!swapped && v >= 90f) {
+                    swapped = true
+                    view.setImageDrawable(icon)
+                }
+                view.rotationX = if (v < 90f) v else v - 180f
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(anim: android.animation.Animator) {
+                    flipAnimators.remove(view)
+                    view.rotationX = 0f
+                }
+                override fun onAnimationCancel(anim: android.animation.Animator) {
+                    flipAnimators.remove(view)
+                }
+            })
+        }
+        flipAnimators[view] = animator
+        animator.start()
     }
 
     fun animateVisibility(view: View, visible: Boolean, mode: MotionMode) {

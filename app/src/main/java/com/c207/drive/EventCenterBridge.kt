@@ -154,9 +154,12 @@ class EventCenterBridge(
                         if (active) onCameraStarted() else onCameraClosed()
                     }
                 }
-                ACTION_KNOB_MOVE -> {
-                    val rawDir = intent.getIntExtra("com.choiceway.eventcenter.EventUtils.ZXW_ORIGINAL_MCU_KEY_FOCUS_MOVE_DATA", 0)
-                    BroadcastSanitizer.knobAction(rawDir)?.let(onKnobAction)
+                ACTION_KNOB_MOVE, BroadcastSanitizer.ACTION_KNOB_MOVE_ALT -> {
+                    val rawDir = intent.getIntExtra("com.choiceway.eventcenter.EventUtils.ZXW_ORIGINAL_MCU_KEY_FOCUS_MOVE_DATA", -1)
+                    val mapped = BroadcastSanitizer.knobAction(rawDir)
+                    // Diagnostic: prove which channel/value each rotation direction uses.
+                    android.util.Log.d("C207Knob", "recv action=${action.substringAfterLast('.')} raw=$rawDir mapped=$mapped extras=${intent.extras?.keySet()?.joinToString(",")}")
+                    if (action == ACTION_KNOB_MOVE) mapped?.let(onKnobAction)
                 }
                 BroadcastSanitizer.ACTION_CAN_KEY_NEXT -> onMediaNext()
                 BroadcastSanitizer.ACTION_CAN_KEY_PREV -> onMediaPrev()
