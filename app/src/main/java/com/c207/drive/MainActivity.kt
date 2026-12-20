@@ -1920,7 +1920,7 @@ class MainActivity : AppCompatActivity() {
             if (retry != CockpitCommand.SwitchScene(state.appliedSceneId)) View.VISIBLE else View.GONE
     }
 
-    private fun renderSceneZoneLinks(state: ShellStateV3) {
+    private fun renderSceneZoneLinks() {
         // Zone shortcut chips were removed from the picker header: the scene
         // grid itself is the entry point, and zone actions remain reachable
         // from the zone frames. Keep every chip hidden regardless of profile.
@@ -3079,7 +3079,7 @@ class MainActivity : AppCompatActivity() {
         val targetView = panelView(p)
         if (p == ShellPanel.SCENE_PICKER) {
             renderSceneRecoveryActions(state)
-            renderSceneZoneLinks(state)
+            renderSceneZoneLinks()
         }
         if (p == ShellPanel.ZONE_ACTIONS) renderZoneActions(state)
         if (panelChanged) {
@@ -3950,8 +3950,8 @@ class MainActivity : AppCompatActivity() {
         val previous = latestMedia
         latestMedia = state
         if (previous == state) return
-        if (demoActive && (previous?.cover !== state.cover || previous?.title != state.title ||
-                previous?.subtitle != state.subtitle || previous?.activePackage != state.activePackage)
+        if (demoActive && (previous == null || previous.cover !== state.cover || previous.title != state.title ||
+                previous.subtitle != state.subtitle || previous.activePackage != state.activePackage)
         ) stopArtworkDemo()
         if (musicWidgetExposed && !demoActive) renderNativeMedia(state)
         // Same artwork-pending rule as the main widget: keep the old dock cover
@@ -4105,15 +4105,15 @@ class MainActivity : AppCompatActivity() {
         if (previous?.hasLike != state.hasLike) motion.animateVisibility(btnLike, state.hasLike, mode)
         if (previous?.hasDislike != state.hasDislike) motion.animateVisibility(btnDislike, state.hasDislike, mode)
         // Filled accent = the track is already liked/disliked on the service side.
-        if (previous?.likeSelected != state.likeSelected || previous?.hasLike != state.hasLike) {
-            updateReactionButton(btnLike, state.hasLike, state.likeSelected, "Нравится", "Уже нравится")
+        if (previous?.likeSelected != state.likeSelected || previous.hasLike != state.hasLike) {
+            updateReactionButton(btnLike, state.likeSelected, "Нравится", "Уже нравится")
         }
-        if (previous?.dislikeSelected != state.dislikeSelected || previous?.hasDislike != state.hasDislike) {
-            updateReactionButton(btnDislike, state.hasDislike, state.dislikeSelected, "Не нравится", "Уже не нравится")
+        if (previous?.dislikeSelected != state.dislikeSelected || previous.hasDislike != state.hasDislike) {
+            updateReactionButton(btnDislike, state.dislikeSelected, "Не нравится", "Уже не нравится")
         }
     }
 
-    private fun updateReactionButton(view: ImageButton, available: Boolean, selected: Boolean, idleLabel: String, selectedLabel: String) {
+    private fun updateReactionButton(view: ImageButton, selected: Boolean, idleLabel: String, selectedLabel: String) {
         view.alpha = if (selected) 1f else 0.62f
         view.imageTintList = if (selected) {
             android.content.res.ColorStateList.valueOf(themeEngine.styledColor("accent", getColor(R.color.accent_amber)))

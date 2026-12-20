@@ -304,9 +304,9 @@ class CockpitThemeEngine(root: View) {
         "dockAlert" -> gradient(ColorUtils.blendARGB(p.raised, accent, 0.20f), p.panel, 15f,
             ColorUtils.blendARGB(p.border, accent, 0.35f))
         "dockAction" -> quietControl(p, accent, 14f, dock = true)
-        "dockBrand" -> dockControl(p, accent, android.view.Gravity.RIGHT)
-        "dockComand" -> dockControl(p, accent, android.view.Gravity.LEFT)
-        "dockSide" -> dockControl(p, accent, android.view.Gravity.LEFT, opacity = 57)
+        "dockBrand" -> dockControl(p, accent)
+        "dockComand" -> dockControl(p, accent)
+        "dockSide" -> dockControl(p, accent)
         "media" -> gradient(rgb(0x202124), rgb(0x090A0C), 24f, 0)
         "widget", "widgetGlass" -> if (lastDay) gradient(p.canvas, p.surface, 24f, 0)
             else CockpitMaterial(carStage, 24f, p.border)
@@ -410,9 +410,8 @@ class CockpitThemeEngine(root: View) {
         return LayerDrawable(arrayOf(edge, finish)).apply { setLayerInset(1, 1, 1, 1, 1) }
     }
 
-    private fun dockControl(p: CockpitPalette, accent: Int, edge: Int, opacity: Int = 115): Drawable =
-        // No hairline dividers between COMAND / Управление / E COUPÉ: the bar reads
-        // cleaner without them (edge/opacity kept for call-site compatibility).
+    private fun dockControl(p: CockpitPalette, accent: Int): Drawable =
+        // No hairline dividers between COMAND / Управление / E COUPÉ: the bar reads cleaner without them.
         quietControl(p, accent, 14f, dock = true)
 
     private fun quietControl(p: CockpitPalette, accent: Int, radius: Float, dock: Boolean = false): Drawable =
