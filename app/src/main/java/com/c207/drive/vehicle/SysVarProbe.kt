@@ -40,6 +40,14 @@ object SysVarProbe {
 
     fun readInt(context: Context, key: String): Int? = readKey(context, key)?.trim()?.toIntOrNull()
 
+    /** Null denotes an unavailable provider; an absent setting is the factory default. */
+    fun canCaptureIndex(context: Context): Int? = runCatching {
+        context.contentResolver.query(SYSVAR_URI, arrayOf("keyvalue"), "keyname=?",
+            arrayOf("KSW_COLLECT_CAN_DATA_SWITCH_INDEX"), null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.trim()?.toIntOrNull() else 0
+        }
+    }.getOrNull()
+
     fun dumpSnapshot(context: Context): String {
         val lines = INTERESTING_KEYS.map { key ->
             val v = readKey(context, key) ?: "<unavailable>"

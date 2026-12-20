@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
  * 2. `commaai/opendbc` `mercedes_benz_e350_2010.dbc` (6/16 frame IDs matched).
  * 3. `r00li/CarCluster` `MercedesW204Cluster.cpp` (10/18 IC204 frame IDs matched).
  *
- * All emitted signals use `SignalQuality.PROVISIONAL` (`c207_can_provisional_v2`) and
+ * The repository assigns quality to individual decoded observations. Provisional signals
  * MUST NOT overwrite `SignalQuality.VALID` signals from verified OEM paths.
  */
 object RawCanC207Decoder {

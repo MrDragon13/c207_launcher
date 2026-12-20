@@ -58,4 +58,30 @@ class VehicleTripCacheTest {
         assertEquals(22f, restored.climate?.leftTempC)
         assertEquals(4, restored.climate?.fanLevel)
     }
+    @Test
+    fun cachedValuesNeverBlockLiveCanAndVerifiedRawOriginCanUpdate() {
+        val repo = VehicleStateRepository(clockMs = { 5000L })
+        repo.restoreSnapshot(VehicleStatus(speed = null, speedFromGps = false, rpm = null, batteryVoltage = 14.3f, fuelPercent = 85,
+            highBeam = true, lowBeam = false, coolantTempC = 80, steeringAngleDeg = 15f))
+        assertEquals(com.c207.drive.core.model.SignalQuality.PROVISIONAL, repo.currentState().batteryVoltage.quality)
+        repo.onDecodedCanFrame(0x205, RawCanC207Decoder.Reading.BatteryVoltage(14.8f))
+        repo.onDecodedCanFrame(0x205, RawCanC207Decoder.Reading.BatteryVoltage(12.5f))
+        repo.onDecodedCanFrame(0x10c, RawCanC207Decoder.Reading.Fuel(100, 0, 66))
+        repo.onDecodedCanFrame(0x10c, RawCanC207Decoder.Reading.Fuel(86, 0, 57))
+        repo.onDecodedCanFrame(0x006, RawCanC207Decoder.Reading.HighBeamAndPark(false, false))
+        repo.onDecodedCanFrame(0x045, RawCanC207Decoder.Reading.DriverControls(false, true, true, true, 0, 0))
+        repo.onDecodedCanFrame(0x069, RawCanC207Decoder.Reading.Lights(true, true, false, false))
+        repo.onDecodedCanFrame(0x105, RawCanC207Decoder.Reading.Engine(640, 86, 0, 0, 0))
+        repo.onDecodedCanFrame(0x003, RawCanC207Decoder.Reading.Steering(-12f, 0f))
+        val state = repo.currentState()
+        assertEquals(12.5f, state.batteryVoltage.value!!, 0.01f)
+        assertEquals(86, state.fuelPercent.value)
+        assertEquals(false, state.highBeam.value)
+        assertEquals(true, state.lowBeam.value)
+        assertEquals(true, state.rightTurn.value)
+        assertEquals(86, state.coolantTempC.value)
+        assertEquals(-12f, state.steeringAngleDeg.value!!, 0.01f)
+        repo.resetVehicleReadings()
+        assertEquals(null, repo.currentState().batteryVoltage.value)
+    }
 }

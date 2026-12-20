@@ -83,7 +83,7 @@ class VehicleStateRepository(
         fun lightFlag(value: Boolean?, old: VehicleSignal<Boolean>): VehicleSignal<Boolean> =
             if (value == null || old.quality == SignalQuality.PROVISIONAL || old.quality == SignalQuality.VALID) old
             else VehicleSignal.unverified(value, "zxw_0x10_status", now)
-        val light = reading.smallLight?.let { VehicleSignal.unverified(it, "zxw_0x10_status", now) } ?: state.lights
+        val light = lightFlag(reading.smallLight, state.lights)
         state = state.copy(lights = light,
             lowBeam = lightFlag(reading.lowBeam, state.lowBeam), highBeam = lightFlag(reading.highBeam, state.highBeam),
             autoHighBeam = flag(reading.autoHighBeam, state.autoHighBeam),
@@ -93,11 +93,11 @@ class VehicleStateRepository(
         // Other unverified sources must not overwrite those validated readings.
         reading.belt?.let { buckled ->
             if (reading.verifiedSubtype16) state = state.copy(seatbeltAlert = VehicleSignal.valid(!buckled, "zxw_8902_belt", now, "live_c207"))
-            else if (!state.seatbeltAlert.isUsable()) onSeatbelt(!buckled)
+            else if (!state.seatbeltAlert.isUsable() || state.seatbeltAlert.source == "trip_cache") onSeatbelt(!buckled)
         }
         reading.park?.let { engaged ->
             if (reading.verifiedSubtype16) state = state.copy(parkGear = VehicleSignal.valid(engaged, "zxw_8902_park", now, "live_c207"))
-            else if (!state.parkGear.isUsable()) onParkBrake(engaged)
+            else if (!state.parkGear.isUsable() || state.parkGear.source == "trip_cache") onParkBrake(engaged)
         }
         return state
     }
@@ -177,7 +177,11 @@ class VehicleStateRepository(
             rawCanHex = VehicleSignal.unverified(hex, "zxw_mcu_can", now)
         )
         FactoryMcuFrame.driverDoor(safe)?.let { open ->
-            state = state.copy(doorDriver = VehicleSignal.valid(open, "zxw_mcu_door_12", now, "live_c207"))
+            val passenger = FactoryMcuFrame.passengerDoor(safe)!!
+            state = state.copy(
+                doorDriver = VehicleSignal.valid(open, "zxw_mcu_door_12", now, "live_c207"),
+                doorPassenger = VehicleSignal.valid(passenger, "zxw_mcu_door_12", now, "live_c207")
+            )
         }
         FactoryMcuFrame.controls(safe)?.let(::onControls)
         FactoryMcuFrame.dashboard(safe)?.let(::onCanReading)
@@ -186,17 +190,24 @@ class VehicleStateRepository(
     }
 
     /**
-     * Applies a decoded raw CAN1/CAN2 frame as `SignalQuality.PROVISIONAL`.
+     * Applies raw CAN observations, with validated mappings promoted to VALID.
      * Verified OEM signals (`SignalQuality.VALID`) always keep higher priority
      * and are never overwritten by provisional raw CAN candidates.
      */
     fun onRawCanFrame(canId: Int, data: ByteArray?, bus: Int = 1): VehicleState {
         val reading = RawCanC207Decoder.decode(canId, data) ?: return currentState()
+        return onDecodedCanFrame(canId, reading, bus)
+    }
+
+    fun onDecodedCanFrame(canId: Int, reading: RawCanC207Decoder.Reading, bus: Int = 1): VehicleState {
         val now = clockMs()
         val tag = "c207_can${bus}_0x${canId.toString(16).padStart(4, '0')}"
-        fun <T> applyIfNotValid(old: VehicleSignal<T>, value: T?): VehicleSignal<T> =
-            if (value == null || old.quality == SignalQuality.VALID) old
-            else VehicleSignal.provisional(value, tag, now, RawCanC207Decoder.DECODER_VERSION)
+        fun <T> applyIfNotValid(old: VehicleSignal<T>, value: T?, verified: Boolean = false): VehicleSignal<T> {
+            if (value == null || (old.quality == SignalQuality.VALID && old.source != tag)) return old
+            val quality = if (verified) SignalQuality.VALID else SignalQuality.PROVISIONAL
+            if (old.value == value && old.source == tag && old.quality == quality) return old
+            return VehicleSignal(value, quality, tag, now, RawCanC207Decoder.DECODER_VERSION)
+        }
 
         state = when (reading) {
             is RawCanC207Decoder.Reading.Ignition -> state.copy(
@@ -207,7 +218,8 @@ class VehicleStateRepository(
                 steeringAngleDeg = applyIfNotValid(state.steeringAngleDeg, reading.angleDeg)
             )
             is RawCanC207Decoder.Reading.HighBeamAndPark -> state.copy(
-                highBeam = applyIfNotValid(state.highBeam, reading.highBeam),
+                highBeam = if (state.highBeam.source.endsWith("_0x0045")) VehicleSignal.valid(reading.highBeam, tag, now, RawCanC207Decoder.DECODER_VERSION)
+                    else applyIfNotValid(state.highBeam, reading.highBeam, verified = true),
                 parkGear = applyIfNotValid(state.parkGear, reading.parkEngaged)
             )
             is RawCanC207Decoder.Reading.PassengerDoor -> state.copy(
@@ -216,10 +228,11 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.DriverControls -> state.copy(
                 leftTurn = applyIfNotValid(state.leftTurn, reading.leftBlinker),
                 rightTurn = applyIfNotValid(state.rightTurn, reading.rightBlinker),
-                highBeam = applyIfNotValid(state.highBeam, reading.highBeamToggle || reading.highBeamMomentary)
+                highBeam = if (state.highBeam.source.endsWith("_0x0006")) state.highBeam
+                    else applyIfNotValid(state.highBeam, reading.highBeamToggle || reading.highBeamMomentary)
             )
             is RawCanC207Decoder.Reading.Lights -> state.copy(
-                lowBeam = applyIfNotValid(state.lowBeam, reading.mainLightsOn),
+                lowBeam = applyIfNotValid(state.lowBeam, reading.mainLightsOn, verified = true),
                 lights = applyIfNotValid(state.lights, reading.backlightOn),
                 frontFog = applyIfNotValid(state.frontFog, reading.frontFogOn),
                 rearFog = applyIfNotValid(state.rearFog, reading.rearFogOn)
@@ -239,17 +252,45 @@ class VehicleStateRepository(
                 recomputeSpeed()
             }
             is RawCanC207Decoder.Reading.Fuel -> state.copy(
-                fuelPercent = applyIfNotValid(state.fuelPercent, reading.percent),
-                rawFuel = applyIfNotValid(state.rawFuel, reading.liters?.let { "$it L (0x10c provisional)" } ?: "${reading.percent}% (provisional)")
+                fuelPercent = applyIfNotValid(state.fuelPercent, reading.percent, verified = true),
+                rawFuel = applyIfNotValid(state.rawFuel, reading.liters?.let { "$it L (0x10c confirmed)" } ?: "${reading.percent}% (provisional)")
             )
             is RawCanC207Decoder.Reading.Seatbelts -> state.copy(
                 seatbeltAlert = applyIfNotValid(state.seatbeltAlert, reading.driverAlert)
             )
             is RawCanC207Decoder.Reading.BatteryVoltage -> state.copy(
-                batteryVoltage = applyIfNotValid(state.batteryVoltage, reading.volts)
+                batteryVoltage = applyIfNotValid(state.batteryVoltage, reading.volts, verified = true)
             )
         }
         return state
+    }
+
+    /** Restore values directly as cached observations. Live sources may replace any field. */
+    fun restoreSnapshot(snapshot: VehicleStatus): VehicleState {
+        val now = clockMs()
+        fun <T> cached(value: T?, old: VehicleSignal<T>): VehicleSignal<T> =
+            if (value == null || old.isUsable()) old else VehicleSignal.provisional(value, "trip_cache", now, "cached_v2")
+        if (!snapshot.speedFromGps) canSpeed = cached(snapshot.speed?.let(BroadcastSanitizer::sanitizeSpeed), canSpeed)
+        val climate = snapshot.climate?.takeIf { it.hasVerifiedReading() }
+        state = state.copy(
+            gearLabel = cached(Ntg45TelemetrySanitizer.sanitizeGearLabel(snapshot.gearLabel), state.gearLabel),
+            rpm = cached(snapshot.rpm?.let(BroadcastSanitizer::sanitizeRpm), state.rpm),
+            outsideTempC = cached(Ntg45TelemetrySanitizer.sanitizeOutsideTempC(snapshot.outsideTempC), state.outsideTempC),
+            coolantTempC = cached(Ntg45TelemetrySanitizer.sanitizeCoolantTempC(snapshot.coolantTempC), state.coolantTempC),
+            batteryVoltage = cached(Ntg45TelemetrySanitizer.sanitizeBatteryVoltage(snapshot.batteryVoltage), state.batteryVoltage),
+            fuelPercent = cached(snapshot.fuelPercent?.takeIf { it in 0..100 }, state.fuelPercent),
+            rangeKm = cached(snapshot.rangeKm?.takeIf { it in 1..2000 }, state.rangeKm),
+            parkGear = cached(snapshot.parkGear, state.parkGear), seatbeltAlert = cached(snapshot.seatbeltAlert, state.seatbeltAlert),
+            doorDriver = cached(snapshot.driverDoorOpen, state.doorDriver), doorPassenger = cached(snapshot.passengerDoorOpen, state.doorPassenger),
+            lights = cached(snapshot.smallLight, state.lights), lowBeam = cached(snapshot.lowBeam, state.lowBeam), highBeam = cached(snapshot.highBeam, state.highBeam),
+            autoHighBeam = cached(snapshot.autoHighBeam, state.autoHighBeam), leftTurn = cached(snapshot.leftTurn, state.leftTurn), rightTurn = cached(snapshot.rightTurn, state.rightTurn),
+            frontFog = cached(snapshot.frontFogOn, state.frontFog), rearFog = cached(snapshot.rearFogOn, state.rearFog),
+            steeringAngleDeg = cached(snapshot.steeringAngleDeg?.takeIf { it.isFinite() && it in -1024f..1024f }, state.steeringAngleDeg),
+            gasPedalPercent = cached(snapshot.gasPedalPercent?.takeIf { it in 0..100 }, state.gasPedalPercent),
+            ignitionState = cached(snapshot.ignitionState?.takeIf { it in setOf("ON", "ACC", "OFF", "CRANK") }, state.ignitionState),
+            climate = cached(climate, state.climate)
+        )
+        return recomputeSpeed()
     }
 
     fun onCoolantTemp(rawTempC: Int): VehicleState {

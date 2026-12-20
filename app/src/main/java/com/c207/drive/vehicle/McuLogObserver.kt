@@ -11,76 +11,84 @@ import java.util.Locale
  * exclusive ownership of the UART; we only consume its existing log records. */
 internal class McuLogObserver(
     private val onFrame: (ByteArray) -> Unit,
-    private val onRawCan: (Int, ByteArray) -> Unit = { _, _ -> }
+    private val onRawCanBatch: (Map<Int, RawCanC207Decoder.Reading>) -> Boolean = { true }
 ) {
     private val main = Handler(Looper.getMainLooper())
-    @Volatile private var running = false
-    @Volatile private var process: Process? = null
+    private class Session {
+        @Volatile var active = true
+        @Volatile var process: Process? = null
+        val pending = LinkedHashMap<Int, RawCanC207Decoder.Reading>()
+        val delivered = HashMap<Int, RawCanC207Decoder.Reading>()
+        var flushScheduled = false
+    }
+    private var session: Session? = null
 
     @Synchronized fun start() {
-        if (running) return
-        running = true
+        if (session?.active == true) return
+        val current = Session()
+        session = current
         Thread({
-            // Start at the current time, never replay a previous ACC session.
-            val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-            try {
-                val child = ProcessBuilder("/system/bin/logcat", "-b", "main", "-v", "brief", "-T", since,
-                    "SerialPortData:D", "*:S").redirectErrorStream(true).start()
-                synchronized(this) {
-                    if (!running) { child.destroy(); return@Thread }
-                    process = child
-                }
-                Log.d("C207McuRaw", "Passive MCU log reader started")
-                val lastByCmd = HashMap<Int, ByteArray>()
-                val lastCanPayload = HashMap<Int, ByteArray>()
-                val lastCanPostMs = HashMap<Int, Long>()
-                var rawCanSeenCount = 0L
-                child.inputStream.bufferedReader().useLines { lines ->
-                    for (line in lines) {
-                        if (!running) break
-                        val frame = parseReceived(line) ?: continue
-                        val cmd = frame[4].toInt() and 0xFF
-                        if (cmd == 0x1D) {
-                            val (canId, payload) = FactoryMcuFrame.rawCan1D(frame) ?: continue
-                            if (canId !in SUPPORTED_CAN_IDS) continue
-                            val prevCan = lastCanPayload[canId]
-                            if (prevCan != null && prevCan.contentEquals(payload)) continue
-                            val nowMs = android.os.SystemClock.elapsedRealtime()
-                            val prevMs = lastCanPostMs[canId] ?: 0L
-                            if (nowMs - prevMs < 100L) continue
-                            lastCanPayload[canId] = payload
-                            lastCanPostMs[canId] = nowMs
-                            rawCanSeenCount++
-                            if (rawCanSeenCount == 1L || rawCanSeenCount % 100L == 0L) {
-                                Log.d("C207McuRaw", "live 0x1D canId=0x${canId.toString(16)} count=$rawCanSeenCount")
+            while (current.active) {
+                val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+                var child: Process? = null
+                try {
+                    child = ProcessBuilder("/system/bin/logcat", "-b", "main", "-v", "brief", "-T", since,
+                        "SerialPortData:D", "*:S").redirectErrorStream(true).start()
+                    current.process = child
+                    if (!current.active) break
+                    val lastByCmd = HashMap<Int, ByteArray>()
+                    child.inputStream.bufferedReader().useLines { lines ->
+                        for (line in lines) {
+                            if (!current.active) break
+                            val frame = parseReceived(line) ?: continue
+                            val cmd = frame[4].toInt() and 255
+                            if (cmd == 0x1D) {
+                                val (id, payload) = FactoryMcuFrame.rawCan1D(frame) ?: continue
+                                if (id !in SUPPORTED_CAN_IDS) continue
+                                val reading = RawCanC207Decoder.decode(id, payload) ?: continue
+                                enqueue(current, id, reading)
+                            } else if (isSupportedFrame(frame)) {
+                                if (lastByCmd[cmd]?.contentEquals(frame) == true) continue
+                                lastByCmd[cmd] = frame
+                                main.post { if (current.active) onFrame(frame) }
                             }
-                            main.post { if (running) onRawCan(canId, payload) }
-                            continue
                         }
-                        if (!isSupportedFrame(frame)) continue
-                        val prev = lastByCmd[cmd]
-                        if (prev != null && prev.contentEquals(frame)) continue
-                        lastByCmd[cmd] = frame
-                        main.post { if (running) onFrame(frame) }
                     }
+                } catch (e: Exception) {
+                    if (current.active) Log.w("C207McuRaw", "Passive MCU reader unavailable", e)
+                } finally {
+                    child?.destroy()
+                    current.process = null
                 }
-            } catch (e: Exception) {
-                if (running) Log.w("C207McuRaw", "Passive MCU reader unavailable", e)
-            } finally {
-                synchronized(this) {
-                    process?.destroy()
-                    process = null
-                    running = false
-                }
+                if (current.active) Thread.sleep(1000L)
             }
         }, "C207-MCU-log").apply { isDaemon = true; start() }
     }
 
+    private fun enqueue(current: Session, id: Int, reading: RawCanC207Decoder.Reading) {
+        synchronized(current) {
+            if (!current.active) return
+            current.pending[id] = reading
+            if (current.flushScheduled) return
+            current.flushScheduled = true
+        }
+        main.postDelayed({
+            val batch = synchronized(current) {
+                current.flushScheduled = false
+                val changed = current.pending.filter { (key, value) -> current.delivered[key] != value }
+                current.pending.clear()
+                current.delivered.putAll(changed)
+                changed
+            }
+            if (current.active && batch.isNotEmpty() && !onRawCanBatch(batch)) {
+                synchronized(current) { current.delivered.clear() }
+            }
+        }, 100L)
+    }
+
     @Synchronized fun stop() {
-        running = false
-        process?.destroy()
-        process = null
-        main.removeCallbacksAndMessages(null)
+        session?.let { it.active = false; it.process?.destroy() }
+        session = null
     }
 
     companion object {

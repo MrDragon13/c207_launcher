@@ -129,6 +129,12 @@ class IEventServiceBridge(
             if (service != null) {
                 main.removeCallbacks(retry)
                 waitMs = 1000L
+                if (desiredCanBus != 0) {
+                    worker.execute {
+                        ownedCanBus = 0
+                        reconcileCanStream()
+                    }
+                }
             } else reconnect()
             onConnectionChanged(service != null)
         }
@@ -147,22 +153,51 @@ class IEventServiceBridge(
      * When `EventService.canGatherPath` is empty, `EventCenter` receives `0x1D` frames
      * over UART and logs them to `SerialPortData` in RAM without writing to eMMC.
      */
+    @Volatile private var desiredCanBus = 0
+    @Volatile private var ownedCanBus = 0
+    fun ownsCan1Stream(): Boolean = ownedCanBus == 1 && desiredCanBus == 1
+    private val canStreamPoll = object : Runnable {
+        override fun run() {
+            if (!running) return
+            worker.execute { reconcileCanStream() }
+            if (desiredCanBus != 0) main.postDelayed(this, 5000L)
+        }
+    }
+
     fun setCanGatherStreamEnabled(enabled: Boolean, busIndex: Int = 1) {
+        desiredCanBus = if (enabled) busIndex.coerceIn(1, 3) else 0
+        main.removeCallbacks(canStreamPoll)
+        if (running) main.post(canStreamPoll)
+    }
+
+    private fun reconcileCanStream() {
+        val factoryCapture = SysVarProbe.canCaptureIndex(context) ?: return
+        if (factoryCapture != 0) {
+            ownedCanBus = 0
+            return
+        }
+        val desired = desiredCanBus
+        if (desired == ownedCanBus || (desired != 0 && !isConnected())) return
+        if (sendCanGatherStream(desired != 0, desired)) ownedCanBus = desired
+    }
+
+    private fun sendCanGatherStream(enabled: Boolean, busIndex: Int): Boolean {
         val bus = if (enabled) busIndex.coerceIn(1, 3) else 0
         val flag = if (enabled) 1 else 0
         val cmd = byteArrayOf(
             0xF2.toByte(), 0x00, 0x70, 0x03, 0x0F, flag.toByte(), bus.toByte()
         )
-        runCatching {
+        return runCatching {
             context.sendBroadcast(
                 Intent(ACTION_SEND_MCU_DATA)
                     .setPackage(EVENT_PKG)
                     .putExtra("data", cmd)
             )
             android.util.Log.d("C207McuRaw", "CAN gather stream enabled=$enabled bus=$bus")
+            true
         }.onFailure {
             android.util.Log.w("C207McuRaw", "CAN gather broadcast failed", it)
-        }
+        }.getOrDefault(false)
     }
 
     fun start() {
@@ -179,7 +214,10 @@ class IEventServiceBridge(
         running = false
         main.removeCallbacks(retry)
         setMonitoringEnabled(false)
-        worker.shutdownNow()
+        main.removeCallbacks(canStreamPoll)
+        desiredCanBus = 0
+        worker.execute { reconcileCanStream() }
+        worker.shutdown()
         if (bound) {
             runCatching { context.unbindService(connection) }
         }

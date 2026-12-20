@@ -114,12 +114,14 @@ class MainActivity : AppCompatActivity() {
                 receiveVehicleReading(CanReading.Raw(frame))
             }
         },
-        onRawCan = { canId, data ->
-            if (!isDestroyed && !cockpitStore.state.accSleeping) {
-                telemetryController.onRawCanFrame(canId, data, bus = 1)
-            }
+        onRawCanBatch = { frames ->
+            if (!isDestroyed && !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream()) {
+                telemetryController.onRawCanBatch(frames)
+                true
+            } else false
         }
     )
+    private var telemetryRunning = false
     private var cockpitResumed = false
     private lateinit var telemetryController: TelemetryController
     private var latestVehicleState: VehicleState = VehicleState()
@@ -470,6 +472,9 @@ class MainActivity : AppCompatActivity() {
         setupAppTargetPickerListeners()
         val shellDockView = findViewById<ViewGroup>(R.id.shellDock)
         dockFocusRoot = shellDockView
+        dockFocusRoot.isFocusableInTouchMode = true
+        dockFocusRoot.defaultFocusHighlightEnabled = false
+        dockFocusRoot.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
         motion.animateCockpitEntrance(
             listOf(leftZonePlaceholder, musicCompanionPanel),
             shellDockView,
@@ -586,8 +591,10 @@ class MainActivity : AppCompatActivity() {
         mediaController.start()
         eventBridge.start()
         iEventServiceBridge.start()
-        telemetryController.start()
-        mcuLogObserver.start()
+        oemGate.accSleeping()?.let { cockpitStore.dispatch(ShellEvent.AccSleepChanged(it)) }
+        telemetryController.start(accSleeping = cockpitStore.state.accSleeping)
+        telemetryRunning = true
+        if (!cockpitStore.state.accSleeping) mcuLogObserver.start()
         if (!cockpitStore.state.accSleeping) {
             iEventServiceBridge.setCanGatherStreamEnabled(true, busIndex = 1)
         }
@@ -656,6 +663,10 @@ class MainActivity : AppCompatActivity() {
             gearObservationGeneration++
             lastGearSnapshotAt = -10000L
             telemetryController.setAccSleeping(state.accSleeping)
+            if (telemetryRunning && previous != null) {
+                if (state.accSleeping) mcuLogObserver.stop() else mcuLogObserver.start()
+                iEventServiceBridge.setCanGatherStreamEnabled(!state.accSleeping)
+            }
         }
         val wasSuspended = previous?.windowChangesSuspended == true
         if (state.cameraLaunchPending && previous?.cameraLaunchPending != true) {
@@ -1210,21 +1221,8 @@ class MainActivity : AppCompatActivity() {
                     if (connected) {
                         deviceWorker.execute {
                             iEventServiceBridge.refreshInfo()
-                            val gear = iEventServiceBridge.readGearType()
-                            val park = iEventServiceBridge.readParkBrake()
-                            val belt = com.c207.drive.vehicle.SysVarProbe.readInt(this@MainActivity, "KESAIWEI_RECORD_BELT")
-                            val sysPark = com.c207.drive.vehicle.SysVarProbe.readInt(this@MainActivity, "KESAIWEI_RECORD_PARK")
                             if (isDestroyed) return@execute
                             runOnUiThread {
-                                gear?.let { telemetryController.updateCanState(CanReading.Gear(it)) }
-                                val resolvedPark = park ?: sysPark?.let { it != 0 }
-                                if (resolvedPark != null || belt != null) {
-                                    telemetryController.updateCanState(CanReading.Controls(
-                                        belt = belt?.let { it != 0 },
-                                        park = resolvedPark,
-                                        verifiedSubtype16 = true
-                                    ))
-                                }
                                 if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
                             }
                         }
@@ -1264,7 +1262,8 @@ class MainActivity : AppCompatActivity() {
         val newlyClaimed = dock && !overlayHost.dockKeysActive
         if (newlyClaimed && !claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)) return false
         val root = panelView(panel) ?: dockFocusRoot
-        val current = root.findFocus()?.takeIf { it.isShown && it.isEnabled }
+        touchKnobFocusTimer()
+        val current = root.findFocus()?.takeIf { it !== root && it.isShown && it.isEnabled }
         if (current == null) {
             (if (dock) panelOpener ?: dockVehicle else panelDefaultFocus)?.requestFocusFromTouch()
             return true
@@ -1425,7 +1424,7 @@ class MainActivity : AppCompatActivity() {
         val wsFocus = window.decorView.findFocus()
         if (wsFocus != null && wsFocus !is EditText) wsFocus.clearFocus()
         val dFocus = dockFocusRoot.findFocus()
-        if (dFocus != null && dFocus !is EditText) dFocus.clearFocus()
+        if (dFocus != null && dFocus !is EditText) dockFocusRoot.requestFocusFromTouch()
         val pFocus = panelView(cockpitStore.state.activePanel)?.findFocus()
         if (pFocus != null && pFocus !is EditText) pFocus.clearFocus()
         for (target in workspaceFocusTargets()) {
@@ -1443,7 +1442,7 @@ class MainActivity : AppCompatActivity() {
             android.util.Log.d("C207Knob", "claimDock FAILED guards=$guards dockKeys=${overlayHost.dockKeysActive}")
             return false
         }
-        val focused = if (fromTouch) anchor.requestFocusFromTouch() else anchor.requestFocus()
+        val focused = if (fromTouch) dockFocusRoot.requestFocusFromTouch() else anchor.requestFocus()
         android.util.Log.d("C207Knob", "claimDock focused=$focused dockKeys=${overlayHost.dockKeysActive}")
         if (!focused) overlayHost.setDockKeyFocus(false)
         return focused
@@ -1782,23 +1781,41 @@ class MainActivity : AppCompatActivity() {
         var downY = 0f
         var moved = false
         var multiplePointers = false
+        var lastTapAt = -1L
+        var tapX = 0f
+        var tapY = 0f
+        val doubleTapSlop = ViewConfiguration.get(this).scaledDoubleTapSlop
         musicArtworkGestures = View.OnTouchListener { view, event ->
             val dx = event.x - downX
             val dy = event.y - downY
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    clearKnobFocusVisuals()
                     downX = event.x
                     downY = event.y
                     moved = false
                     multiplePointers = false
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> multiplePointers = true
+                MotionEvent.ACTION_POINTER_DOWN -> { multiplePointers = true; lastTapAt = -1L }
+                MotionEvent.ACTION_CANCEL -> lastTapAt = -1L
                 MotionEvent.ACTION_MOVE -> moved = moved || abs(dx) > touchSlop || abs(dy) > touchSlop
                 MotionEvent.ACTION_UP -> if (!multiplePointers) {
                     if (abs(dx) >= swipeDistance && abs(dx) >= abs(dy) * 1.4f) {
+                        lastTapAt = -1L
                         commandRouter.dispatch(if (dx < 0f) CockpitCommand.MediaNext else CockpitCommand.MediaPrev)
                     } else if (!moved && abs(dx) <= touchSlop && abs(dy) <= touchSlop) {
-                        view.performClick()
+                        val now = event.eventTime
+                        if (now - event.downTime <= ViewConfiguration.getLongPressTimeout()) {
+                            if (lastTapAt >= 0 && now - lastTapAt <= ViewConfiguration.getDoubleTapTimeout() &&
+                                abs(event.x - tapX) <= doubleTapSlop && abs(event.y - tapY) <= doubleTapSlop) {
+                                lastTapAt = -1L
+                                view.performClick()
+                            } else {
+                                lastTapAt = now
+                                tapX = event.x
+                                tapY = event.y
+                            }
+                        } else lastTapAt = -1L
                     }
                 }
             }

@@ -50,9 +50,10 @@ class TelemetryController(
         emitState()
     }
 
-    fun start() {
+    fun start(accSleeping: Boolean = false) {
         started = true
-        tripCache.restore(vehicleRepo)
+        suspended = accSleeping
+        if (suspended) tripCache.clear() else tripCache.restore(vehicleRepo)
         val hasFine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasFine) {
             runCatching {
@@ -66,6 +67,7 @@ class TelemetryController(
     }
 
     fun stop() {
+        if (started && !suspended && tripSavePending) saveTripSnapshot.run()
         started = false
         mainHandler.removeCallbacksAndMessages(null)
         ioExecutor.shutdownNow()
@@ -153,6 +155,12 @@ class TelemetryController(
         emitState()
     }
 
+    fun onRawCanBatch(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>) {
+        if (suspended) return
+        frames.forEach { (id, reading) -> vehicleRepo.onDecodedCanFrame(id, reading, bus = 1) }
+        emitState()
+    }
+
     fun currentVehicleState(): VehicleState = vehicleRepo.currentState()
 
     private fun emitState(force: Boolean = false) {
@@ -161,9 +169,9 @@ class TelemetryController(
         if (force || state != publishedState) {
             publishedState = state
             onVehicleStateChanged(state)
-            if (!tripSavePending) {
+            if (!suspended && !tripSavePending) {
                 tripSavePending = true
-                mainHandler.postDelayed(saveTripSnapshot, 1500L)
+                mainHandler.postDelayed(saveTripSnapshot, 5000L)
             }
         }
         mainHandler.removeCallbacks(expireReadings)
