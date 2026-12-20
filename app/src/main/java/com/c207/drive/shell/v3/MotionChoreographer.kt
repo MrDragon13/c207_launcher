@@ -19,7 +19,11 @@ class MotionChoreographer {
     private val visibilityTargets = HashMap<View, Int>()
     private val artworkViews = LinkedHashSet<View>()
     private val artworkTargets = HashMap<android.widget.ImageView, android.graphics.drawable.Drawable>()
-    private val textTargets = HashMap<android.widget.TextView, CharSequence>()
+    private val artworkCallbacks = HashMap<android.widget.ImageView, Runnable>()
+    private class PendingMediaText(val text: CharSequence) {
+        var reveal: Runnable? = null
+    }
+    private val textTargets = HashMap<android.widget.TextView, PendingMediaText>()
     private val backdropAnimators = HashMap<android.widget.ImageView, android.animation.ValueAnimator>()
     private val backdropTokens = HashMap<android.widget.ImageView, Long>()
     private var backdropToken = 0L
@@ -294,10 +298,14 @@ class MotionChoreographer {
     }
 
     fun forgetArtworkTransition(view: android.widget.ImageView) {
+        artworkCallbacks.remove(view)?.let(view::removeCallbacks)
         artworkTargets.remove(view)
-        backdropAnimators.remove(view)?.cancel()
         backdropTokens.remove(view)
+        backdropAnimators.remove(view)?.cancel()
     }
+
+    fun backdropSnapshot(view: android.widget.ImageView): android.graphics.Bitmap? =
+        (view.drawable as? ArtworkTransitionDrawable)?.snapshot()
 
     fun artworkTarget(view: android.widget.ImageView): android.graphics.drawable.Drawable? =
         artworkTargets[view] ?: (view.drawable as? android.graphics.drawable.TransitionDrawable)?.getDrawable(1) ?: view.drawable
@@ -308,9 +316,10 @@ class MotionChoreographer {
         previous: android.graphics.drawable.Drawable?,
         mode: MotionMode,
         move: Boolean,
-        softFocus: android.graphics.Bitmap? = null
+        softFocus: android.graphics.Bitmap? = null,
+        totalMs: Long = 1000L
     ) {
-        artworkTargets.remove(view)
+        forgetArtworkTransition(view)
         view.animate().cancel()
         trackedViews += view
         artworkViews += view
@@ -319,20 +328,23 @@ class MotionChoreographer {
         view.scaleY = 1f
         val current = view.drawable ?: return
         if (mode == MotionMode.OFF || previous == null || view.visibility != View.VISIBLE || !view.isShown) return
-        val duration = if (mode == MotionMode.FULL) 1000 else 140
+        val duration = if (mode == MotionMode.FULL) totalMs.coerceIn(500L, 5000L).toInt() else 140
         artworkTargets[view] = current
         fun copy(drawable: android.graphics.drawable.Drawable) =
             drawable.constantState?.newDrawable()?.mutate() ?: drawable
 
         fun fade(from: android.graphics.drawable.Drawable, to: android.graphics.drawable.Drawable, ms: Int, after: () -> Unit) {
             val transition = android.graphics.drawable.TransitionDrawable(arrayOf(copy(from), copy(to))).apply {
-                isCrossFadeEnabled = true
+                isCrossFadeEnabled = false
             }
             view.setImageDrawable(transition)
             transition.startTransition(ms)
-            view.postDelayed({
+            val completion = Runnable {
+                artworkCallbacks.remove(view)
                 if (artworkTargets[view] === current && view.drawable === transition) after()
-            }, ms.toLong())
+            }
+            artworkCallbacks[view] = completion
+            view.postDelayed(completion, ms.toLong())
         }
 
         fun finish() {
@@ -342,7 +354,8 @@ class MotionChoreographer {
 
         if (softFocus != null && mode == MotionMode.FULL) {
             val soft = android.graphics.drawable.BitmapDrawable(view.resources, softFocus)
-            fade(previous, soft, 350) { fade(soft, current, 650) { finish() } }
+            val softPhase = (duration * 0.35f).toInt()
+            fade(previous, soft, softPhase) { fade(soft, current, duration - softPhase) { finish() } }
         } else {
             fade(previous, current, duration) { finish() }
         }
@@ -369,8 +382,11 @@ class MotionChoreographer {
         mode: MotionMode,
         durationMs: Long = ArtworkTransitionTimeline.DURATION_MS
     ) {
-        backdropAnimators.remove(view)?.cancel()
-        backdropTokens.remove(view)
+        forgetArtworkTransition(view)
+        view.animate().cancel()
+        view.translationX = 0f
+        view.scaleX = 1f
+        view.scaleY = 1f
         if (mode != MotionMode.FULL) {
             // REDUCED must still animate: a short crossfade, not an instant cut.
             transitionArtwork(view, android.graphics.drawable.BitmapDrawable(view.resources, oldSharp), mode, move = false)
@@ -392,10 +408,11 @@ class MotionChoreographer {
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (backdropTokens[view] == token) {
+                    if (backdropTokens[view] == token && view.drawable === drawable) {
                         view.setImageBitmap(newSharp)
                         backdropTokens.remove(view)
                         backdropAnimators.remove(view)
+                        artworkTargets.remove(view)
                     }
                 }
             })
@@ -411,7 +428,7 @@ class MotionChoreographer {
         mode: MotionMode,
         totalMs: Long = ArtworkTransitionTimeline.DURATION_MS
     ) {
-        textTargets.remove(view)
+        textTargets.remove(view)?.reveal?.let(view::removeCallbacks)
         view.animate().cancel()
         trackedViews += view
         if (mode == MotionMode.OFF || !view.isShown || view.text.isEmpty()) {
@@ -419,22 +436,25 @@ class MotionChoreographer {
             view.alpha = 1f
             return
         }
-        textTargets[view] = text
+        val pending = PendingMediaText(text)
+        textTargets[view] = pending
         // FULL mirrors the artwork choreography phases: out during A, swap,
         // hold through the middle of B, in during C, scaled to totalMs.
         val ratio = totalMs.toFloat() / ArtworkTransitionTimeline.DURATION_MS
         val fadeOut = if (mode == MotionMode.FULL) (ArtworkTransitionTimeline.PHASE_A_END_MS * ratio).toLong() else 60L
-        val fadeIn = if (mode == MotionMode.FULL) (600L * ratio).toLong() else 90L
-        val holdAfterSwap = if (mode == MotionMode.FULL) (200L * ratio).toLong() else 0L
+        val fadeIn = if (mode == MotionMode.FULL) ((ArtworkTransitionTimeline.DURATION_MS - ArtworkTransitionTimeline.PHASE_B_END_MS) * ratio).toLong() else 90L
+        val holdAfterSwap = if (mode == MotionMode.FULL) ((ArtworkTransitionTimeline.PHASE_B_END_MS - ArtworkTransitionTimeline.PHASE_A_END_MS) * ratio).toLong() else 0L
         view.animate().alpha(0f).setDuration(fadeOut).setInterpolator(exit).withEndAction {
-            if (textTargets[view] == text) {
+            if (textTargets[view] === pending) {
                 view.text = text
-                view.postDelayed({
-                    if (textTargets[view] == text) {
+                val reveal = Runnable {
+                    if (textTargets[view] === pending) {
                         textTargets.remove(view)
                         view.animate().alpha(1f).setDuration(fadeIn).setInterpolator(enter).start()
                     }
-                }, holdAfterSwap)
+                }
+                pending.reveal = reveal
+                view.postDelayed(reveal, holdAfterSwap)
             }
         }.start()
     }
@@ -647,12 +667,18 @@ class MotionChoreographer {
     }
 
     fun cancelAll() {
-        backdropAnimators.values.forEach { it.cancel() }
+        val running = backdropAnimators.values.toList()
         backdropAnimators.clear()
         backdropTokens.clear()
+        running.forEach { it.cancel() }
+        artworkCallbacks.forEach { (view, callback) -> view.removeCallbacks(callback) }
+        artworkCallbacks.clear()
         artworkTargets.forEach { (view, drawable) -> view.setImageDrawable(drawable) }
         artworkTargets.clear()
-        textTargets.forEach { (view, text) -> view.text = text }
+        textTargets.forEach { (view, pending) ->
+            pending.reveal?.let(view::removeCallbacks)
+            view.text = pending.text
+        }
         textTargets.clear()
         for (v in trackedViews) {
             v.animate().cancel()

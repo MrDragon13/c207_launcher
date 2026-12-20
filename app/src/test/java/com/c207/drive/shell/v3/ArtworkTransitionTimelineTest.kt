@@ -46,7 +46,7 @@ class ArtworkTransitionTimelineTest {
     }
 
     @Test
-    fun alphasAlwaysCoverTheAreaWithoutDarkFrames() {
+    fun interpolationWeightsAlwaysSumToOne() {
         for (t in 0L..ArtworkTransitionTimeline.DURATION_MS step 10L) {
             val f = frame(t)
             val sum = f.alphaOldSharp + f.alphaOldSoft + f.alphaNewSoft + f.alphaNewSharp

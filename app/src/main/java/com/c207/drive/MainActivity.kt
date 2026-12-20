@@ -150,6 +150,7 @@ class MainActivity : AppCompatActivity() {
     private var catalogSearchOpen = false
     private var catalogTab = "FREQ"
     private var catalogRenderKey: String? = null
+    private lateinit var dockSelectionIndicator: DockSelectionIndicator
     private var searchQuery = ""
     private var curatedApps = emptyList<CuratedAppEntry>()
     private var catalogLoaded = false
@@ -388,6 +389,7 @@ class MainActivity : AppCompatActivity() {
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
         bindViews()
+        dockSelectionIndicator = DockSelectionIndicator(findViewById(R.id.shellDock))
         vdHost = VirtualDisplayZoneHost(
             this,
             findViewById(R.id.workspaceLayer),
@@ -795,6 +797,8 @@ class MainActivity : AppCompatActivity() {
         cancelSceneStatus()
         renderedContextSurface = null
         motionFrames.reset()
+        stopArtworkDemo()
+        dockSelectionIndicator.select(null, MotionMode.OFF)
         motion.cancelAll()
         cockpitStore.dispatch(ShellEvent.ClosePanels)
         val state = cockpitStore.state
@@ -821,6 +825,7 @@ class MainActivity : AppCompatActivity() {
             eventBridge.notifyThirdPartyMediaActive(false)
         }
         motionFrames.release()
+        if (::dockSelectionIndicator.isInitialized) dockSelectionIndicator.release()
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
         mediaController.stop()
@@ -1180,6 +1185,17 @@ class MainActivity : AppCompatActivity() {
         val current = root.findFocus()?.takeIf { it.isShown && it.isEnabled }
         if (current == null) {
             (if (dock) panelOpener ?: dockVehicle else panelDefaultFocus)?.requestFocusFromTouch()
+            return
+        }
+        // Tilt adjusts the focused duration slider; rotation remains available
+        // for navigating to another control. Use the same SeekBar key path as Android.
+        if (current is SeekBar && current.id == R.id.seekArtworkMotion &&
+            (action == KnobAction.LEFT || action == KnobAction.RIGHT)
+        ) {
+            val key = if (action == KnobAction.LEFT) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            val now = android.os.SystemClock.uptimeMillis()
+            current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0))
+            current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0))
             return
         }
         if (action == KnobAction.ENTER) {
@@ -2187,15 +2203,22 @@ class MainActivity : AppCompatActivity() {
             artworkSeek.progress = (settings.artworkTransitionMs - 500).coerceIn(0, 4500)
         }
         renderArtworkDuration()
+        artworkSeek.keyProgressIncrement = 100
+        var trackingArtworkDuration = false
+        fun saveArtworkDuration(progress: Int) {
+            val ms = (progress + 500).coerceIn(500, 5000)
+            if (settings.artworkTransitionMs != ms) saveMusicOptions(settings.copy(artworkTransitionMs = ms))
+        }
         artworkSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 artworkValue.text = "${progress + 500} мс"
+                if (!trackingArtworkDuration) saveArtworkDuration(progress)
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStartTrackingTouch(sb: SeekBar?) { trackingArtworkDuration = true }
             override fun onStopTrackingTouch(sb: SeekBar?) {
-                val ms = ((sb?.progress ?: 0) + 500).coerceIn(500, 5000)
-                saveMusicOptions(settings.copy(artworkTransitionMs = ms))
+                trackingArtworkDuration = false
+                sb?.let { saveArtworkDuration(it.progress) }
             }
         })
         fun selectTab(selected: View) {
@@ -2225,7 +2248,10 @@ class MainActivity : AppCompatActivity() {
                     page.visibility = View.GONE
                 }
             }
-            if (selected.id == R.id.settingsTabMusic) updateMusicSettingsPreview()
+            if (selected.id == R.id.settingsTabMusic) {
+                renderArtworkDuration()
+                updateMusicSettingsPreview()
+            }
         }
         for ((button, _) in tabs) button.setOnClickListener { selectTab(button) }
         selectTab(tabs.first().first)
@@ -2939,11 +2965,14 @@ class MainActivity : AppCompatActivity() {
             setPanelEntryFocus(state, targetView)
         }
 
-        setDockSelected(dockApps, p == ShellPanel.APPLICATIONS || (p == ShellPanel.APP_TARGET_PICKER && state.appTargetFromCatalog))
-        setDockSelected(dockScene, p == ShellPanel.SCENE_PICKER || p == ShellPanel.SCENE_EDITOR || p == ShellPanel.ZONE_ACTIONS)
-        setDockSelected(dockVehicle, p == ShellPanel.VEHICLE_CENTER)
-        setDockSelected(dockQuickControls, p == ShellPanel.QUICK_CONTROLS || p == ShellPanel.SETTINGS || p == ShellPanel.DIAGNOSTICS)
-
+        dockApps.isSelected = p == ShellPanel.APPLICATIONS || (p == ShellPanel.APP_TARGET_PICKER && state.appTargetFromCatalog)
+        dockScene.isSelected = p == ShellPanel.SCENE_PICKER || p == ShellPanel.SCENE_EDITOR || p == ShellPanel.ZONE_ACTIONS
+        dockVehicle.isSelected = p == ShellPanel.VEHICLE_CENTER
+        dockQuickControls.isSelected = p == ShellPanel.QUICK_CONTROLS || p == ShellPanel.SETTINGS || p == ShellPanel.DIAGNOSTICS
+        dockSelectionIndicator.select(
+            listOf(dockApps, dockScene, dockVehicle, dockQuickControls).firstOrNull { it.isSelected },
+            motionFrames.modeFor(state.motionMode)
+        )
         // Scene selection already owns focus, including after its window transaction commits.
         if (justClosedPanel && cockpitStarted && !state.isSceneTransitionActive &&
             !state.windowChangesSuspended && !waitingForDisplayReturn
@@ -3627,6 +3656,7 @@ class MainActivity : AppCompatActivity() {
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
         updateMediaArtworkPresentation()
         motion.modernTheme = settings.cockpitTheme == CockpitTheme.MODERN
+        dockSelectionIndicator.configure(motion.modernTheme, color, motionFrames.modeFor(settings.motionMode))
         vdHost.borderAnimations = cockpitStore.state.motionMode != MotionMode.OFF
         overlayHost.setWorkspaceDockAlignment(motion.modernTheme, layoutSnapshot)
         tvDockEmblem.setTextColor(color)
@@ -3677,9 +3707,10 @@ class MainActivity : AppCompatActivity() {
         val previous = latestMedia
         latestMedia = state
         if (previous == state) return
-        if (musicWidgetExposed) {
-            renderNativeMedia(state)
-        }
+        if (demoActive && (previous?.cover !== state.cover || previous?.title != state.title ||
+                previous?.subtitle != state.subtitle || previous?.activePackage != state.activePackage)
+        ) stopArtworkDemo()
+        if (musicWidgetExposed && !demoActive) renderNativeMedia(state)
         if (previous == null || previous.cover !== state.cover) {
             val oldDockCover = motion.artworkTarget(ivDockCover)
             val artwork = state.cover
@@ -3733,7 +3764,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderNativeMedia(state: MediaUiState) {
+    private fun renderNativeMedia(state: MediaUiState, instant: Boolean = false) {
         val previous = renderedNativeMedia
         if (previous == state) return
         renderedNativeMedia = state
@@ -3741,20 +3772,23 @@ class MainActivity : AppCompatActivity() {
         val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
         // The artwork choreography always runs at the user's own setting: the
         // adaptive load policy must not silently cut it to a short fade.
-        val artworkMode = cockpitStore.state.motionMode
+        val artworkMode = if (instant) MotionMode.OFF else cockpitStore.state.motionMode
         val textMode = if (previous == null) MotionMode.OFF else artworkMode
-        val textDuration = settings.artworkTransitionMs.toLong()
+        val textDuration = settings.artworkTransitionMs.toLong().coerceIn(500L, 5000L)
         if (previous?.title != state.title) motion.transitionMediaText(tvTitle, state.title, textMode, textDuration)
         if (previous?.subtitle != state.subtitle) motion.transitionMediaText(tvArtist, state.subtitle, textMode, textDuration)
         if (previous == null || previous.cover !== state.cover) {
             val oldAlbum = motion.artworkTarget(ivModernAlbum)
             val oldBackground = motion.artworkTarget(ivCover)
-            val oldBackgroundBitmap = (oldBackground as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            val interruptedBackdrop = if (artworkMode == MotionMode.FULL && !settings.blurMusicArtwork &&
+                !settings.showCenteredMusicArtwork && ivCover.isShown) motion.backdropSnapshot(ivCover) else null
+            val oldBackgroundBitmap = interruptedBackdrop ?: (oldBackground as? android.graphics.drawable.BitmapDrawable)?.bitmap
             ivModernAlbum.setImageBitmap(state.cover)
             updateMediaArtworkPresentation()
-            if (mode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 1450L)
+            if (artworkMode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = textDuration + 50L)
             val centered = ivModernAlbum.isShown
             val newCover = state.cover
+            if (newCover == null) softArtworkCache = null
             if (!centered && artworkMode == MotionMode.FULL && !settings.blurMusicArtwork &&
                 ivCover.isShown && oldBackgroundBitmap != null && newCover != null
             ) {
@@ -3766,15 +3800,15 @@ class MainActivity : AppCompatActivity() {
                 softArtworkCache = newCover to newSoft
                 motion.transitionBackdropArtwork(
                     ivCover, oldBackgroundBitmap, oldSoft, newCover, newSoft, artworkMode,
-                    durationMs = settings.artworkTransitionMs.toLong()
+                    durationMs = textDuration
                 )
             } else {
-                val softFocus = if (mode == MotionMode.FULL &&
+                val softFocus = if (artworkMode == MotionMode.FULL &&
                     ((centered && oldAlbum != null) ||
                         (!centered && ivCover.isShown && oldBackground != null && !settings.blurMusicArtwork))
                 ) newCover?.let(::blurAlbumBackdrop) else null
-                motion.transitionArtwork(ivModernAlbum, oldAlbum, mode, move = true, softFocus = softFocus.takeIf { centered })
-                motion.transitionArtwork(ivCover, oldBackground, mode, move = false, softFocus = softFocus.takeUnless { centered })
+                motion.transitionArtwork(ivModernAlbum, oldAlbum, artworkMode, move = true, softFocus = softFocus.takeIf { centered }, totalMs = textDuration)
+                motion.transitionArtwork(ivCover, oldBackground, artworkMode, move = false, softFocus = softFocus.takeUnless { centered }, totalMs = textDuration)
             }
         }
         if (previous == null || previous.activePackage != state.activePackage) {
@@ -3801,59 +3835,68 @@ class MainActivity : AppCompatActivity() {
         if (previous?.hasDislike != state.hasDislike) motion.animateVisibility(btnDislike, state.hasDislike, mode)
     }
 
-    private var demoCover: Bitmap? = null
-    private var demoHue = 15f
+    private var demoGeneration = 0L
+    private var demoActive = false
 
-    /**
-     * Debug-only visual QA for the 1s artwork choreography: feeds synthetic
-     * contrasting covers through the exact production transition path, so the
-     * animation can be observed and recorded without a media session/login.
-     */
+    /** Visual QA uses the normal widget renderer and restores live media state. */
     private fun runArtworkMotionDemo() {
-        // The trigger lives in the Diagnostics panel, which covers the widget:
-        // close it first, then run the choreography where it can be seen.
+        stopArtworkDemo()
+        val generation = ++demoGeneration
         commandRouter.dispatch(CockpitCommand.ClosePanels)
-        snapBackHandler.postDelayed({ startArtworkMotionDemo() }, 380L)
+        snapBackHandler.postDelayed({
+            if (generation == demoGeneration && !isDestroyed && cockpitStarted) startArtworkMotionDemo(generation)
+        }, 380L)
     }
 
-    private fun startArtworkMotionDemo() {
-        if (!musicWidgetExposed || !ivCover.isShown) {
+    private fun startArtworkMotionDemo(generation: Long) {
+        if (!musicWidgetExposed) {
             Toast.makeText(this, "Откройте сцену с музыкальным виджетом", Toast.LENGTH_SHORT).show()
             return
         }
         fun cover(hue: Float): Bitmap {
-            val w = 960
-            val h = 400
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bmp)
-            val paint = android.graphics.Paint()
+            val size = 800
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             paint.shader = android.graphics.LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(),
-                android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.55f, 0.85f)),
+                0f, 0f, size.toFloat(), size.toFloat(),
+                android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.65f, 0.85f)),
                 android.graphics.Color.HSVToColor(floatArrayOf((hue + 70f) % 360f, 0.75f, 0.30f)),
                 android.graphics.Shader.TileMode.CLAMP
             )
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
-            return bmp
+            canvas.drawColor(android.graphics.Color.BLACK)
+            canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+            paint.shader = null
+            paint.color = 0xFFE9D9B6.toInt()
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            for (radius in 60..360 step 30) canvas.drawCircle(400f, 400f, radius.toFloat(), paint)
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.textSize = 82f
+            canvas.drawText("E COUPÉ", 190f, 420f, paint)
+            return bitmap
         }
-        val old = demoCover ?: cover(demoHue)
-        demoHue = (demoHue + 130f) % 360f
-        val new = cover(demoHue)
-        demoCover = new
-        val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
-        ivCover.visibility = View.VISIBLE
-        ivCover.setImageBitmap(old)
-        val oldSoft = blurAlbumBackdrop(old)
-        val newSoft = blurAlbumBackdrop(new)
-        android.util.Log.d("C207Demo", "policyMode=$mode hue=$demoHue slow=3000ms")
-        // Same rule as production: the user's own setting, no adaptive downgrade.
-        val reviewMode = cockpitStore.state.motionMode
-        if (reviewMode == MotionMode.FULL) motionFrames.watch(refreshPeriodNs, durationMs = 3100L)
-        motion.transitionBackdropArtwork(ivCover, old, oldSoft, new, newSoft, reviewMode, durationMs = 3000L)
-        motion.transitionMediaText(tvTitle, "Демо ${demoHue.toInt()}°", mode)
-        motion.transitionMediaText(tvArtist, "Проверка анимации обложки", mode)
+        demoActive = true
+        val live = latestMedia ?: MediaUiState()
+        val first = live.copy(cover = cover(25f), title = "Демо · Amber", subtitle = "E Coupé")
+        val second = live.copy(cover = cover(205f), title = "Демо · Blue", subtitle = "E Coupé")
+        renderNativeMedia(first, instant = true)
+        snapBackHandler.postDelayed({
+            if (generation == demoGeneration && demoActive && !isDestroyed && musicWidgetExposed) {
+                renderNativeMedia(second)
+            } else if (generation == demoGeneration) stopArtworkDemo()
+        }, 350L)
+        snapBackHandler.postDelayed({
+            if (generation == demoGeneration) stopArtworkDemo()
+        }, 350L + settings.artworkTransitionMs + 900L)
     }
 
+    private fun stopArtworkDemo() {
+        demoGeneration++
+        if (!demoActive) return
+        demoActive = false
+        renderNativeMedia(latestMedia ?: MediaUiState(), instant = true)
+    }
     private fun climateLabel(value: Float?, limit: String?): String =
         limit ?: value?.let { if (it % 1f == 0f) it.toInt().toString() + "°" else "%.1f°".format(it) } ?: "—°"
 
@@ -4235,36 +4278,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (animateContent) fadeInContent(catalogGrid, uiMode)
-    }
-
-    private val dockSelectionState = HashMap<View, Boolean>()
-
-    /**
-     * Selection changes settle instead of swapping in one frame: the newly
-     * selected anchor blooms with a soft overshoot, the old one eases out.
-     */
-    private fun setDockSelected(view: View, selected: Boolean) {
-        val previous = dockSelectionState[view] ?: false
-        view.isSelected = selected
-        if (previous == selected) return
-        dockSelectionState[view] = selected
-        val mode = motionFrames.modeFor(cockpitStore.state.motionMode)
-        view.animate().cancel()
-        if (mode == MotionMode.OFF) {
-            view.scaleX = 1f
-            view.scaleY = 1f
-            return
-        }
-        if (selected) {
-            view.scaleX = 0.95f
-            view.scaleY = 0.95f
-            view.animate().scaleX(1f).scaleY(1f)
-                .setDuration(if (mode == MotionMode.FULL) 200L else 100L)
-                .setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
-                .start()
-        } else {
-            view.animate().scaleX(1f).scaleY(1f).setDuration(80L).start()
-        }
     }
 
     private fun fadeInContent(view: View, mode: MotionMode) {

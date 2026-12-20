@@ -153,6 +153,8 @@ class VirtualDisplayZoneHost(
         var lastClosedError: String? = null
         var lastPackage: String? = null
         var backPollToken = 0
+        var closeToken = 0L
+        var animatedClosePending = false
 
         init {
             container.addView(
@@ -296,6 +298,7 @@ class VirtualDisplayZoneHost(
         forceRelaunchZones: Set<String> = emptySet()
     ): Map<String, TaskPlacementResult> {
         placementSequence++
+        zones.values.forEach(::cancelAnimatedClose)
         val parentLoc = IntArray(2)
         parentContainer.getLocationOnScreen(parentLoc)
         val offsetX = parentLoc[0]
@@ -419,12 +422,16 @@ class VirtualDisplayZoneHost(
     }
 
     fun hideZone(zoneId: String) {
-        zones[zoneId]?.container?.visibility = View.GONE
+        zones[zoneId]?.let { holder ->
+            cancelAnimatedClose(holder)
+            holder.container.visibility = View.GONE
+        }
         updateBorderVisuals()
     }
 
     fun hideAll() {
         for (holder in zones.values) {
+            cancelAnimatedClose(holder)
             holder.container.visibility = View.GONE
         }
         updateBorderVisuals()
@@ -432,7 +439,9 @@ class VirtualDisplayZoneHost(
 
     fun setContainersVisible(visible: Boolean, activeZones: Set<String>) {
         for ((zoneId, holder) in zones) {
-            holder.container.visibility = if (visible && zoneId in activeZones) View.VISIBLE else View.GONE
+            val target = if (visible && zoneId in activeZones) View.VISIBLE else View.GONE
+            if (holder.container.visibility != target) cancelAnimatedClose(holder)
+            holder.container.visibility = target
         }
         updateBorderVisuals()
     }
@@ -511,6 +520,7 @@ class VirtualDisplayZoneHost(
     }
 
     private fun closeZone(holder: ZoneHolder, notify: Boolean = true) {
+        cancelAnimatedClose(holder)
         holder.backPollToken++
         holder.pendingLaunch = false
         holder.container.visibility = View.GONE
@@ -525,30 +535,36 @@ class VirtualDisplayZoneHost(
         if (notify) onZoneClosed(holder.zoneId)
     }
 
-    /**
-     * Closes a zone after a short fade/scale-out so the gesture does not cut it
-     * in a single frame. durationMs <= 0 closes immediately. If the zone is
-     * relaunched while the animation runs, the new content is kept.
-     */
+    private fun cancelAnimatedClose(holder: ZoneHolder) {
+        if (!holder.animatedClosePending) return
+        holder.animatedClosePending = false
+        holder.closeToken++
+        holder.container.animate().cancel()
+        holder.container.alpha = 1f
+        holder.container.scaleX = 1f
+        holder.container.scaleY = 1f
+    }
+
+    /** Animate only the current placement; a new request always invalidates this close. */
     fun closeZoneAnimated(zoneId: String, durationMs: Long) {
         val holder = zones[zoneId] ?: return
-        val packageAtStart = holder.activePackage
+        if (holder.container.visibility != View.VISIBLE && holder.activePackage == null) return
+        if (holder.animatedClosePending) return
         if (durationMs <= 0L) {
             closeZone(holder)
             return
         }
-        holder.container.animate().cancel()
+        val token = ++holder.closeToken
+        holder.animatedClosePending = true
         holder.container.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
             .setDuration(durationMs)
             .withEndAction {
-                holder.container.alpha = 1f
-                holder.container.scaleX = 1f
-                holder.container.scaleY = 1f
-                if (holder.activePackage == packageAtStart) closeZone(holder)
+                if (zones[zoneId] === holder && holder.animatedClosePending && holder.closeToken == token) {
+                    closeZone(holder)
+                }
             }
             .start()
     }
-
     /** Explicit close helper for temporary overlays (e.g. temporary Music cover launch). */
     fun closeZoneExplicit(zoneId: String): Boolean {
         val holder = zones[zoneId] ?: return false
@@ -713,6 +729,7 @@ class VirtualDisplayZoneHost(
 
     fun restartZoneApp(zoneId: String): Boolean {
         val holder = zones[zoneId] ?: return false
+        cancelAnimatedClose(holder)
         val pkg = holder.activePackage ?: return false
         val vdId = holder.displayId
         if (vdId <= 0) return false
@@ -746,6 +763,7 @@ class VirtualDisplayZoneHost(
         val toRemove = zones.keys.filter { it !in keepZones }
         for (zoneId in toRemove) {
             val holder = zones.remove(zoneId) ?: continue
+            cancelAnimatedClose(holder)
             holder.backPollToken++
             runCatching { holder.virtualDisplay?.release() }
             holder.virtualDisplay = null
@@ -762,6 +780,7 @@ class VirtualDisplayZoneHost(
 
     fun release() {
         for (holder in zones.values) {
+            cancelAnimatedClose(holder)
             holder.backPollToken++
             runCatching { holder.virtualDisplay?.release() }
             holder.virtualDisplay = null

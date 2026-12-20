@@ -425,7 +425,7 @@ class CockpitThemeEngine(root: View) {
         StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), metal(p, radius, accent))
             addState(intArrayOf(android.R.attr.state_focused), focusSurface(p, accent, radius))
-            addState(intArrayOf(android.R.attr.state_selected), if (dock) dockMarker(p, accent) else metal(p, radius, accent))
+            addState(intArrayOf(android.R.attr.state_selected), if (dock) dockMarker(accent) else metal(p, radius, accent))
             addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
         }
 
@@ -472,25 +472,12 @@ class CockpitThemeEngine(root: View) {
         return LayerDrawable(arrayOf(trim, surface)).apply { setLayerInset(1, 1, 1, 1, 1) }
     }
 
-    private fun dockMarker(p: CockpitPalette, accent: Int): Drawable {
-        val fill = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
+    // The moving underline is drawn once above the dock; the selected tile
+    // keeps only its quiet material tint.
+    private fun dockMarker(accent: Int): Drawable =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
             ColorUtils.setAlphaComponent(accent, 29), ColorUtils.setAlphaComponent(accent, 3)
         )).apply { cornerRadius = 14f }
-        val glow = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
-            Color.TRANSPARENT, ColorUtils.setAlphaComponent(accent, 112), Color.TRANSPARENT
-        ))
-        val line = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
-            Color.TRANSPARENT, ColorUtils.blendARGB(accent, p.primary, 0.48f), Color.TRANSPARENT
-        ))
-        return LayerDrawable(arrayOf(fill, glow, line)).apply {
-            for (index in 1..2) {
-                setLayerSize(index, if (index == 1) 166 else 138, if (index == 1) 6 else 2)
-                setLayerGravity(index, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
-                setLayerInsetBottom(index, if (index == 1) 1 else 3)
-            }
-        }
-    }
-
     private fun rim(radius: Float, accent: Int): Drawable = GradientDrawable().apply {
         cornerRadius = radius
         setColor(Color.TRANSPARENT)

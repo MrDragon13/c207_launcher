@@ -48,6 +48,17 @@ class DriveSettingsTest {
     }
 
     @Test
+    fun artworkDurationPersistsAndClampsLegacyValues() {
+        for (ms in listOf(500, 1400, 2000, 5000)) {
+            val settings = DriveSettings(artworkTransitionMs = ms)
+            assertEquals(ms, DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(settings)).artworkTransitionMs)
+        }
+        assertEquals(500, DriveSettingsCodec.fromJson("""{"artworkTransitionMs":10}""").artworkTransitionMs)
+        assertEquals(5000, DriveSettingsCodec.fromJson("""{"artworkTransitionMs":9000}""").artworkTransitionMs)
+        assertEquals(1400, DriveSettingsCodec.fromJson("{}").artworkTransitionMs)
+    }
+
+    @Test
     fun swappedZonesKeepTheirContentAndWidthAfterReload() {
         val city = BuiltInProfiles.ID_CITY_70_30
         val settings = DriveSettings().withSceneContent(
