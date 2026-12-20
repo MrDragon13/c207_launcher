@@ -4339,7 +4339,16 @@ class MainActivity : AppCompatActivity() {
             pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
         }
         // Compact sculpted semantic status pills (active bronze / warning amber / danger red).
+        val enginePill: Pair<String, Int>? = when {
+            status.ignitionState == "CRANK" -> "Запуск" to 2
+            (status.rpm ?: 0) > 150 -> "Двигатель" to 1
+            status.ignitionState == "ON" -> "Зажигание" to 1
+            status.ignitionState == "ACC" -> "ACC" to 1
+            status.ignitionState == "OFF" -> "Выкл." to 1
+            else -> null
+        }
         val statusSlots = listOfNotNull(
+            enginePill,
             ("Ручник" to 1).takeIf { status.parkGear == true },
             ("Ремень" to 2).takeIf { status.seatbeltAlert == true },
             ("Вод. дверь" to 3).takeIf { status.driverDoorOpen == true },
@@ -4398,23 +4407,9 @@ class MainActivity : AppCompatActivity() {
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
 
         val clim = verifiedClim
-        val statusLabel = when {
-            status.ignitionState == "CRANK" -> "Запуск"
-            (status.rpm ?: 0) > 150 -> "Двигатель"
-            status.ignitionState == "ON" -> "Зажигание"
-            status.ignitionState == "ACC" -> "ACC"
-            status.ignitionState == "OFF" -> "Выкл."
-            else -> null
-        }
-        if (statusLabel != null) {
-            tvVehicleStatus.text = statusLabel
-            tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_muted))
-            motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
-        } else {
-            tvVehicleStatus.text = "Нет данных автомобиля"
-            tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_muted))
-            motion.toggleNative(tvVehicleStatus, !hasAnyCarData, metricMode, 150L)
-        }
+        tvVehicleStatus.text = "Нет данных автомобиля"
+        tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_muted))
+        motion.toggleNative(tvVehicleStatus, !hasAnyCarData, metricMode, 150L)
         motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), clim != null, metricMode, 180L)
         if (clim != null) {
             updateClimateText(tvClimateTempLeft, climateLabel(clim.leftTempC, clim.leftLimit))

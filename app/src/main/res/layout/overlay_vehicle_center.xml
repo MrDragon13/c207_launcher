@@ -49,7 +49,8 @@
                 android:letterSpacing="0.02"
                 android:text="Нет данных автомобиля"
                 android:textColor="@color/ecoupe_text_muted"
-                android:textSize="19px" />
+                android:textSize="19px"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Semantic status pills utilizing the wide top header space -->
