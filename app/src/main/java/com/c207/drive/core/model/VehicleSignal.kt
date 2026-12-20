@@ -71,6 +71,7 @@ data class VehicleState(
     val fuelPercent: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_fuel_decoder"),
     val coolantTempC: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_coolant_decoder"),
     val outsideTempC: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_outside_temp_decoder"),
+    val odometerKm: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_odometer_decoder"),
     val batteryVoltage: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_voltage_decoder"),
     val gearLabel: VehicleSignal<String> = VehicleSignal.unavailable("no_can_gear_decoder"),
     val climate: VehicleSignal<ClimateState> = VehicleSignal.unavailable("no_air_data_decoder"),

@@ -15,6 +15,7 @@ data class VehicleStatus(
     val outsideMuted: Boolean = false,
     val coolantTempC: Int? = null,
     val outsideTempC: Float? = null,
+    val odometerKm: Float? = null,
     val batteryVoltage: Float? = null,
     val gearLabel: String? = null,
     val fuelPercent: Int? = null,
@@ -48,7 +49,7 @@ data class VehicleStatus(
 
     val hasCarReadings: Boolean
         get() = displayRpm != null || (displaySpeed != null && !speedFromGps) ||
-            coolantTempC != null || outsideTempC != null || batteryVoltage != null ||
+            coolantTempC != null || outsideTempC != null || odometerKm != null || batteryVoltage != null ||
             gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null ||
             lowBeam != null || highBeam != null || frontFogOn != null || rearFogOn != null ||
             parkGear != null || seatbeltAlert != null || driverDoorOpen != null ||
@@ -70,6 +71,7 @@ data class VehicleStatus(
                 ((state.speedKmh.value ?: 0) > 0 || nowMs - state.speedKmh.observedAtElapsedMs >= VehicleStateRepository.DISPLAY_DIM_MS),
             rpmMuted = state.rpm.quality == com.c207.drive.core.model.SignalQuality.STALE && nowMs - state.rpm.observedAtElapsedMs >= VehicleStateRepository.DISPLAY_DIM_MS,
             outsideMuted = state.outsideTempC.quality == com.c207.drive.core.model.SignalQuality.STALE && nowMs - state.outsideTempC.observedAtElapsedMs >= VehicleStateRepository.DISPLAY_DIM_MS,
+            odometerKm = state.odometerKm.value.takeIf { state.odometerKm.isUsable() },
             batteryVoltage = state.batteryVoltage.value.takeIf { state.batteryVoltage.isUsable() },
             gearLabel = state.gearLabel.value.takeIf { state.gearLabel.isUsable() },
             fuelPercent = state.fuelPercent.value.takeIf { state.fuelPercent.isUsable() },

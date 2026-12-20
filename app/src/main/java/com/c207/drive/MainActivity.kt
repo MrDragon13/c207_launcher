@@ -4407,9 +4407,23 @@ class MainActivity : AppCompatActivity() {
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
 
         val clim = verifiedClim
-        tvVehicleStatus.text = "Нет данных автомобиля"
-        tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_muted))
-        motion.toggleNative(tvVehicleStatus, !hasAnyCarData, metricMode, 150L)
+        val odoText = status.odometerKm?.let { km ->
+            val whole = kotlin.math.round(km).toLong()
+            "%,d км".format(java.util.Locale.US, whole).replace(',', ' ')
+        }
+        when {
+            !hasAnyCarData -> {
+                tvVehicleStatus.text = "Нет данных автомобиля"
+                motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
+            }
+            odoText != null -> {
+                tvVehicleStatus.text = odoText
+                motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
+            }
+            else -> {
+                motion.toggleNative(tvVehicleStatus, false, metricMode, 150L)
+            }
+        }
         motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), clim != null, metricMode, 180L)
         if (clim != null) {
             updateClimateText(tvClimateTempLeft, climateLabel(clim.leftTempC, clim.leftLimit))

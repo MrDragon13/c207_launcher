@@ -244,7 +244,8 @@ class VehicleStateRepository(
                 gasPedalPercent = applyIfNotValid(state.gasPedalPercent, kotlin.math.round(reading.gasPedalRaw * 100f / 255f).toInt().coerceIn(0, 100))
             )
             is RawCanC207Decoder.Reading.OutsideTemp -> state.copy(
-                outsideTempC = applyIfNotValid(state.outsideTempC, reading.tempC)
+                outsideTempC = applyIfNotValid(state.outsideTempC, reading.tempC),
+                odometerKm = applyIfNotValid(state.odometerKm, reading.odometerKm, verified = true)
             )
             is RawCanC207Decoder.Reading.WheelSpeeds -> {
                 if (canSpeed.quality != SignalQuality.VALID) {
@@ -277,6 +278,7 @@ class VehicleStateRepository(
             gearLabel = cached(Ntg45TelemetrySanitizer.sanitizeGearLabel(snapshot.gearLabel), state.gearLabel),
             rpm = cached(snapshot.rpm?.let(BroadcastSanitizer::sanitizeRpm), state.rpm),
             outsideTempC = cached(Ntg45TelemetrySanitizer.sanitizeOutsideTempC(snapshot.outsideTempC), state.outsideTempC),
+            odometerKm = cached(snapshot.odometerKm?.takeIf { it.isFinite() && it in 0f..2_000_000f }, state.odometerKm),
             coolantTempC = cached(Ntg45TelemetrySanitizer.sanitizeCoolantTempC(snapshot.coolantTempC), state.coolantTempC),
             batteryVoltage = cached(Ntg45TelemetrySanitizer.sanitizeBatteryVoltage(snapshot.batteryVoltage), state.batteryVoltage),
             fuelPercent = cached(snapshot.fuelPercent?.takeIf { it in 0..100 }, state.fuelPercent),

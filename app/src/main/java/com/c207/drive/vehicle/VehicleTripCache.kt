@@ -52,6 +52,7 @@ class VehicleTripCache(context: Context) {
             if (!status.speedFromGps) add("speed", status.speed)
             add("rpm", status.rpm)
             add("outside", status.outsideTempC)
+            add("odo", status.odometerKm)
             add("coolant", status.coolantTempC)
             add("voltage", status.batteryVoltage)
             add("fuel", status.fuelPercent)
@@ -119,7 +120,7 @@ class VehicleTripCache(context: Context) {
             ) else null
             repo.restoreSnapshot(VehicleStatus(
                 speed = int("speed"), speedFromGps = false, rpm = int("rpm"), gearLabel = map["gear"],
-                outsideTempC = float("outside"), coolantTempC = int("coolant"), batteryVoltage = float("voltage"),
+                outsideTempC = float("outside"), odometerKm = float("odo"), coolantTempC = int("coolant"), batteryVoltage = float("voltage"),
                 fuelPercent = int("fuel"), rangeKm = int("range"), parkGear = bool("park"), seatbeltAlert = bool("beltAlert"),
                 driverDoorOpen = bool("doorDriver"), passengerDoorOpen = bool("doorPass"), hoodOpen = bool("hood"), trunkOpen = bool("trunk"),
                 smallLight = bool("lights"), lowBeam = bool("lowBeam"), highBeam = bool("highBeam"),

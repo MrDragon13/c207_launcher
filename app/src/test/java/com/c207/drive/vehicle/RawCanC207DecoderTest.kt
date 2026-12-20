@@ -105,6 +105,7 @@ class RawCanC207DecoderTest {
         val state = repo.onRawCanFrame(0x203, bytes(0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0xc0, 0x00))
 
         assertEquals(3.5f, state.outsideTempC.value)
+        assertEquals(120699.1f, state.odometerKm.value!!, 0.05f)
         assertEquals(100, state.fuelPercent.value) // 0x10c.b1 = 66 L full tank
         assertEquals(14.8f, state.batteryVoltage.value!!, 0.01f)
         assertEquals(true, state.doorPassenger.value)
@@ -113,6 +114,7 @@ class RawCanC207DecoderTest {
         val status = VehicleStatus.from(state, 2000L)
         assertTrue(status.hasCarReadings)
         assertEquals(3.5f, status.outsideTempC)
+        assertEquals(120699.1f, status.odometerKm!!, 0.05f)
         assertEquals(100, status.fuelPercent)
         assertEquals(14.8f, status.batteryVoltage!!, 0.01f)
         assertEquals(true, status.passengerDoorOpen)
