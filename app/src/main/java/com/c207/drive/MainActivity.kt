@@ -342,11 +342,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMetricFuel: TextView
     private lateinit var tvMetricRange: TextView
     private lateinit var tvVehicleBadges: TextView
+    private lateinit var vehiclePillRow: LinearLayout
     private lateinit var ivCarLightsLow: ImageView
     private lateinit var ivCarDoorDriver: ImageView
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
     private var lastCarLightsAlpha = -1f
     private var lastCarDoorAlpha = -1f
+    private var lastVehiclePillKey = ""
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
     private lateinit var tvClimateModes: TextView
@@ -1052,6 +1054,7 @@ class MainActivity : AppCompatActivity() {
         tvMetricFuel = findViewById(R.id.tvMetricFuel)
         tvMetricRange = findViewById(R.id.tvMetricRange)
         tvVehicleBadges = findViewById(R.id.tvVehicleBadges)
+        vehiclePillRow = findViewById(R.id.vehiclePillRow)
         ivCarLightsLow = findViewById(R.id.ivCarLightsLow)
         ivCarDoorDriver = findViewById(R.id.ivCarDoorDriver)
         carTelemetryOverlay = findViewById(R.id.carTelemetryOverlay)
@@ -4272,29 +4275,46 @@ class MainActivity : AppCompatActivity() {
             tvZone3ClimStatus.text = flags
             pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
         }
-        val lighting = listOfNotNull(
-            "Дальний".takeIf { status.highBeam == true },
-            "Ближний".takeIf { status.lowBeam == true },
-            "ПТФ".takeIf { status.frontFogOn == true },
-            "ЗПТФ".takeIf { status.rearFogOn == true },
-            "Автодальний".takeIf { status.autoHighBeam == true },
-            "←".takeIf { status.leftTurn == true },
-            "→".takeIf { status.rightTurn == true }
-        ).joinToString("  ·  ")
-        val steerTxt = status.steeringAngleDeg?.takeIf { kotlin.math.abs(it) >= 1f }?.let { "Руль %.0f°".format(it) }
-        val gasTxt = status.gasPedalPercent?.takeIf { it > 0 }?.let { "Газ $it%" }
-        val badges = listOfNotNull(
-            "Ручник".takeIf { status.parkGear == true },
-            "Ремень".takeIf { status.seatbeltAlert == true },
-            "Дверь водителя".takeIf { status.driverDoorOpen == true },
-            "Дверь пассажира".takeIf { status.passengerDoorOpen == true },
-            steerTxt,
-            gasTxt,
-            lighting.takeIf { it.isNotBlank() }
-        ).joinToString("  ·  ")
+        val pillItems = listOfNotNull(
+            ("Ручник" to false).takeIf { status.parkGear == true },
+            ("Ремень" to true).takeIf { status.seatbeltAlert == true },
+            ("Вод. дверь" to true).takeIf { status.driverDoorOpen == true },
+            ("Пасс. дверь" to true).takeIf { status.passengerDoorOpen == true },
+            ("Дальний" to false).takeIf { status.highBeam == true },
+            ("Ближний" to false).takeIf { status.lowBeam == true },
+            ("ПТФ" to false).takeIf { status.frontFogOn == true },
+            ("ЗПТФ" to false).takeIf { status.rearFogOn == true },
+            ("←" to true).takeIf { status.leftTurn == true },
+            ("→" to true).takeIf { status.rightTurn == true },
+            status.steeringAngleDeg?.takeIf { kotlin.math.abs(it) >= 1f }?.let { "Руль %.0f°".format(it) to false },
+            status.gasPedalPercent?.takeIf { it > 0 }?.let { "Газ $it%" to false }
+        )
+        val badges = pillItems.joinToString("  ·  ") { it.first }
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
-        tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
+        val pillKey = pillItems.joinToString("|") { "${it.first}:${it.second}" }
+        if (pillKey != lastVehiclePillKey) {
+            lastVehiclePillKey = pillKey
+            vehiclePillRow.removeAllViews()
+            val accentColor = themeEngine.styledColor("accent", getColor(R.color.accent_amber))
+            for ((idx, item) in pillItems.withIndex()) {
+                val (label, isAlert) = item
+                val chip = TextView(this).apply {
+                    text = label
+                    setTextColor(if (isAlert) 0xFFE59B4D.toInt() else accentColor)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f)
+                    includeFontPadding = false
+                    letterSpacing = 0.03f
+                    setPadding(20, 9, 20, 9)
+                    setBackgroundResource(R.drawable.bg_vehicle_pill)
+                }
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idx > 0) marginStart = 12 }
+                vehiclePillRow.addView(chip, lp)
+            }
+        }
         val targetLightsAlpha = if (status.lowBeam == true || status.highBeam == true) 1f else 0f
         if (targetLightsAlpha != lastCarLightsAlpha) {
             lastCarLightsAlpha = targetLightsAlpha
@@ -4361,8 +4381,8 @@ class MainActivity : AppCompatActivity() {
                 val position = visibleMetrics.indexOf(field).coerceAtLeast(0)
                 val row = field.parent as View
                 val params = row.layoutParams as android.widget.GridLayout.LayoutParams
-                params.rowSpec = android.widget.GridLayout.spec(position / 2)
-                params.columnSpec = android.widget.GridLayout.spec(position % 2, 1f)
+                params.rowSpec = android.widget.GridLayout.spec(0)
+                params.columnSpec = android.widget.GridLayout.spec(position, 1f)
                 row.layoutParams = params
                 if (row.visibility == View.VISIBLE) motion.layoutMotion.move(row, metricBefore[field], metricMode, 180L, resize = false)
                 else motion.layoutMotion.cancel(row)
