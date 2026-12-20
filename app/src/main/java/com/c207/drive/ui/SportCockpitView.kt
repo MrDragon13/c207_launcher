@@ -42,6 +42,7 @@ class SportCockpitView @JvmOverloads constructor(
     private val metricLabels = Array(4) { "" }
     private var speedLabel = "—"
     private var gearLabel = "—"
+    private var rpmValueLabel = "—"
     private var rpmLabel = "— об/мин"
     private var gasLabel = ""
     private val digitLabels = Array(8) { it.toString() }
@@ -101,6 +102,11 @@ class SportCockpitView @JvmOverloads constructor(
         cubicTo(460f, 157f, 520f, 242f, 637f, 270f)
         cubicTo(723f, 289f, 823f, 271f, 898f, 274f)
     }
+    private val metricsShelf = Path().apply {
+        moveTo(26f, 496f)
+        cubicTo(30f, 444f, 62f, 417f, 122f, 416f)
+        lineTo(862f, 416f)
+    }
     private val innerBody = Path().apply {
         addPath(innerWave)
         lineTo(900f, 530f)
@@ -142,8 +148,8 @@ class SportCockpitView @JvmOverloads constructor(
             tickPoints[j + 3] = point[1] + ny * extent
             if (i % 10 == 0) {
                 val digit = i / 10 * 2
-                labels[digit] = point[0] + nx * 30f
-                labels[digit + 1] = point[1] + ny * 30f + 7f
+                labels[digit] = point[0] + nx * 27f
+                labels[digit + 1] = point[1] + ny * 27f + 9f
             }
         }
         measure.getSegment(length * 6f / 7f, length, redPath, true)
@@ -174,6 +180,7 @@ class SportCockpitView @JvmOverloads constructor(
         readings = next
         speedLabel = speed?.toString() ?: "—"
         gearLabel = gear ?: "—"
+        rpmValueLabel = rpm?.toString() ?: "—"
         rpmLabel = rpm?.let { "$it об/мин" } ?: "— об/мин"
         gasLabel = gas?.let { "Газ $it%" }.orEmpty()
         visibleMetrics = listOfNotNull(Metric.COOLANT.takeIf { coolant != null },
@@ -270,27 +277,31 @@ class SportCockpitView @JvmOverloads constructor(
         c.drawPath(innerBody, paint)
         paint.shader = null
 
-        // Refined beveled rim with subtle champagne crest highlight.
+        // Refined beveled rim with warm champagne crest highlight peaking around 2–5.
         val rim = LinearGradient(25f, 440f, 830f, 33f,
-            intArrayOf(0x00000000, color(accent, 96), ColorUtils.blendARGB(accent, Color.WHITE, .42f), color(accent, 52)),
-            floatArrayOf(0f, .24f, .58f, 1f), Shader.TileMode.CLAMP)
-        stroke(c, outerRidge, color(accent, 7), 12f)
-        stroke(c, outerRidge, color(accent, 14), 6f)
-        stroke(c, outerRidge, color(Color.BLACK, 52), 2.1f)
-        stroke(c, outerRidge, Color.WHITE, 1.4f, rim)
-        stroke(c, innerWave, color(Color.BLACK, 64), 4.5f)
-        stroke(c, innerWave, color(accent, 22), 2.8f)
-        stroke(c, innerWave, Color.WHITE, 1.25f, LinearGradient(15f, 425f, 865f, 220f,
-            intArrayOf(0x00FFFFFF, color(accent, 155), color(accent, 34)),
-            floatArrayOf(0f, .58f, 1f), Shader.TileMode.CLAMP))
+            intArrayOf(0x00000000, color(accent, 145), ColorUtils.blendARGB(accent, Color.WHITE, .62f), color(accent, 90)),
+            floatArrayOf(0f, .24f, .54f, 1f), Shader.TileMode.CLAMP)
+        stroke(c, outerRidge, color(accent, 13), 16f)
+        stroke(c, outerRidge, color(accent, 28), 7f)
+        stroke(c, outerRidge, color(Color.BLACK, 55), 2.1f)
+        stroke(c, outerRidge, Color.WHITE, 1.85f, rim)
+        stroke(c, innerWave, color(Color.BLACK, 60), 4.5f)
+        stroke(c, innerWave, color(accent, 32), 3.4f)
+        stroke(c, innerWave, Color.WHITE, 1.55f, LinearGradient(15f, 425f, 865f, 220f,
+            intArrayOf(0x00FFFFFF, color(accent, 195), color(accent, 52)),
+            floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP))
+        stroke(c, metricsShelf, color(accent, 18), 5f)
+        stroke(c, metricsShelf, Color.WHITE, 1.35f, LinearGradient(26f, 496f, 862f, 416f,
+            intArrayOf(0x00FFFFFF, color(accent, 165), color(accent, 110), 0x00FFFFFF),
+            floatArrayOf(0f, .16f, .78f, 1f), Shader.TileMode.CLAMP))
 
-        stroke(c, tach, color(Color.BLACK, 130), 20f, cap = Paint.Cap.BUTT)
-        stroke(c, tach, color(accent, 48), 18.5f, cap = Paint.Cap.BUTT)
-        stroke(c, tach, if (day) 0xff9a938b.toInt() else 0xff292725.toInt(), 17f, cap = Paint.Cap.BUTT)
-        stroke(c, tach, Color.WHITE, 16f, LinearGradient(0f, 80f, 0f, 270f,
+        stroke(c, tach, color(Color.BLACK, 120), 17f, cap = Paint.Cap.BUTT)
+        stroke(c, tach, color(accent, 42), 15.5f, cap = Paint.Cap.BUTT)
+        stroke(c, tach, if (day) 0xff9a938b.toInt() else 0xff292725.toInt(), 14f, cap = Paint.Cap.BUTT)
+        stroke(c, tach, Color.WHITE, 13.5f, LinearGradient(0f, 80f, 0f, 270f,
             intArrayOf(if (day) 0xffaaa29a.toInt() else 0xff44403a.toInt(),
                 if (day) 0xffd9d2c8.toInt() else 0xff18191b.toInt()), null, Shader.TileMode.CLAMP), Paint.Cap.BUTT)
-        stroke(c, redPath, color(redline, 138), 16f, cap = Paint.Cap.BUTT)
+        stroke(c, redPath, color(redline, 148), 13.5f, cap = Paint.Cap.BUTT)
         // Smooth multi-edge alpha feather so the sculpted housing dissolves organically.
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
@@ -344,25 +355,28 @@ class SportCockpitView @JvmOverloads constructor(
             activePath.rewind()
             measure.getSegment(0f, minOf(end, redStart), activePath, true)
             val alpha = if (readings.rpmStale) 120 else 255
-            stroke(c, activePath, color(accent, alpha / 8), 22f, cap = Paint.Cap.BUTT)
-            stroke(c, activePath, color(Color.BLACK, (alpha * 0.55f).toInt()), 17.5f, cap = Paint.Cap.BUTT)
-            stroke(c, activePath, color(Color.WHITE, alpha), 16f, metal, Paint.Cap.BUTT)
+            stroke(c, activePath, color(accent, alpha / 5), 32f, cap = Paint.Cap.BUTT)
+            stroke(c, activePath, color(accent, alpha / 3), 21f, cap = Paint.Cap.BUTT)
+            stroke(c, activePath, color(Color.WHITE, alpha), 13.5f, metal, Paint.Cap.BUTT)
             val layer = c.save()
-            c.translate(0f, -3.5f)
-            stroke(c, activePath, color(ColorUtils.blendARGB(accent, Color.WHITE, .62f), alpha), 1.5f, cap = Paint.Cap.BUTT)
+            c.translate(0f, -3.0f)
+            stroke(c, activePath, color(ColorUtils.blendARGB(accent, Color.WHITE, .75f), alpha), 1.8f, cap = Paint.Cap.BUTT)
             c.restoreToCount(layer)
             if (end > redStart) {
                 activePath.rewind()
                 measure.getSegment(redStart, end, activePath, true)
-                stroke(c, activePath, color(Color.WHITE, alpha), 16f, redMetal, Paint.Cap.BUTT)
+                stroke(c, activePath, color(Color.WHITE, alpha), 13.5f, redMetal, Paint.Cap.BUTT)
             }
             measure.getPosTan(end, point, tangent)
+            paint.style = Paint.Style.FILL
+            paint.color = color(0xfffcecd2.toInt(), alpha / 4)
+            c.drawCircle(point[0], point[1], 14f, paint)
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 3.2f
+            paint.strokeWidth = 3.6f
             paint.strokeCap = Paint.Cap.ROUND
-            paint.color = color(0xffffefcf.toInt(), alpha)
-            c.drawLine(point[0] - tangent[1] * 9f, point[1] + tangent[0] * 9f,
-                point[0] + tangent[1] * 17f, point[1] - tangent[0] * 17f, paint)
+            paint.color = color(0xfffff5e2.toInt(), alpha)
+            c.drawLine(point[0] - tangent[1] * 8f, point[1] + tangent[0] * 8f,
+                point[0] + tangent[1] * 14f, point[1] - tangent[0] * 14f, paint)
         }
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.BUTT
@@ -375,7 +389,7 @@ class SportCockpitView @JvmOverloads constructor(
             }
             c.drawLines(tickPoints, i * 4, 4, paint)
         }
-        for (i in 0..7) label(c, digitLabels[i], labels[i * 2], labels[i * 2 + 1], 28f,
+        for (i in 0..7) label(c, digitLabels[i], labels[i * 2], labels[i * 2 + 1], 32f,
             if (i >= 6) redline else primary, bold)
     }
 
@@ -389,7 +403,12 @@ class SportCockpitView @JvmOverloads constructor(
         paint.color = color(accent, 95)
         c.drawLine(413f, 213f, 399f, 316f, paint)
         label(c, gearLabel, 481f, 288f, 75f, accent, sport)
-        label(c, rpmLabel, 726f, 217f, 31f, color(primary, if (s.rpmStale) 140 else 255), bold)
+        val rpmAlpha = if (s.rpmStale) 140 else 255
+        type.textAlign = Paint.Align.RIGHT
+        label(c, rpmValueLabel, 712f, 217f, 34f, color(primary, rpmAlpha), sport)
+        type.textAlign = Paint.Align.LEFT
+        label(c, " об/мин", 718f, 217f, 26f, color(secondary, rpmAlpha), normal)
+        type.textAlign = Paint.Align.CENTER
     }
 
     private fun drawGas(c: Canvas) {
@@ -404,17 +423,17 @@ class SportCockpitView @JvmOverloads constructor(
         c.drawRoundRect(gasBox, 25f, 25f, paint)
         label(c, gasLabel, 130f, 383f, 27f, primary, bold)
         paint.style = Paint.Style.FILL
-        paint.color = if (day) 0x44332B27 else 0xff272726.toInt()
-        c.drawRoundRect(gasTrack, gasTrack.height() / 2, gasTrack.height() / 2, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.2f
-        paint.color = color(accent, 90)
+        paint.color = if (day) 0x3C332B27 else 0xff222221.toInt()
         c.drawRoundRect(gasTrack, gasTrack.height() / 2, gasTrack.height() / 2, paint)
         val progress = gasMotion.value.coerceIn(0f, 1f)
         if (progress > 0f) {
-            val save = c.save()
-            c.clipRect(gasTrack.left, gasTrack.top, gasTrack.left + gasTrack.width() * progress, gasTrack.bottom)
+            val fillRight = gasTrack.left + gasTrack.width() * progress
             paint.style = Paint.Style.FILL
+            paint.color = color(accent, 34)
+            c.drawRoundRect(gasTrack.left - 3f, gasTrack.top - 4f, fillRight + 3f, gasTrack.bottom + 4f,
+                gasTrack.height(), gasTrack.height(), paint)
+            val save = c.save()
+            c.clipRect(gasTrack.left, gasTrack.top, fillRight, gasTrack.bottom)
             paint.color = Color.WHITE
             paint.shader = gasMetal
             c.drawRoundRect(gasTrack, gasTrack.height() / 2, gasTrack.height() / 2, paint)

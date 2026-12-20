@@ -80,6 +80,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="58"
+            android:clipChildren="false"
             android:orientation="vertical"
             android:paddingEnd="8px">
 
@@ -91,7 +92,10 @@
                 android:layout_weight="1"
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter"
-                android:src="@drawable/navigation_e_coupe" />
+                android:scaleX="1.10"
+                android:scaleY="1.10"
+                android:src="@drawable/navigation_e_coupe"
+                android:translationY="8px" />
 
             <com.c207.drive.ui.CarTelemetryOverlayView
                 android:id="@+id/carTelemetryOverlay"
