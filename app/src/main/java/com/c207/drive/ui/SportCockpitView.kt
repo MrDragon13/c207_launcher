@@ -59,7 +59,8 @@ class SportCockpitView @JvmOverloads constructor(
     private val coolantMotion = InstrumentMotion(8f)
     private val voltageMotion = InstrumentMotion(8f)
     private val fuelMotion = InstrumentMotion(8f)
-    private val meters = listOf(rpmMotion, gasMotion, coolantMotion, voltageMotion, fuelMotion)
+    private val rangeMotion = InstrumentMotion(8f)
+    private val meters = listOf(rpmMotion, gasMotion, coolantMotion, voltageMotion, fuelMotion, rangeMotion)
 
     private val material = InstrumentTexture.get(context.resources)
     private val textureSource = Rect(0, 0, material.width, material.height / 2)
@@ -196,6 +197,7 @@ class SportCockpitView @JvmOverloads constructor(
         coolantMotion.retarget(coolant?.div(120f)?.coerceIn(0f, 1f), animate)
         voltageMotion.retarget(voltage?.let { ((it - 9f) / 7f).coerceIn(0f, 1f) }, animate)
         fuelMotion.retarget(fuel?.coerceIn(0, 100)?.div(100f), animate)
+        rangeMotion.retarget(range?.div(700f)?.coerceIn(0f, 1f), animate)
         contentDescription = listOfNotNull(
             speed?.let { "$it км/ч" }, rpm?.let { "$it об/мин" }, gear?.let { "Передача $it" },
             gas?.let { "Газ $it%" }, coolant?.let { "ОЖ $it °C" }, voltage?.let { "АКБ $it В" },
@@ -446,10 +448,12 @@ class SportCockpitView @JvmOverloads constructor(
         val s = readings
         val visible = visibleMetrics
         if (visible.isEmpty()) return
-        val slotWidth = 848f / visible.size
+        val startX = if (visible.size == 4) 48f else 32f
+        val totalWidth = if (visible.size == 4) 822f else 848f
+        val slotWidth = totalWidth / visible.size
         val y = if (s.gas != null) 450f else 420f
         visible.forEachIndexed { index, metric ->
-            val left = 32f + index * slotWidth
+            val left = startX + index * slotWidth
             if (index > 0) {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 1.3f
@@ -458,40 +462,40 @@ class SportCockpitView @JvmOverloads constructor(
             }
             val value = metricLabels[metric.ordinal]
             val warning = (metric == Metric.BATTERY && s.voltage!! < 12f) ||
-                (metric == Metric.FUEL && s.fuel!! <= 15)
+                (metric == Metric.FUEL && s.fuel!! <= 15) ||
+                (metric == Metric.RANGE && s.range != null && s.range <= 80)
             val tint = if (warning) 0xffe6ad58.toInt() else primary
-            val iconX = left + slotWidth * .19f
+            val iconX = left + slotWidth * .20f
             drawMetricIcon(c, metric, iconX, y + 3f, tint)
-            label(c, value, left + slotWidth * .60f, y + 14f,
-                if (visible.size == 4) 27f else 34f, tint, bold)
+            label(c, value, left + slotWidth * .62f, y + 14f,
+                if (visible.size == 4) 26f else 34f, tint, bold)
             val progress = when(metric) {
                 Metric.COOLANT -> coolantMotion.value
                 Metric.BATTERY -> voltageMotion.value
                 Metric.FUEL -> fuelMotion.value
-                Metric.RANGE -> null
+                Metric.RANGE -> rangeMotion.value
             }
-            if (progress != null) {
-                val bx = left + 22f
-                val bw = slotWidth - 44f
-                val by = y + 43f
-                // A sculpted angled end follows the diagonal Performance trim.
-                barPath.rewind()
-                barPath.moveTo(bx, by + 13f)
-                barPath.lineTo(bx + 12f, by)
-                barPath.lineTo(bx + bw, by)
-                barPath.lineTo(bx + bw - 12f, by + 13f)
-                barPath.close()
-                fill(c, barPath, if (day) 0x55655C52 else 0xff2a2926.toInt())
-                val save = c.save()
-                c.clipRect(bx, by, bx + bw * progress.coerceIn(0f, 1f), by + 13f)
-                paint.style = Paint.Style.FILL
-                paint.color = if (warning) tint else Color.WHITE
-                paint.shader = if (warning) null else metricMetal
-                c.drawPath(barPath, paint)
-                paint.shader = null
-                c.restoreToCount(save)
-                stroke(c, barPath, color(accent, 115), 1.2f)
-            }
+            val pad = if (visible.size == 4) 16f else 22f
+            val bx = left + pad
+            val bw = slotWidth - pad * 2f
+            val by = y + 43f
+            // A sculpted angled end follows the diagonal Performance trim.
+            barPath.rewind()
+            barPath.moveTo(bx, by + 13f)
+            barPath.lineTo(bx + 12f, by)
+            barPath.lineTo(bx + bw, by)
+            barPath.lineTo(bx + bw - 12f, by + 13f)
+            barPath.close()
+            fill(c, barPath, if (day) 0x55655C52 else 0xff2a2926.toInt())
+            val save = c.save()
+            c.clipRect(bx, by, bx + bw * progress.coerceIn(0f, 1f), by + 13f)
+            paint.style = Paint.Style.FILL
+            paint.color = if (warning) tint else Color.WHITE
+            paint.shader = if (warning) null else metricMetal
+            c.drawPath(barPath, paint)
+            paint.shader = null
+            c.restoreToCount(save)
+            stroke(c, barPath, color(accent, 115), 1.2f)
         }
     }
 
