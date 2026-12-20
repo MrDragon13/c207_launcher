@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="18px" />
+    <gradient
+        android:angle="315"
+        android:startColor="#D1282724"
+        android:endColor="#EB191A1A" />
+    <stroke android:width="1px" android:color="@color/ecoupe_glass_border" />
+</shape>

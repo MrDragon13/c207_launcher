@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark Luxury Automotive Cockpit / Maybach-MBUX Design Tokens -->
+    <color name="ecoupe_bg_primary">#101112</color>
+    <color name="ecoupe_bg_secondary">#171819</color>
+    <color name="ecoupe_bg_tertiary">#202120</color>
+    <color name="ecoupe_bg_elevated">#252522</color>
+
+    <color name="ecoupe_glass_bg">#B81E1E1D</color>
+    <color name="ecoupe_glass_border">#29D2BE9B</color>
+
+    <color name="ecoupe_accent_primary">#C5A675</color>
+    <color name="ecoupe_accent_secondary">#E1C99D</color>
+    <color name="ecoupe_accent_muted">#806B4E</color>
+
+    <color name="ecoupe_text_primary">#F1EEE8</color>
+    <color name="ecoupe_text_secondary">#B5B0A6</color>
+    <color name="ecoupe_text_muted">#77766F</color>
+
+    <color name="ecoupe_status_success">#86A98A</color>
+    <color name="ecoupe_status_warning">#D6A75F</color>
+    <color name="ecoupe_status_danger">#D46D66</color>
+    <color name="ecoupe_status_inactive">#777873</color>
+
+    <color name="ecoupe_border_subtle">#12FFFFFF</color>
+    <color name="ecoupe_border_accent">#47C5A675</color>
+</resources>

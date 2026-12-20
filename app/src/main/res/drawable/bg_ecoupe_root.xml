@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/ecoupe_bg_primary" />
+            <corners android:radius="20px" />
+            <stroke android:width="1px" android:color="@color/ecoupe_border_subtle" />
+        </shape>
+    </item>
+    <!-- Soft subtle bronze studio vignette at lower center -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="20px" />
+            <gradient
+                android:type="radial"
+                android:gradientRadius="680px"
+                android:centerX="0.32"
+                android:centerY="0.64"
+                android:startColor="#24C5A675"
+                android:endColor="#00101112" />
+        </shape>
+    </item>
+</layer-list>
