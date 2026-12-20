@@ -23,6 +23,8 @@ data class MediaUiState(
     val durationMs: Long = 0L,
     val hasLike: Boolean = false,
     val hasDislike: Boolean = false,
+    val likeSelected: Boolean = false,
+    val dislikeSelected: Boolean = false,
     val missingListenerPermission: Boolean = false
 )
 
@@ -175,6 +177,13 @@ class MediaSessionController(
         val customs = st?.customActions.orEmpty()
         likeAction = customs.firstOrNull { it.action.contains("like", true) && !it.action.contains("dislike", true) }
         dislikeAction = customs.firstOrNull { it.action.contains("dislike", true) }
+        // Yandex exposes the current reaction as the action's display name
+        // ("Нравится Не выбрано" when not set); a selected reaction drops the
+        // "not selected" wording.
+        fun selected(action: PlaybackState.CustomAction?): Boolean {
+            val name = action?.name ?: return false
+            return !name.contains("не выбрано", ignoreCase = true)
+        }
 
         onStateChanged(
             MediaUiState(
@@ -189,6 +198,8 @@ class MediaSessionController(
                 durationMs = dur,
                 hasLike = likeAction != null,
                 hasDislike = dislikeAction != null,
+                likeSelected = selected(likeAction),
+                dislikeSelected = selected(dislikeAction),
                 missingListenerPermission = false
             )
         )

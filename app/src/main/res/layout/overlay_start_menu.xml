@@ -43,6 +43,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:orientation="horizontal"
+            android:paddingEnd="46px"
             android:visibility="gone">
 
             <LinearLayout
@@ -75,10 +76,10 @@
         android:listSelector="@android:color/transparent"
         android:fadeScrollbars="true"
         android:numColumns="4"
-        android:paddingEnd="22px"
+        android:paddingEnd="46px"
         android:scrollbarFadeDuration="900"
         android:scrollbarSize="12px"
-        android:scrollbarStyle="insideInset"
+        android:scrollbarStyle="outsideInset"
         android:scrollbarThumbVertical="@drawable/catalog_scrollbar_thumb"
         android:scrollbars="vertical"
         android:stretchMode="columnWidth"

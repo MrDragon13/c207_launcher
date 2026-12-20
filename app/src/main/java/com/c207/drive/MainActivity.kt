@@ -820,6 +820,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::preferredWifi.isInitialized) preferredWifi.close()
+        // Safety net: never leave the panel dimmed if destruction skips onStop's restore.
+        restoreNightDriveBrightness()
         // Never leave a stale "third-party media active" announcement behind.
         if (::eventBridge.isInitialized && settings.thirdPartyMediaBroadcast && lastThirdPartyMediaActive == true) {
             lastThirdPartyMediaActive = false
@@ -3863,6 +3865,21 @@ class MainActivity : AppCompatActivity() {
         }
         if (previous?.hasLike != state.hasLike) motion.animateVisibility(btnLike, state.hasLike, mode)
         if (previous?.hasDislike != state.hasDislike) motion.animateVisibility(btnDislike, state.hasDislike, mode)
+        // Filled accent = the track is already liked/disliked on the service side.
+        if (previous?.likeSelected != state.likeSelected || previous?.hasLike != state.hasLike) {
+            updateReactionButton(btnLike, state.hasLike, state.likeSelected, "Нравится", "Уже нравится")
+        }
+        if (previous?.dislikeSelected != state.dislikeSelected || previous?.hasDislike != state.hasDislike) {
+            updateReactionButton(btnDislike, state.hasDislike, state.dislikeSelected, "Не нравится", "Уже не нравится")
+        }
+    }
+
+    private fun updateReactionButton(view: ImageButton, available: Boolean, selected: Boolean, idleLabel: String, selectedLabel: String) {
+        view.alpha = if (selected) 1f else 0.62f
+        view.imageTintList = if (selected) {
+            android.content.res.ColorStateList.valueOf(themeEngine.styledColor("accent", getColor(R.color.accent_amber)))
+        } else null
+        view.contentDescription = if (selected) selectedLabel else idleLabel
     }
 
     private var demoGeneration = 0L
@@ -4018,10 +4035,6 @@ class MainActivity : AppCompatActivity() {
             tvZone3ClimStatus.text = flags
             pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
         }
-        val warnings = listOfNotNull(
-            "Последняя скорость".takeIf { status.speedStale && shownSpeed != null },
-            "Последние обороты".takeIf { status.rpmStale && shownRpm != null }
-        ).joinToString("  ·  ")
         val lighting = listOfNotNull(
             "Дальний".takeIf { status.highBeam == true },
             "Ближний".takeIf { status.lowBeam == true },
@@ -4031,14 +4044,14 @@ class MainActivity : AppCompatActivity() {
             "Автодальний".takeIf { status.autoHighBeam == true },
             "←".takeIf { status.leftTurn == true }, "→".takeIf { status.rightTurn == true }
         ).joinToString("  ·  ")
-        val badges = listOf(warnings, lighting).filter(String::isNotBlank).joinToString("   ·   ")
+        val badges = lighting
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
         tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
 
         val metricViews = listOf(tvMetricCoolant, tvMetricVoltage, tvMetricFuel, tvMetricRange)
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
-        val nextMetricKey = metricViews.zip(listOf(status.coolantTempC != null, outsideStr != null, voltStr != null,
+        val nextMetricKey = metricViews.zip(listOf(status.coolantTempC != null, voltStr != null,
             status.fuelPercent != null, status.rangeKm != null)).filter { it.second }.map { it.first.id }
         val metricBefore = if (metricMode != MotionMode.OFF && nextMetricKey != vehicleMetricLayoutKey)
             metricViews.associateWith { motion.layoutMotion.bounds(it.parent as View) } else emptyMap()
@@ -4815,6 +4828,75 @@ class MainActivity : AppCompatActivity() {
         btnToggleWifiAdb.text = if (WifiAdbController.isTcpEnabled()) "Wi-Fi ADB: ВКЛ" else "Wi-Fi ADB: 5555"
     }
 
+    private var nightDriveSavedDay: Int? = null
+    private var nightDriveSavedNight: Int? = null
+    private var nightDriveSavedSystem: Int? = null
+
+    /**
+     * Night Drive dims the panel for dark roads. Uses the same verified backlight
+     * path as the brightness slider and stores the exact previous values so
+     * finishNightDrive (also on onStop) restores them.
+     */
+    private fun applyNightDriveDim() {
+        if (nightDriveSavedDay != null) return
+        deviceWorker.execute {
+            val day = SysVarProbe.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
+            val night = SysVarProbe.readInt(this, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+            val system = runCatching {
+                android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
+            }.getOrNull()
+            nightDriveSavedDay = day
+            nightDriveSavedNight = night
+            nightDriveSavedSystem = system
+            val dimDay = ((day ?: 68) / 4).coerceIn(5, 30)
+            val dimNight = ((night ?: 60) / 4).coerceIn(5, 30)
+            applyBacklightValues(dimDay, dimNight)
+        }
+    }
+
+    private fun restoreNightDriveBrightness() {
+        val day = nightDriveSavedDay ?: return
+        val night = nightDriveSavedNight ?: day
+        val system = nightDriveSavedSystem
+        nightDriveSavedDay = null
+        nightDriveSavedNight = null
+        nightDriveSavedSystem = null
+        deviceWorker.execute {
+            if (system != null) {
+                runCatching {
+                    android.provider.Settings.System.putInt(
+                        contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, system
+                    )
+                }
+            }
+            applyBacklightValues(day, night)
+        }
+    }
+
+    private fun applyBacklightValues(day: Int, night: Int) {
+        val light = SysVarProbe.readInt(this, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
+        val active = if (light == 0) day else night
+        runCatching {
+            android.provider.Settings.System.putInt(
+                contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                (active * 255f / 100f).toInt().coerceIn(10, 255)
+            )
+        }
+        runCatching {
+            sendBroadcast(
+                Intent("ZXW_ACTION_CHANGE_BRIGHTNESS_SYSTEM")
+                    .putExtra("ZXW_ACTION_CHANGE_BRIGHTNESS_EXTRA", active)
+            )
+        }
+        val key = when (light) {
+            0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
+            1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"
+            else -> null
+        }
+        if (key != null && iEventServiceBridge.putSettingInt(key, active)) iEventServiceBridge.commitSetting()
+        iEventServiceBridge.setBacklight(day, night)
+    }
+
     private fun showNightDrive() {
         if (nightDriveVisible) return
         cockpitStore.dispatch(ShellEvent.ClosePanels)
@@ -4853,6 +4935,7 @@ class MainActivity : AppCompatActivity() {
             MotionMode.OFF -> 0L
         }
         hint.animate().alpha(0f).setStartDelay(2800L).setDuration(hintFadeMs).start()
+        applyNightDriveDim()
     }
 
     private fun hideTransientFullscreenOverlays(animate: Boolean = false) {
@@ -4882,6 +4965,7 @@ class MainActivity : AppCompatActivity() {
     private fun finishNightDrive() {
         nightDriveClosing = false
         nightDriveVisible = false
+        restoreNightDriveBrightness()
         nightDriveOverlay.visibility = View.GONE
         nightDriveOverlay.alpha = 1f
         (nightDriveOverlay as ViewGroup).getChildAt(0).alpha = 1f
