@@ -65,6 +65,7 @@
         <FrameLayout android:layout_width="0dp" android:layout_weight="57" android:layout_height="match_parent">
             <com.c207.drive.CarRenderView android:tag="cockpit:car|" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/navigation_e_coupe" android:importantForAccessibility="no"/>
             <ImageView android:id="@+id/ivCarLightsLow" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/modern_e_coupe_lights_low" android:alpha="0" android:importantForAccessibility="no"/>
+            <ImageView android:id="@+id/ivCarDoorDriver" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/modern_e_coupe_door_driver" android:alpha="0" android:importantForAccessibility="no"/>
             <com.c207.drive.ui.CarTelemetryOverlayView android:id="@+id/carTelemetryOverlay" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no"/>
             <TextView android:tag="cockpit:|accent" android:id="@+id/tvVehicleBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textSize="25px" android:layout_gravity="bottom|center_horizontal"/>
         </FrameLayout>
