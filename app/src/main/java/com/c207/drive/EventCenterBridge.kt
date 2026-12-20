@@ -147,6 +147,7 @@ class EventCenterBridge(
                 }
                 ACTION_ACC_SLEEP -> {
                     val status = runCatching { intent.getIntExtra(BroadcastSanitizer.EXTRA_ACC_STATUS, -1) }.getOrNull()
+                    android.util.Log.d("C207CanBus", "ACC sleep status=$status")
                     BroadcastSanitizer.accSleeping(status)?.let(onAccSleepChanged)
                 }
                 ACTION_360_CAM -> {

@@ -60,6 +60,22 @@ class VehicleStateRepositoryTest {
     }
 
     @Test
+    fun coastDownSampleDisplaysZeroAndKeepsRawReadingUntilRestart() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onCanReading(CanReading.Dashboard(0, 407, null))
+        now += 400L
+        repo.onCanReading(CanReading.Dashboard(0, 37, null))
+        now += 60_000L
+        val stopped = VehicleStatus.from(repo.currentState(), now)
+        assertEquals(37, stopped.rpm)
+        assertEquals(0, stopped.displayRpm)
+        repo.onCanReading(CanReading.Dashboard(0, 720, null))
+        assertEquals(720, VehicleStatus.from(repo.currentState(), now).displayRpm)
+        repo.resetVehicleReadings()
+        assertNull(VehicleStatus.from(repo.currentState(), now).displayRpm)
+    }
+    @Test
     fun dashboardSignalsPersistIndefinitely() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }

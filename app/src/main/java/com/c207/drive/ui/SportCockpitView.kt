@@ -24,6 +24,7 @@ class SportCockpitView @JvmOverloads constructor(
     private var rpmStale = false
     private var needle = 0f
     private var targetRpm = 0f
+    private var needleVelocity = 0f
     private var lastFrameNs = 0L
     private val dial = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val marks = FloatArray(71 * 4)
@@ -81,7 +82,13 @@ class SportCockpitView @JvmOverloads constructor(
                 // Ease toward the target inside the draw loop instead of restarting
                 // a 180ms animator per sample: continuous, no per-update jerks.
                 targetRpm = (rpm ?: 0).coerceIn(0, 7000).toFloat()
-                if (!isShown || !motionEnabled) needle = targetRpm else postInvalidateOnAnimation()
+                if (!isShown || !motionEnabled) {
+                    needle = targetRpm
+                    needleVelocity = 0f
+                    lastFrameNs = 0L
+                } else {
+                    postInvalidateOnAnimation()
+                }
             }
             speedText = nextSpeed
             rpmValue = rpm?.coerceIn(0, 7000)
@@ -128,18 +135,32 @@ class SportCockpitView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        // Critically damped approach (~90ms time constant) driven by real frame
-        // deltas, so fast RPM changes are approximated smoothly at 55 Hz.
+        // A critically damped second-order response preserves needle velocity
+        // between the OEM's irregular ~400–800 ms samples.  No reset or
+        // sharp acceleration at each new reading; no overshoot of the target.
         val nowNs = System.nanoTime()
-        val dt = if (lastFrameNs == 0L) 0f
+        val dt = if (lastFrameNs == 0L) 1f / 60f
             else ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
         lastFrameNs = nowNs
         if (motionEnabled && isShown) {
-            val k = 1f - kotlin.math.exp(-dt / 0.09f)
-            needle += (targetRpm - needle) * k
-            if (kotlin.math.abs(targetRpm - needle) < 0.5f) needle = targetRpm else postInvalidateOnAnimation()
+            val omega = 7f
+            val error = needle - targetRpm
+            val velocityTerm = needleVelocity + omega * error
+            val decay = kotlin.math.exp(-omega * dt)
+            val nextError = (error + velocityTerm * dt) * decay
+            needleVelocity = (needleVelocity - omega * velocityTerm * dt) * decay
+            needle = (targetRpm + nextError).coerceIn(0f, 7000f)
+            if (error * nextError <= 0f || (kotlin.math.abs(nextError) < 0.5f && kotlin.math.abs(needleVelocity) < 5f)) {
+                needle = targetRpm
+                needleVelocity = 0f
+                lastFrameNs = 0L
+            } else {
+                postInvalidateOnAnimation()
+            }
         } else {
             needle = targetRpm
+            needleVelocity = 0f
+            lastFrameNs = 0L
         }
         val cx = geomCx
         val cy = geomCy
@@ -174,7 +195,7 @@ class SportCockpitView @JvmOverloads constructor(
         val rpm = rpmValue
         if (rpm != null && needle > 0) {
             val frac = (needle / 7000f).coerceIn(0f, 1f)
-            activePaint.color = if (rpm >= 6000) redlineColor else accentColor
+            activePaint.color = if (needle >= 6000) redlineColor else accentColor
             activePaint.alpha = if (rpmStale) 100 else 255
             canvas.drawArc(arcRect, startAngle, totalSweep * frac, false, activePaint)
         }

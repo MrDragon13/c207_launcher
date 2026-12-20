@@ -903,7 +903,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         observeHardwareKey(event, "activity")
-        if (handleMainScreenKnobKey(event)) return true
+        if (routeKnobKey(event, fromOverlay = false)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
                 if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
@@ -1184,7 +1184,12 @@ class MainActivity : AppCompatActivity() {
      * global Android events or touch the factory phone/camera interfaces.
      */
     private fun handleFactoryKnob(action: KnobAction) {
-        rotateFocus(action)
+        val main = cockpitStore.state.activePanel == ShellPanel.NONE
+        if (main && (action == KnobAction.ROTATE_RIGHT || action == KnobAction.ROTATE_LEFT)) {
+            handleHardwareMedia(if (action == KnobAction.ROTATE_RIGHT) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS, "knob-broadcast")
+        } else if (main && !overlayHost.dockKeysActive && action != KnobAction.ENTER) {
+            moveWorkspaceFocus(action, fromDock = false)
+        } else rotateFocus(action)
     }
 
     /** Returns true when the action was consumed by our focus handling. */
@@ -1197,8 +1202,8 @@ class MainActivity : AppCompatActivity() {
             state.isSceneTransitionActive || nightDriveVisible) return false
         val panel = state.activePanel
         val dock = panel == ShellPanel.NONE
-        if (dock && overlayHost.dockKeysActive && action == KnobAction.DOWN) {
-            returnKeyboardToWorkspace()
+        if (dock && action == KnobAction.DOWN) {
+            moveWorkspaceFocus(KnobAction.DOWN, fromDock = overlayHost.dockKeysActive)
             return true
         }
         val newlyClaimed = dock && !overlayHost.dockKeysActive
@@ -1270,57 +1275,81 @@ class MainActivity : AppCompatActivity() {
      * FOCUS_UP/FOCUS_DOWN here in the overlays. Real media buttons
      * (non-zero scanCode) keep the media path in the host wrappers.
      */
-    private fun handleKnobRotateKey(event: KeyEvent): Boolean {
-        if (event.scanCode != 0) return false
-        val mainScreen = cockpitStore.state.activePanel == ShellPanel.NONE
+    private fun handleKnobRotateKey(event: KeyEvent): Boolean = routeKnobKey(event, fromOverlay = true)
+
+    private fun routeKnobKey(event: KeyEvent, fromOverlay: Boolean): Boolean {
+        if (event.scanCode != 0 || event.source != android.view.InputDevice.SOURCE_KEYBOARD) return false
+        val state = cockpitStore.state
+        if (!cockpitStarted || state.windowChangesSuspended || waitingForDisplayReturn || nightDriveVisible) return false
         val action = when (event.keyCode) {
-            KeyEvent.KEYCODE_TAB -> {
-                if (event.action != KeyEvent.ACTION_DOWN) return false
-                return if (mainScreen) rotateTrack(event, KeyEvent.KEYCODE_MEDIA_NEXT)
-                    else rotateFocus(KnobAction.ROTATE_RIGHT)
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (event.action != KeyEvent.ACTION_DOWN) return false
-                return if (mainScreen) rotateTrack(event, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                    else rotateFocus(KnobAction.ROTATE_LEFT)
-            }
+            KeyEvent.KEYCODE_TAB -> KnobAction.ROTATE_RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> KnobAction.ROTATE_LEFT
             KeyEvent.KEYCODE_MEDIA_NEXT -> KnobAction.UP
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> KnobAction.DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> KnobAction.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> KnobAction.RIGHT
             else -> return false
         }
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-        return rotateFocus(action)
-    }
-
-    private fun rotateTrack(event: KeyEvent, mediaKey: Int): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-        return handleHardwareMedia(mediaKey, "knob", event.scanCode, event.eventTime)
-    }
-
-    /**
-     * Knob keys that reach the activity window itself (main screen with no
-     * overlay focused; dock/panel contexts go through the overlay wrappers
-     * and [handleKnobRotateKey]): rotation skips tracks, tilt-away/toward
-     * moves focus like ordinary up/down arrows in the focused widget.
-     */
-    private fun handleMainScreenKnobKey(event: KeyEvent): Boolean {
-        if (event.scanCode != 0 || cockpitStore.state.activePanel != ShellPanel.NONE) return false
-        return when (event.keyCode) {
-            KeyEvent.KEYCODE_TAB -> rotateTrack(event, KeyEvent.KEYCODE_MEDIA_NEXT)
-            KeyEvent.KEYCODE_DPAD_UP -> rotateTrack(event, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            KeyEvent.KEYCODE_MEDIA_NEXT -> syntheticArrow(event, KeyEvent.KEYCODE_DPAD_UP)
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> syntheticArrow(event, KeyEvent.KEYCODE_DPAD_DOWN)
-            else -> false
+        // Consume both halves of the mapped press, including ACTION_UP.
+        // Otherwise Android forwards the original media code to Yandex.
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
+        if (state.isSceneTransitionActive) return true
+        if (state.activePanel != ShellPanel.NONE) {
+            rotateFocus(action)
+        } else if (action == KnobAction.ROTATE_RIGHT || action == KnobAction.ROTATE_LEFT) {
+            val key = if (action == KnobAction.ROTATE_RIGHT) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            handleHardwareMedia(key, "knob", event.scanCode, event.eventTime)
+        } else if (fromOverlay && overlayHost.dockKeysActive && action != KnobAction.DOWN) {
+            rotateFocus(action)
+        } else {
+            moveWorkspaceFocus(action, fromDock = fromOverlay && overlayHost.dockKeysActive)
         }
+        return true
     }
 
-    private fun syntheticArrow(event: KeyEvent, keyCode: Int): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-        val current = window.decorView.findFocus()?.takeIf { it.isShown && it.isEnabled } ?: return false
-        val now = android.os.SystemClock.uptimeMillis()
-        current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        current.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-        return true
+    private fun workspaceFocusTargets(): List<View> = listOf(
+        launchNavigatorButton, findViewById<View>(R.id.btnNavigationZoneActions),
+        btnLike, findViewById<View>(R.id.btnPrev), btnPlayPause,
+        findViewById<View>(R.id.btnNext), btnDislike, vehicleZoneCard
+    ).filter { it.isShown && it.isEnabled && it.isClickable }
+
+    private fun moveWorkspaceFocus(action: KnobAction, fromDock: Boolean) {
+        val targets = workspaceFocusTargets()
+        val current = if (fromDock) dockFocusRoot.findFocus() else window.decorView.findFocus()
+        fun center(view: View): Pair<Float, Float> {
+            val xy = IntArray(2)
+            view.getLocationOnScreen(xy)
+            return (xy[0] + view.width / 2f) to (xy[1] + view.height / 2f)
+        }
+        val anchor = current?.let(::center)
+        val next = if (fromDock || current !in targets) {
+            if (targets.isEmpty()) null else if (fromDock && anchor != null) {
+                targets.minByOrNull { kotlin.math.abs(center(it).first - anchor.first) + center(it).second * .12f }
+            } else btnPlayPause.takeIf { it in targets } ?: targets.first()
+        } else if (anchor != null) {
+            targets.filter { it !== current }.mapNotNull { target ->
+                val (x, y) = center(target)
+                val dx = x - anchor.first
+                val dy = y - anchor.second
+                val (along, across) = when (action) {
+                    KnobAction.LEFT -> -dx to kotlin.math.abs(dy)
+                    KnobAction.RIGHT -> dx to kotlin.math.abs(dy)
+                    KnobAction.UP -> -dy to kotlin.math.abs(dx)
+                    KnobAction.DOWN -> dy to kotlin.math.abs(dx)
+                    else -> 0f to 0f
+                }
+                if (along <= 8f) null else target to (along + across * 3f)
+            }.minByOrNull { it.second }?.first
+        } else null
+        if (next != null) {
+            if (fromDock) returnKeyboardToWorkspace()
+            next.isFocusableInTouchMode = true
+            next.requestFocusFromTouch()
+            android.util.Log.d("C207Knob", "workspace focus action=$action id=" + resources.getResourceEntryName(next.id))
+        } else if (!fromDock && action == KnobAction.UP) {
+            focusMainDisplayForShell()
+            claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
+        }
     }
 
     private fun claimDockKeyboard(anchor: View, fromTouch: Boolean = false): Boolean {
@@ -1634,6 +1663,21 @@ class MainActivity : AppCompatActivity() {
         btnLike.setOnClickListener { mediaController.sendLike() }
         btnDislike.setOnClickListener { mediaController.sendDislike() }
 
+        // Native widget buttons must show the exact keyboard target even when
+        // the theme replaces their original selector backgrounds.
+        for (control in listOf(btnLike, findViewById<View>(R.id.btnPrev), btnPlayPause, findViewById<View>(R.id.btnNext), btnDislike)) {
+            control.isFocusable = true
+            control.isFocusableInTouchMode = true
+            control.foreground = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused),
+                    android.graphics.drawable.GradientDrawable().apply {
+                        setColor(android.graphics.Color.TRANSPARENT)
+                        cornerRadius = 24f
+                        setStroke(3, 0xFFD8B47A.toInt())
+                    })
+                addState(intArrayOf(), android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            }
+        }
         seekTrack.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (fromUser) mediaController.seekToPermille(p)
@@ -3399,6 +3443,9 @@ class MainActivity : AppCompatActivity() {
         cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.APPLYING))
 
         if (useVirtualDisplay) {
+            // A configured media app may still remain a native widget. Remove
+            // the old snapshot before relayout if no media task is being opened.
+            if (widgetHandoff && "media" !in expected) veilOverlay.hideVeilImmediate("media")
             val activities = profile.zones.associate { zone ->
                 zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
             }
@@ -3407,6 +3454,14 @@ class MainActivity : AppCompatActivity() {
                 if (!isCurrentSceneOperation(generation)) return@workspaceLayerBoundsPost
                 val results = vdHost.applyZones(expected, activities)
                 vdHost.awaitPlacement(results, { isCurrentSceneOperation(generation) }) { verified ->
+                    // Mirror the freeform finish path: drop the widget-handoff
+                    // snapshot once placement is verified instead of leaving
+                    // it floating over the new screen until its safety timeout.
+                    if (widgetHandoff && verified) {
+                        veilOverlay.dismissVeil("media", cockpitStore.state.motionMode)
+                    } else if (widgetHandoff) {
+                        veilOverlay.hideVeilImmediate("media")
+                    }
                     if (verified) {
                         if (!temporaryLayout) {
                             if (draft != null && !temporaryApp) settings = settings.withSceneContent(profile.id, draft.content)

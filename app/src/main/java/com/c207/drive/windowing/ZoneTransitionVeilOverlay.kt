@@ -133,7 +133,9 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
         }
         if (!attachVeil(zoneId, bounds, snapshot, touchable = true)) return false
         handler.postDelayed(timeout, 220L)
-        scheduleRemoval(zoneId, snapshot, 950L)
+        // Safety cap only: the caller dismisses the snapshot as soon as the
+        // replacement surface is verified (VD placement can take seconds).
+        scheduleRemoval(zoneId, snapshot, 1200L)
         return true
     }
 

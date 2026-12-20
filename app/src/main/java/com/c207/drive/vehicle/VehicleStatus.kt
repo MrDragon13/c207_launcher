@@ -29,7 +29,12 @@ data class VehicleStatus(
     val climate: ClimateState? = null
 ) {
     val displaySpeed: Int? get() = speed ?: staleSpeed
-    val displayRpm: Int? get() = rpm ?: staleRpm
+    val displayRpm: Int? get() = (rpm ?: staleRpm)?.let {
+        // The OEM sends a final coast-down sample (37 rpm in the car trace)
+        // before silence with ACC still on. Treat near-zero as stopped only
+        // for presentation; raw telemetry remains available to diagnostics.
+        if (it in 0..50) 0 else it
+    }
 
     val hasCarReadings: Boolean
         get() = displayRpm != null || (displaySpeed != null && !speedFromGps) ||
