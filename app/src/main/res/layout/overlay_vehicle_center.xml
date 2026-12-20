@@ -13,7 +13,7 @@
     android:paddingBottom="22px"
     android:visibility="gone">
 
-    <!-- Compact editorial header -->
+    <!-- Compact editorial header: outside/status | semantic pills | close -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -22,9 +22,9 @@
         android:orientation="horizontal">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:minWidth="260px"
             android:orientation="vertical">
 
             <TextView
@@ -52,6 +52,30 @@
                 android:textSize="19px" />
         </LinearLayout>
 
+        <!-- Semantic status pills utilizing the wide top header space -->
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="28px"
+            android:layout_weight="1"
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/vehiclePillRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <TextView
+            android:id="@+id/tvVehicleBadges"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
         <ImageButton
             android:id="@+id/btnCloseVehicleCenter"
             android:tag="cockpit:tile|icon"
@@ -63,12 +87,13 @@
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
-    <!-- Balanced asymmetric stage: 59% hero car + pills | 41% dial + metrics + climate -->
+    <!-- Balanced asymmetric stage: 58% hero car + steering | 42% Performance tach deck -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="4px"
         android:layout_weight="1"
+        android:clipChildren="false"
         android:orientation="horizontal">
 
         <!-- Left Hero Stage -->
@@ -91,40 +116,18 @@
                 android:scaleX="1.18"
                 android:scaleY="1.18"
                 android:src="@drawable/navigation_e_coupe"
-                android:translationY="12px" />
+                android:translationY="4px" />
 
             <com.c207.drive.ui.CarTelemetryOverlayView
                 android:id="@+id/carTelemetryOverlay"
                 android:layout_width="match_parent"
                 android:layout_height="84px"
                 android:layout_marginTop="2px"
-                android:visibility="gone" />
-
-            <!-- Compact sculpted semantic status pills centered under the car -->
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6px"
-                android:overScrollMode="never"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/vehiclePillRow"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
-
-            <TextView
-                android:id="@+id/tvVehicleBadges"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_marginBottom="4px"
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Right Digital Instrument Stack (no heavy divider) -->
+        <!-- Right Digital Instrument Stack (full stage height now that climate spans bottom) -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -138,76 +141,76 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
-
-            <!-- Sleek frosted climate console tucked neatly under the right column -->
-            <LinearLayout
-                android:id="@+id/vehicleClimate"
-                android:tag="cockpit:vehicleClimate|"
-                android:layout_width="match_parent"
-                android:layout_height="84px"
-                android:layout_marginTop="10px"
-                android:background="@drawable/bg_ecoupe_climate"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="32px">
-
-                <TextView
-                    android:id="@+id/tvClimateTempLeft"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false"
-                    android:text="—°"
-                    android:textColor="@color/ecoupe_text_primary"
-                    android:textSize="36px" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="20px">
-
-                    <TextView
-                        android:id="@+id/tvClimateModes"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:includeFontPadding="false"
-                        android:letterSpacing="0.12"
-                        android:text=""
-                        android:textColor="@color/ecoupe_accent_primary"
-                        android:textSize="21px" />
-
-                    <TextView
-                        android:id="@+id/tvClimateStatus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:visibility="gone" />
-
-                    <ProgressBar
-                        android:id="@+id/pbClimateFan"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="220px"
-                        android:layout_height="5px"
-                        android:layout_marginTop="9px"
-                        android:max="12"
-                        android:progressBackgroundTint="#22FFFFFF"
-                        android:progressTint="@color/ecoupe_accent_primary" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvClimateTempRight"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false"
-                    android:text="—°"
-                    android:textColor="@color/ecoupe_text_primary"
-                    android:textSize="36px" />
-            </LinearLayout>
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Full-width frosted climate console anchoring the bottom edge -->
+    <LinearLayout
+        android:id="@+id/vehicleClimate"
+        android:tag="cockpit:vehicleClimate|"
+        android:layout_width="match_parent"
+        android:layout_height="82px"
+        android:layout_marginTop="10px"
+        android:background="@drawable/bg_ecoupe_climate"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="44px">
+
+        <TextView
+            android:id="@+id/tvClimateTempLeft"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:text="—°"
+            android:textColor="@color/ecoupe_text_primary"
+            android:textSize="38px" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="40px">
+
+            <TextView
+                android:id="@+id/tvClimateModes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.14"
+                android:text=""
+                android:textColor="@color/ecoupe_accent_primary"
+                android:textSize="22px" />
+
+            <TextView
+                android:id="@+id/tvClimateStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/pbClimateFan"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="420px"
+                android:layout_height="5px"
+                android:layout_marginTop="9px"
+                android:max="12"
+                android:progressBackgroundTint="#22FFFFFF"
+                android:progressTint="@color/ecoupe_accent_primary" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvClimateTempRight"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:text="—°"
+            android:textColor="@color/ecoupe_text_primary"
+            android:textSize="38px" />
     </LinearLayout>
 </LinearLayout>
