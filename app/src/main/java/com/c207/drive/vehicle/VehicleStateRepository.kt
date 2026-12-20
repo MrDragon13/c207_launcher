@@ -297,6 +297,18 @@ class VehicleStateRepository(
         return recomputeSpeed()
     }
 
+    fun onTripFuelMetrics(tripDistanceKm: Float?, avgL100: Float?, estimatedRangeKm: Int?): VehicleState {
+        val now = clockMs()
+        state = state.copy(
+            tripDistanceKm = tripDistanceKm?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: state.tripDistanceKm,
+            avgConsumptionL100 = avgL100?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: state.avgConsumptionL100,
+            rangeKm = if (estimatedRangeKm != null && state.rangeKm.quality != SignalQuality.VALID) {
+                VehicleSignal.provisional(estimatedRangeKm, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION)
+            } else state.rangeKm
+        )
+        return state
+    }
+
     fun onCoolantTemp(rawTempC: Int): VehicleState {
         val valid = Ntg45TelemetrySanitizer.sanitizeCoolantTempC(rawTempC) ?: return currentState()
         state = state.copy(coolantTempC = VehicleSignal.valid(valid, "zxw_can_coolant", clockMs(), "ntg45_v1"))

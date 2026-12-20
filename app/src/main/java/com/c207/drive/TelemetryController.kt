@@ -26,6 +26,8 @@ class TelemetryController(
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val vehicleRepo = VehicleStateRepository(speedSource)
     private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
+    private val tripFuelTracker = com.c207.drive.vehicle.TripFuelTracker(context)
+    private var lastObservedFuelLiters: Int? = null
     private var tripSavePending = false
     private val saveTripSnapshot = Runnable {
         tripSavePending = false
@@ -151,14 +153,43 @@ class TelemetryController(
 
     fun onRawCanFrame(canId: Int, data: ByteArray?, bus: Int = 1) {
         if (suspended) return
-        vehicleRepo.onRawCanFrame(canId, data, bus)
+        val reading = com.c207.drive.vehicle.RawCanC207Decoder.decode(canId, data) ?: return
+        vehicleRepo.onDecodedCanFrame(canId, reading, bus)
+        if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel && reading.liters != null) {
+            lastObservedFuelLiters = reading.liters
+        }
+        if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.OutsideTemp ||
+            reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel
+        ) {
+            syncTripFuelStats()
+        }
         emitState()
     }
 
     fun onRawCanBatch(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>) {
         if (suspended) return
-        frames.forEach { (id, reading) -> vehicleRepo.onDecodedCanFrame(id, reading, bus = 1) }
+        var tripRelevant = false
+        frames.forEach { (id, reading) ->
+            vehicleRepo.onDecodedCanFrame(id, reading, bus = 1)
+            if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel && reading.liters != null) {
+                lastObservedFuelLiters = reading.liters
+                tripRelevant = true
+            } else if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.OutsideTemp) {
+                tripRelevant = true
+            }
+        }
+        if (tripRelevant) syncTripFuelStats()
         emitState()
+    }
+
+    private fun syncTripFuelStats() {
+        val odo = vehicleRepo.currentState().odometerKm.value
+        val snap = tripFuelTracker.update(odo, lastObservedFuelLiters)
+        vehicleRepo.onTripFuelMetrics(
+            tripDistanceKm = snap.tripDistanceKm,
+            avgL100 = snap.avgLitersPer100Km,
+            estimatedRangeKm = snap.estimatedRangeKm
+        )
     }
 
     fun currentVehicleState(): VehicleState = vehicleRepo.currentState()

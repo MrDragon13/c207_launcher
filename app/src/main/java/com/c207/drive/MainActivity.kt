@@ -4411,13 +4411,18 @@ class MainActivity : AppCompatActivity() {
             val whole = kotlin.math.round(km).toLong()
             "%,d км".format(java.util.Locale.US, whole).replace(',', ' ')
         }
+        val tripParts = listOfNotNull(
+            odoText,
+            status.tripDistanceKm?.takeIf { it >= 0.1f }?.let { "поездка %.1f км".format(java.util.Locale.US, it) },
+            status.avgConsumptionL100?.let { "%.1f л/100".format(java.util.Locale.US, it) }
+        )
         when {
             !hasAnyCarData -> {
                 tvVehicleStatus.text = "Нет данных автомобиля"
                 motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
             }
-            odoText != null -> {
-                tvVehicleStatus.text = odoText
+            tripParts.isNotEmpty() -> {
+                tvVehicleStatus.text = tripParts.joinToString("  ·  ")
                 motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
             }
             else -> {

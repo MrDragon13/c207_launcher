@@ -1,0 +1,56 @@
+package com.c207.drive.vehicle
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TripFuelTrackerTest {
+    @Test
+    fun staysNullUntilMinimumDistanceAndFuelAreObserved() {
+        val tracker = TripFuelTracker()
+        val s1 = tracker.update(odometerKm = 120700.0f, fuelLiters = 66)
+        assertEquals(0.0f, s1.tripDistanceKm!!, 0.01f)
+        assertNull(s1.avgLitersPer100Km)
+        assertNull(s1.estimatedRangeKm)
+
+        // Short 5 km drive, no drop yet.
+        val s2 = tracker.update(odometerKm = 120705.0f, fuelLiters = 66)
+        assertEquals(5.0f, s2.tripDistanceKm!!, 0.01f)
+        assertNull(s2.avgLitersPer100Km)
+        assertNull(s2.estimatedRangeKm)
+    }
+
+    @Test
+    fun computesConsumptionAndRangeAcrossDriveAndIgnoresRefuel() {
+        var saved: String? = null
+        val tracker = TripFuelTracker(loadRaw = { saved }, saveRaw = { saved = it })
+        tracker.update(odometerKm = 120700.0f, fuelLiters = 50)
+        // Drive 100 km, use 10 L -> 10.0 L/100 km, 40 L left -> 400 km range.
+        val s1 = tracker.update(odometerKm = 120800.0f, fuelLiters = 40)
+        assertEquals(100.0f, s1.tripDistanceKm!!, 0.05f)
+        assertEquals(10.0f, s1.avgLitersPer100Km!!, 0.05f)
+        assertEquals(400, s1.estimatedRangeKm)
+
+        // Refuel from 40 L to 66 L: consumption stays 10.0 L/100 km, range jumps to 660 km.
+        val s2 = tracker.update(odometerKm = 120800.0f, fuelLiters = 66)
+        assertEquals(10.0f, s2.avgLitersPer100Km!!, 0.05f)
+        assertEquals(660, s2.estimatedRangeKm)
+
+        // Reload in a fresh instance and verify persistence.
+        val reloaded = TripFuelTracker(loadRaw = { saved }, saveRaw = { saved = it })
+        val s3 = reloaded.update(odometerKm = 120810.0f, fuelLiters = 65)
+        assertEquals(110.0f, s3.tripDistanceKm!!, 0.05f)
+        assertEquals(10.0f, s3.avgLitersPer100Km!!, 0.05f)
+        assertEquals(650, s3.estimatedRangeKm)
+    }
+
+    @Test
+    fun ignoresOutOfRangeImplausibleConsumption() {
+        val tracker = TripFuelTracker()
+        tracker.update(odometerKm = 120700.0f, fuelLiters = 66)
+        // 10 km with 10 L drop = 100 L/100 km (implausible -> null).
+        val s = tracker.update(odometerKm = 120710.0f, fuelLiters = 56)
+        assertNull(s.avgLitersPer100Km)
+        assertNull(s.estimatedRangeKm)
+    }
+}
