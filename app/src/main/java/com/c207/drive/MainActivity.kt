@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
     private var gearSnapshotPending = false
     private var lastThirdPartyMediaActive: Boolean? = null
     private var nightDriveVisible = false
+    private var nightDriveClosing = false
     private data class NavigationGestureReturn(
         val sceneId: String,
         val previousMaximized: String?,
@@ -147,6 +148,8 @@ class MainActivity : AppCompatActivity() {
     private var catalogSearchOpen = false
     private var catalogTab = "FREQ"
     private var catalogRenderKey: String? = null
+    private var renderedDockSceneKey: List<Pair<String, Int>>? = null
+    private var dockMediaTextKey: Pair<String, String>? = null
     private lateinit var dockSelectionIndicator: DockSelectionIndicator
     private var searchQuery = ""
     private var curatedApps = emptyList<CuratedAppEntry>()
@@ -414,6 +417,10 @@ class MainActivity : AppCompatActivity() {
                     vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
                 }
                 updateObservedMusicVisibility(immediate = true)
+                if (!cockpitStore.state.isSceneTransitionActive && !cockpitStore.state.windowChangesSuspended && cockpitStarted) {
+                    val native = if (zoneId == "nav") leftZonePlaceholder else musicCompanionPanel
+                    if (zoneId == "nav" || musicWidgetExposed) motion.revealContent(native, cockpitStore.state.motionMode, 180L)
+                }
                 updateDiagnosticsView()
             }
         )
@@ -445,6 +452,11 @@ class MainActivity : AppCompatActivity() {
                 launchNavigatorButton,
                 findViewById(R.id.btnNavigationZoneActions),
                 findViewById(R.id.btnPlayPause),
+                findViewById(R.id.btnPrev),
+                findViewById(R.id.btnNext),
+                btnLike, btnDislike, btnDockPlayPause,
+                findViewById(R.id.btnDockPrev),
+                findViewById(R.id.btnDockNext),
                 findViewById(R.id.btnSceneCity),
                 findViewById(R.id.btnScene5050),
                 findViewById(R.id.btnSceneInfo),
@@ -1241,7 +1253,7 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         if (state.windowChangesSuspended || waitingForDisplayReturn) return false
         if (nightDriveVisible) {
-            hideTransientFullscreenOverlays()
+            hideTransientFullscreenOverlays(animate = true)
             return true
         }
         val zoneCatalog = state.activePanel == ShellPanel.APPLICATIONS && state.zoneActionsTargetId != null
@@ -1336,7 +1348,7 @@ class MainActivity : AppCompatActivity() {
             overlayHost.setDockKeyFocus(false)
             motion.pulseAnchorTap(view, cockpitStore.state.motionMode)
             if (nightDriveVisible) {
-                hideTransientFullscreenOverlays()
+                hideTransientFullscreenOverlays(animate = true)
             } else if (!cockpitStore.onBackPressed()) {
                 sendBackToActiveZone()
             }
@@ -1603,7 +1615,7 @@ class MainActivity : AppCompatActivity() {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
         nightDriveOverlay.setOnClickListener {
-            hideTransientFullscreenOverlays()
+            hideTransientFullscreenOverlays(animate = true)
         }
     }
 
@@ -2210,32 +2222,10 @@ class MainActivity : AppCompatActivity() {
             }
         })
         fun selectTab(selected: View) {
-            val animate = cockpitStore.state.motionMode
             selectedSettingsTab = selected
-            for ((tab, page) in tabs) {
-                tab.isSelected = tab === selected
-                if (tab.isSelected) {
-                    if (page.visibility != View.VISIBLE) {
-                        page.visibility = View.VISIBLE
-                        if (animate == MotionMode.OFF) {
-                            page.alpha = 1f
-                        } else {
-                            page.animate().cancel()
-                            page.alpha = 0f
-                            page.translationY = if (animate == MotionMode.FULL) 10f else 0f
-                            page.animate().alpha(1f).translationY(0f)
-                                .setDuration(if (animate == MotionMode.FULL) 170L else 80L)
-                                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
-                                .start()
-                        }
-                    }
-                } else if (page.visibility == View.VISIBLE) {
-                    page.animate().cancel()
-                    page.alpha = 1f
-                    page.translationY = 0f
-                    page.visibility = View.GONE
-                }
-            }
+            for ((tab, _) in tabs) tab.isSelected = tab === selected
+            val page = tabs.first { it.first === selected }.second
+            motion.switchPage(tabs.map { it.second }, page, cockpitStore.state.motionMode)
             if (selected.id == R.id.settingsTabMusic) {
                 renderArtworkDuration()
                 updateMusicSettingsPreview()
@@ -2337,8 +2327,8 @@ class MainActivity : AppCompatActivity() {
                 if (sceneId != draftProfileId) editStudioScene(sceneId)
             }
         }
-        findViewById<Button>(R.id.btnRatioMinus).setOnClickListener { setStudioRatio(draftPrimaryPercent - 5) }
-        findViewById<Button>(R.id.btnRatioPlus).setOnClickListener { setStudioRatio(draftPrimaryPercent + 5) }
+        findViewById<Button>(R.id.btnRatioMinus).setOnClickListener { setStudioRatio(draftPrimaryPercent - 5, animateLayout = true) }
+        findViewById<Button>(R.id.btnRatioPlus).setOnClickListener { setStudioRatio(draftPrimaryPercent + 5, animateLayout = true) }
         seekZoneRatio.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) setStudioRatio(50 + progress)
@@ -2351,7 +2341,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnStudioReset).setOnClickListener {
             draftContent = SceneContent(settings.defaultNavPackage, null)
             draftPrimaryPercent = 70
-            refreshStudioPreview()
+            refreshStudioPreview(animateLayout = true)
         }
         findViewById<Button>(R.id.btnStudioApply).setOnClickListener {
             commandRouter.dispatch(
@@ -2364,13 +2354,13 @@ class MainActivity : AppCompatActivity() {
         draftProfileId = sceneId
         draftPrimaryPercent = settings.customPrimaryPercent.coerceIn(50, 80)
         draftContent = settings.sceneContent(sceneId)
-        refreshStudioPreview()
+        refreshStudioPreview(animateLayout = workspaceStudioPanel.isShown)
     }
 
-    private fun setStudioRatio(percent: Int) {
+    private fun setStudioRatio(percent: Int, animateLayout: Boolean = false) {
         if (draftProfileId != BuiltInProfiles.ID_CUSTOM) return
         draftPrimaryPercent = percent.coerceIn(50, 80)
-        refreshStudioPreview()
+        refreshStudioPreview(animateLayout)
     }
 
     private fun studioAppName(packageName: String): String =
@@ -2430,7 +2420,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshStudioPreview() {
+    private fun refreshStudioPreview(animateLayout: Boolean = false) {
         val profile = settings.profile(draftProfileId, draftContent, draftPrimaryPercent)
         val rects = layoutSnapshot.zoneRects(profile)
         val validation = WorkspaceValidator.validate(profile.zones, rects)
@@ -2440,10 +2430,12 @@ class MainActivity : AppCompatActivity() {
         for ((sceneId, buttonId) in studioPresets) {
             workspaceStudioPanel.findViewById<Button>(buttonId).isSelected = sceneId == profile.id
         }
-        workspaceStudioPanel.findViewById<View>(R.id.studioRatioControls).visibility = if (custom) View.VISIBLE else View.GONE
+        val mode = if (animateLayout) cockpitStore.state.motionMode else MotionMode.OFF
+        motion.toggleNative(workspaceStudioPanel.findViewById(R.id.studioRatioControls), custom, mode, 220L)
         if (custom) seekZoneRatio.progress = draftPrimaryPercent - 50
 
         val previews = listOf(previewZone1, previewZone2, previewZone3)
+        motion.animateEditorPreview(workspaceStudioPanel.findViewById(R.id.studioPreviewBar), previews, mode)
         val titles = listOf(tvPreviewZone1Title, tvPreviewZone2Title, tvPreviewZone3Title)
         val dimensions = listOf(tvPreviewZone1Dims, tvPreviewZone2Dims, tvPreviewZone3Dims)
         for ((index, preview) in previews.withIndex()) {
@@ -2743,8 +2735,14 @@ class MainActivity : AppCompatActivity() {
             slot.kind == ContextSlotKind.VOLUME
 
         if (showMedia) {
-            tvDockTrack.text = slot.title
-            tvDockArtist.text = slot.subtitle
+            val previousText = dockMediaTextKey
+            val textMode = if (renderedContextSurface === dockMediaPill && !instant)
+                cockpitStore.state.motionMode else MotionMode.OFF
+            if (previousText?.first != slot.title || textMode == MotionMode.OFF)
+                motion.transitionMediaText(tvDockTrack, slot.title, textMode, totalMs = 1000L)
+            if (previousText?.second != slot.subtitle || textMode == MotionMode.OFF)
+                motion.transitionMediaText(tvDockArtist, slot.subtitle, textMode, totalMs = 1000L)
+            dockMediaTextKey = slot.title to slot.subtitle
             val controls = if (slot.kind == ContextSlotKind.MEDIA) View.VISIBLE else View.GONE
             dockMediaPill.findViewById<View>(R.id.btnDockPrev).visibility = controls
             btnDockPlayPause.visibility = controls
@@ -2884,8 +2882,12 @@ class MainActivity : AppCompatActivity() {
         if (!cockpitStarted || state.windowChangesSuspended || waitingForDisplayReturn) {
             overlayHost.setPanelsVisible(false)
             allPanels.forEach { it.visibility = View.GONE }
+            motion.toggleNative(catalogFloatingControls, false, MotionMode.OFF)
+            motion.toggleNative(btnPanelFloatingClose, false, MotionMode.OFF)
             overlayScrim.visibility = View.GONE
         } else if (panelChanged && targetView == null) {
+            motion.toggleNative(catalogFloatingControls, false, state.motionMode)
+            motion.toggleNative(btnPanelFloatingClose, false, state.motionMode)
             val keyboardOpener = panelOpener?.takeIf {
                 (handlingPanelBackKey || panelView(previousPanel)?.isInTouchMode == false) &&
                     !state.isSceneTransitionActive
@@ -2916,14 +2918,14 @@ class MainActivity : AppCompatActivity() {
                 updateDiagnosticsView()
                 renderDiagnosticEvents()
             }
-            catalogFloatingControls.visibility = if (p == ShellPanel.APPLICATIONS) View.VISIBLE else View.GONE
+            motion.toggleNative(catalogFloatingControls, p == ShellPanel.APPLICATIONS, mode, 200L)
             val floatingPanel = when (p) {
                 ShellPanel.SCENE_PICKER -> scenePickerPanel
                 ShellPanel.SETTINGS -> settingsV3Panel
                 ShellPanel.QUICK_CONTROLS -> quickControlsPanel
                 else -> null
             }
-            btnPanelFloatingClose.visibility = if (floatingPanel != null) View.VISIBLE else View.GONE
+            motion.toggleNative(btnPanelFloatingClose, floatingPanel != null, mode, 200L)
             floatingPanel?.let { panel ->
                 panel.post { positionPanelFloatingClose(panel, fromLeft = p == ShellPanel.QUICK_CONTROLS) }
             }
@@ -3270,7 +3272,7 @@ class MainActivity : AppCompatActivity() {
             val activities = profile.zones.associate { zone ->
                 zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
             }
-            updateSceneLayout(profile)
+            updateSceneLayout(profile, animateLayout = true)
             workspaceLayerBoundsPost {
                 if (!isCurrentSceneOperation(generation)) return@workspaceLayerBoundsPost
                 val results = vdHost.applyZones(expected, activities)
@@ -3300,13 +3302,7 @@ class MainActivity : AppCompatActivity() {
                             settingsStore.save(settings)
                         }
                         (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
-                        motion.animateSceneZoneCards(
-                            listOfNotNull(
-                                musicCompanionPanel.takeIf { profile.zones.any { zone -> zone.content is ContentSpec.MiniMedia } },
-                                vehicleZoneCard.takeIf { profile.zones.any { zone -> zone.id == "vehicle" } }
-                            ),
-                            cockpitStore.state.motionMode
-                        )
+
                         cockpitStore.dispatch(ShellEvent.TransactionUpdated(
                             generation, TransactionPhase.COMMITTED, profile.id,
                             presentation = scenePresentation(profile, maximizeZone)
@@ -3408,14 +3404,8 @@ class MainActivity : AppCompatActivity() {
                     settingsStore.save(settings)
                 }
                 (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
-                updateSceneLayout(profile)
-                motion.animateSceneZoneCards(
-                    listOfNotNull(
-                        musicCompanionPanel.takeIf { profile.zones.any { zone -> zone.content is ContentSpec.MiniMedia } },
-                        vehicleZoneCard.takeIf { profile.zones.any { zone -> zone.id == "vehicle" } }
-                    ),
-                    cockpitStore.state.motionMode
-                )
+                updateSceneLayout(profile, animateLayout = true)
+
                 cockpitStore.dispatch(ShellEvent.TransactionUpdated(
                     generation, TransactionPhase.COMMITTED, profile.id,
                     presentation = scenePresentation(profile, maximizeZone)
@@ -3527,27 +3517,62 @@ class MainActivity : AppCompatActivity() {
         if (expected.isNotEmpty()) freeformTasks.reconcileDriftedZones(expected)
     }
 
-    private fun updateSceneLayout(profile: WorkspaceProfile) {
+    private fun updateSceneLayout(profile: WorkspaceProfile, animateLayout: Boolean = false) {
         val contentArea = layoutSnapshot.contentArea()
         fullContentBounds = Rect(contentArea.left, contentArea.top, contentArea.right, contentArea.bottom)
         val zones = layoutSnapshot.zoneRects(profile).associateBy { it.zoneId }
         val nativeViews = mapOf("nav" to leftZonePlaceholder, "media" to musicCompanionPanel, "vehicle" to vehicleZoneCard)
+        val mode = if (animateLayout) cockpitStore.state.motionMode else MotionMode.OFF
         for ((id, view) in nativeViews) {
             val zone = zones[id]
-            view.visibility = if (zone == null) View.GONE else View.VISIBLE
-            if (zone == null) continue
+            // Only native artwork is transformed. The VD/Freeform belongs to its
+            // existing placement transaction and receives its final size once.
+            val occupied = if (useVirtualDisplay) vdHost.activePackageForZone(id) != null
+                else taskController.activePackageForZone(id) != null
+            val wasNativeVisible = !occupied && view.visibility == View.VISIBLE
+            val contentViews = when (id) {
+                "media" -> listOf(mediaControlDeck, ivModernAlbum)
+                else -> (view as ViewGroup).let { group -> (0 until group.childCount).map(group::getChildAt).filter { it.javaClass != View::class.java } }
+            }
+            val before = if (wasNativeVisible && mode != MotionMode.OFF)
+                contentViews.associateWith(motion.layoutMotion::bounds) else emptyMap()
+            if (zone == null) {
+                if (wasNativeVisible) motion.layoutMotion.fadeRemoved(view, mode, 250L)
+                motion.layoutMotion.cancel(view)
+                view.visibility = View.GONE
+                continue
+            }
+            val wasVisible = view.visibility == View.VISIBLE
+            if (!wasVisible) motion.layoutMotion.discardRemovedCopy(view)
+            view.visibility = View.VISIBLE
             val left = zone.left - layoutSnapshot.insetLeft
             val top = zone.top - layoutSnapshot.effectiveInsetTop
             val params = view.layoutParams as FrameLayout.LayoutParams
-            if (params.width != zone.widthPx || params.height != zone.heightPx ||
+            val geometryChanged = params.width != zone.widthPx || params.height != zone.heightPx ||
                 params.leftMargin != left || params.topMargin != top
-            ) {
+            if (geometryChanged) {
                 params.width = zone.widthPx
                 params.height = zone.heightPx
                 params.gravity = Gravity.TOP or Gravity.LEFT
                 params.leftMargin = left
                 params.topMargin = top
                 view.layoutParams = params
+            }
+            val content = profile.zones.firstOrNull { it.id == id }?.content
+            val showNative = content is ContentSpec.MiniMedia || id == "vehicle" || (id == "nav" && !occupied)
+            if (geometryChanged || !wasVisible) {
+                // Keep the frame and full-bleed background at the final bounds,
+                // so a shrinking Navigation VD never exposes an empty strip.
+                for (child in contentViews) {
+                    if (showNative && child.visibility == View.VISIBLE)
+                        motion.layoutMotion.move(
+                            child, before[child], mode, 320L,
+                            resize = id != "media" || child !== mediaControlDeck,
+                            maxTranslationPx = if (child === mediaControlDeck) 20f else Float.POSITIVE_INFINITY
+                        )
+                    else motion.layoutMotion.cancel(child)
+                }
+                if (showNative && id == "media" && !wasVisible) motion.revealContent(musicArtwork, mode, 180L)
             }
             when (id) {
                 "nav" -> navZoneBounds = Rect(zone.left, zone.top, zone.right, zone.bottom)
@@ -3566,17 +3591,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderDockScene(profile: WorkspaceProfile) {
-        when (profile.zones.singleOrNull()?.id) {
-            "nav" -> dockSceneIcon.setImageResource(R.drawable.ic_map)
-            "media" -> dockSceneIcon.setImageResource(R.drawable.ic_music_note)
-            "vehicle" -> dockSceneIcon.setImageResource(R.drawable.ic_c207_coupe)
-            else -> dockSceneIcon.setImageDrawable(
-                SceneLayoutDrawable(profile.zones.map { it.fractionPercent }, getColor(R.color.text_primary))
-            )
+        val key = profile.zones.map { it.id to it.fractionPercent }
+        if (renderedDockSceneKey != key) {
+            val mode = if (renderedDockSceneKey == null) MotionMode.OFF else cockpitStore.state.motionMode
+            renderedDockSceneKey = key
+            val icon = when (profile.zones.singleOrNull()?.id) {
+                "nav" -> getDrawable(R.drawable.ic_map)
+                "media" -> getDrawable(R.drawable.ic_music_note)
+                "vehicle" -> getDrawable(R.drawable.ic_c207_coupe)
+                else -> SceneLayoutDrawable(profile.zones.map { it.fractionPercent }, getColor(R.color.text_primary))
+            }
+            motion.transitionIcon(dockSceneIcon, icon, mode)
         }
         dockScene.stateDescription = profile.title
     }
-
     private fun bringCockpitTaskToFront() {
         val activityManager = getSystemService(ActivityManager::class.java) ?: return
         runCatching { activityManager.moveTaskToFront(taskId, 0) }
@@ -3699,7 +3727,8 @@ class MainActivity : AppCompatActivity() {
             motion.transitionArtwork(ivDockCover, oldDockCover, dockMode, move = false)
         }
         if (previous?.isPlaying != state.isPlaying) {
-            btnDockPlayPause.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            motion.transitionIcon(btnDockPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                if (previous == null) MotionMode.OFF else cockpitStore.state.motionMode)
             btnDockPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
         val thirdPartyActive = state.isPlaying && !state.activePackage.isNullOrBlank() && state.activePackage != packageName
@@ -3751,6 +3780,7 @@ class MainActivity : AppCompatActivity() {
         if (previous?.title != state.title) motion.transitionMediaText(tvTitle, state.title, textMode, textDuration)
         if (previous?.subtitle != state.subtitle) motion.transitionMediaText(tvArtist, state.subtitle, textMode, textDuration)
         if (previous == null || previous.cover !== state.cover) {
+            motion.layoutMotion.cancel(ivModernAlbum)
             val oldAlbum = motion.artworkTarget(ivModernAlbum)
             val oldBackground = motion.artworkTarget(ivCover)
             val interruptedBackdrop = if (artworkMode == MotionMode.FULL && !settings.blurMusicArtwork &&
@@ -3800,7 +3830,8 @@ class MainActivity : AppCompatActivity() {
         if (previous?.elapsedLabel != state.elapsedLabel) tvElapsed.text = state.elapsedLabel
         if (previous?.durationLabel != state.durationLabel) tvDuration.text = state.durationLabel
         if (previous?.isPlaying != state.isPlaying) {
-            btnPlayPause.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            motion.transitionIcon(btnPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                if (previous == null || instant) MotionMode.OFF else mode)
             btnPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
         if (previous?.hasLike != state.hasLike) motion.animateVisibility(btnLike, state.hasLike, mode)
@@ -3869,6 +3900,11 @@ class MainActivity : AppCompatActivity() {
         demoActive = false
         renderNativeMedia(latestMedia ?: MediaUiState(), instant = true)
     }
+    private fun updateClimateText(view: TextView, text: String) {
+        if (view.text == text) return
+        view.text = text
+        motion.revealContent(view, cockpitStore.state.motionMode, 130L)
+    }
     private fun climateLabel(value: Float?, limit: String?): String =
         limit ?: value?.let { if (it % 1f == 0f) it.toInt().toString() + "°" else "%.1f°".format(it) } ?: "—°"
 
@@ -3891,21 +3927,28 @@ class MainActivity : AppCompatActivity() {
         zone3GearContainer.visibility = if (status.gearLabel != null) View.VISIBLE else View.GONE
         tvZone3Gear.text = gearTxtShort
         zone3TelemetryContainer.visibility = if (hasTelemetry) View.VISIBLE else View.GONE
-        tvZone3EmptyStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
+        motion.toggleNative(tvZone3EmptyStatus, !hasAnyCarData, cockpitStore.state.motionMode, 150L)
         // Grey only after the 2-minute hold expires: a stable idle reading stays
         // white, a value unconfirmed for minutes dims without disappearing.
         tvZone3Speed.text = shownSpeed?.toString() ?: "—"
         tvZone3Speed.alpha = if (status.speedMuted) 0.55f else 1f
         tvZone3Rpm.text = shownRpm?.toString() ?: "—"
         tvZone3Rpm.alpha = if (status.rpmMuted) 0.55f else 1f
-        fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean) {
+        fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean, animateCells: Boolean = false) {
             val leftCell = left.parent as View
             val rightCell = right.parent as View
             val row = leftCell.parent as LinearLayout
+            val mode = if (animateCells && zone3TelemetryContainer.isShown) cockpitStore.state.motionMode else MotionMode.OFF
+            val changed = (leftCell.visibility == View.VISIBLE) != leftPresent || (rightCell.visibility == View.VISIBLE) != rightPresent
+            val before = if (changed) listOf(leftCell, rightCell).associateWith(motion.layoutMotion::bounds) else emptyMap()
             leftCell.visibility = if (leftPresent) View.VISIBLE else View.GONE
             rightCell.visibility = if (rightPresent) View.VISIBLE else View.GONE
             row.getChildAt(1).visibility = if (leftPresent && rightPresent) View.VISIBLE else View.GONE
             row.visibility = if (leftPresent || rightPresent) View.VISIBLE else View.GONE
+            if (changed) for (cell in listOf(leftCell, rightCell)) {
+                if (cell.visibility == View.VISIBLE) motion.layoutMotion.move(cell, before[cell], mode, 160L, resize = false)
+                else motion.layoutMotion.cancel(cell)
+            }
         }
         val temps = listOfNotNull(status.coolantTempC?.let { "$it°" }, status.outsideTempC?.let { "%.0f°".format(it) })
         val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" }, status.rangeKm?.let { "$it км" })
@@ -3923,7 +3966,7 @@ class MainActivity : AppCompatActivity() {
             "ЗАПАС".takeIf { status.rangeKm != null }
         ).joinToString(" / ")
         configurePair(tvZone3Speed, tvZone3Rpm, shownSpeed != null, shownRpm != null)
-        configurePair(tvZone3Temps, tvZone3Power, temps.isNotEmpty(), power.isNotEmpty())
+        configurePair(tvZone3Temps, tvZone3Power, temps.isNotEmpty(), power.isNotEmpty(), animateCells = true)
         val telemetryLayout = zone3TelemetryContainer as LinearLayout
         if (telemetryLayout.childCount == 3) {
             telemetryLayout.getChildAt(1).visibility = if (
@@ -3937,8 +3980,8 @@ class MainActivity : AppCompatActivity() {
             cockpitStore.state.motionMode
         )
         if (verifiedClim != null) {
-            tvZone3ClimL.text = climateLabel(verifiedClim.leftTempC, verifiedClim.leftLimit)
-            tvZone3ClimR.text = climateLabel(verifiedClim.rightTempC, verifiedClim.rightLimit)
+            updateClimateText(tvZone3ClimL, climateLabel(verifiedClim.leftTempC, verifiedClim.leftLimit))
+            updateClimateText(tvZone3ClimR, climateLabel(verifiedClim.rightTempC, verifiedClim.rightLimit))
             val flags = listOfNotNull(
                 "AC".takeIf { verifiedClim.acOn == true },
                 "AUTO".takeIf { verifiedClim.autoOn == true || verifiedClim.fanAuto == true || verifiedClim.rightFanAuto == true },
@@ -3966,6 +4009,12 @@ class MainActivity : AppCompatActivity() {
         tvVehicleBadges.text = badges
         tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
 
+        val metricViews = listOf(tvMetricCoolant, tvMetricOutside, tvMetricVoltage, tvMetricFuel, tvMetricRange)
+        val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
+        val nextMetricKey = metricViews.zip(listOf(status.coolantTempC != null, outsideStr != null, voltStr != null,
+            status.fuelPercent != null, status.rangeKm != null)).filter { it.second }.map { it.first.id }
+        val metricBefore = if (metricMode != MotionMode.OFF && nextMetricKey != vehicleMetricLayoutKey)
+            metricViews.associateWith { motion.layoutMotion.bounds(it.parent as View) } else emptyMap()
         fun metric(view: TextView, label: String?) {
             val row = view.parent as View
             val visibility = if (label == null) View.GONE else View.VISIBLE
@@ -3978,7 +4027,6 @@ class MainActivity : AppCompatActivity() {
         metric(tvMetricVoltage, voltStr)
         metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
         metric(tvMetricRange, status.rangeKm?.let { "$it км" })
-        val metricViews = listOf(tvMetricCoolant, tvMetricOutside, tvMetricVoltage, tvMetricFuel, tvMetricRange)
         val visibleMetrics = metricViews.filter { (it.parent as View).visibility == View.VISIBLE }
         val metricKey = visibleMetrics.map { it.id }
         if (metricKey != vehicleMetricLayoutKey) {
@@ -3990,15 +4038,17 @@ class MainActivity : AppCompatActivity() {
                 params.rowSpec = android.widget.GridLayout.spec(position / 2)
                 params.columnSpec = android.widget.GridLayout.spec(position % 2, 1f)
                 row.layoutParams = params
+                if (row.visibility == View.VISIBLE) motion.layoutMotion.move(row, metricBefore[field], metricMode, 180L, resize = false)
+                else motion.layoutMotion.cancel(row)
             }
         }
 
         val clim = verifiedClim
-        tvVehicleStatus.visibility = if (hasAnyCarData) View.GONE else View.VISIBLE
-        vehicleCenterPanel.findViewById<View>(R.id.vehicleClimate).visibility = if (clim != null) View.VISIBLE else View.GONE
+        motion.toggleNative(tvVehicleStatus, !hasAnyCarData, metricMode, 150L)
+        motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), clim != null, metricMode, 180L)
         if (clim != null) {
-            tvClimateTempLeft.text = climateLabel(clim.leftTempC, clim.leftLimit)
-            tvClimateTempRight.text = climateLabel(clim.rightTempC, clim.rightLimit)
+            updateClimateText(tvClimateTempLeft, climateLabel(clim.leftTempC, clim.leftLimit))
+            updateClimateText(tvClimateTempRight, climateLabel(clim.rightTempC, clim.rightLimit))
             tvClimateModes.text = if (clim.powerOn == false) "Климат выключен" else listOfNotNull(
                 "AUTO".takeIf { clim.autoOn == true || clim.fanAuto == true || clim.rightFanAuto == true }, "A/C".takeIf { clim.acOn == true },
                 "ECO".takeIf { clim.ecoOn == true },
@@ -4112,15 +4162,6 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         val zone = state.zoneActionsTargetId.takeIf { state.activePanel == ShellPanel.APPLICATIONS }
         val browsing = zone != null || catalogExpanded || searchQuery.isNotEmpty()
-        // Animate only real content switches (tab/mode/search), not every
-        // keystroke-driven refresh of the same list.
-        val renderKey = when {
-            !browsing -> "quick"
-            zone != null -> "zone:$zone"
-            else -> "tab:$catalogTab:$catalogSearchOpen"
-        }
-        val animateContent = catalogRenderKey != null && catalogRenderKey != renderKey
-        catalogRenderKey = renderKey
         val uiMode = cockpitStore.state.motionMode
         val query = searchQuery
         val pinned = settings.favoritePackages ?: defaultPinnedApps()
@@ -4139,6 +4180,15 @@ class MainActivity : AppCompatActivity() {
             "ALPHA" -> AppSort.ALPHABET
             else -> AppSort.FREQUENT
         } else settings.catalogSort.takeIf { it != AppSort.ALPHABET } ?: AppSort.FREQUENT
+        val renderKey = when {
+            !browsing -> "quick:$effectiveSort"
+            zone != null -> "zone:$zone"
+            else -> "tab:$catalogTab:$catalogSearchOpen"
+        }
+        val previousKey = catalogRenderKey
+        val animateContent = previousKey != null && previousKey != renderKey
+        val reorderQuick = animateContent && !browsing && previousKey?.startsWith("quick:") == true
+        catalogRenderKey = renderKey
         val sorted = AppDrawerCatalog.sortApps(eligible, effectiveSort, settingsStore.recentApps(),
             eligible.associate { it.packageName to settingsStore.appUseCount(it.packageName) }, pinned)
         val items = when {
@@ -4151,11 +4201,11 @@ class MainActivity : AppCompatActivity() {
         }
         // The quick 6-tile menu keeps its two-tab sort row; the full catalog is
         // one-level (tabs only) and hides sorting to avoid visual overload.
-        startMenuPanel.findViewById<View>(R.id.catalogSort).visibility = if (browsing) View.GONE else View.VISIBLE
+        motion.toggleNative(startMenuPanel.findViewById(R.id.catalogSort), !browsing, uiMode, 150L)
         if (!browsing) renderCatalogSort(effectiveSort)
         // No title and no header inside the panel: everything real sits at the
         // top, while close/search/page float in a column right of the panel.
-        startMenuPanel.findViewById<View>(R.id.catalogFooter).visibility = if (browsing) View.GONE else View.VISIBLE
+        motion.toggleNative(startMenuPanel.findViewById(R.id.catalogFooter), !browsing, uiMode, 150L)
         btnCatalogFloatingClose.contentDescription = getString(
             if (browsing) R.string.catalog_back else R.string.catalog_close
         )
@@ -4166,28 +4216,11 @@ class MainActivity : AppCompatActivity() {
         btnCatalogSearchToggle.visibility =
             if (browsing && zone == null) View.VISIBLE else View.GONE
         val searchVisible = browsing && catalogSearchOpen
-        if (searchVisible != (etStartSearch.visibility == View.VISIBLE)) {
-            if (searchVisible) {
-                etStartSearch.visibility = View.VISIBLE
-                if (uiMode != MotionMode.OFF) {
-                    etStartSearch.animate().cancel()
-                    etStartSearch.alpha = 0f
-                    etStartSearch.translationY = -8f
-                    etStartSearch.animate().alpha(1f).translationY(0f).setDuration(150L).start()
-                }
-            } else {
-                etStartSearch.animate().cancel()
-                etStartSearch.alpha = 1f
-                etStartSearch.translationY = 0f
-                etStartSearch.visibility = View.GONE
-            }
-        }
+        motion.toggleNative(etStartSearch, searchVisible, uiMode, 150L)
         // The whole tabs row collapses when there is nothing to show; an empty
         // 48px container used to leave a dead band above the quick grid.
-        startMenuPanel.findViewById<View>(R.id.catalogTabsRow).visibility =
-            if (browsing && zone == null) View.VISIBLE else View.GONE
-        startMenuPanel.findViewById<View>(R.id.catalogFilterBar).visibility =
-            if (browsing && zone == null) View.VISIBLE else View.GONE
+        motion.toggleNative(startMenuPanel.findViewById(R.id.catalogTabsRow), browsing && zone == null, uiMode, 150L)
+        motion.toggleNative(startMenuPanel.findViewById(R.id.catalogFilterBar), browsing && zone == null, uiMode, 150L)
         if (browsing && zone == null) refreshCatalogTabs()
         startMenuPanel.findViewById<TextView>(R.id.tvAppsEmpty).apply {
             text = when {
@@ -4199,11 +4232,16 @@ class MainActivity : AppCompatActivity() {
             visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         }
         val quickGrid = startMenuPanel.findViewById<LinearLayout>(R.id.catalogQuickGrid)
-        quickGrid.visibility = if (!browsing && items.isNotEmpty()) View.VISIBLE else View.GONE
-        catalogGrid.visibility = if (browsing && items.isNotEmpty()) View.VISIBLE else View.GONE
+        val quickWasVisible = quickGrid.isShown
+        val catalogWasVisible = catalogGrid.isShown
+        if (animateContent && browsing && catalogWasVisible && previousKey?.startsWith("tab:") == true) {
+            motion.layoutMotion.fadeRemoved(catalogGrid, uiMode, 160L)
+        }
+        motion.toggleNative(quickGrid, !browsing && items.isNotEmpty(), uiMode, 160L)
+        motion.toggleNative(catalogGrid, browsing && items.isNotEmpty(), uiMode, 160L)
         if (!browsing) {
-            renderQuickCatalog(quickGrid, items)
-            if (animateContent) fadeInContent(quickGrid, uiMode)
+            renderQuickCatalog(quickGrid, items, if (reorderQuick) uiMode else MotionMode.OFF)
+            if (animateContent && !reorderQuick && quickWasVisible) motion.revealContent(quickGrid, uiMode)
             return
         }
         catalogGrid.adapter = object : BaseAdapter() {
@@ -4249,20 +4287,7 @@ class MainActivity : AppCompatActivity() {
                 return card
             }
         }
-        if (animateContent) fadeInContent(catalogGrid, uiMode)
-    }
-
-    private fun fadeInContent(view: View, mode: MotionMode) {
-        if (mode == MotionMode.OFF) {
-            view.alpha = 1f
-            return
-        }
-        view.animate().cancel()
-        view.alpha = 0f
-        view.animate().alpha(1f)
-            .setDuration(if (mode == MotionMode.FULL) 170L else 80L)
-            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
-            .start()
+        if (animateContent && catalogWasVisible && catalogGrid.isShown) motion.revealContent(catalogGrid, uiMode)
     }
 
     private fun matchesCatalogTab(item: CuratedAppEntry, pinned: List<String>): Boolean =
@@ -4274,7 +4299,8 @@ class MainActivity : AppCompatActivity() {
      * Scene/Settings keep the catalog-style right-side placement.
      */
     private fun positionPanelFloatingClose(panel: View, fromLeft: Boolean = false) {
-        if (!::btnPanelFloatingClose.isInitialized || panel.width == 0) return
+        if (!::btnPanelFloatingClose.isInitialized || panel.width == 0 ||
+            panel !== panelView(cockpitStore.state.activePanel)) return
         val lp = btnPanelFloatingClose.layoutParams as? FrameLayout.LayoutParams ?: return
         val left = if (fromLeft) {
             (panel.left - 16 - btnPanelFloatingClose.width).coerceAtLeast(8)
@@ -4283,22 +4309,31 @@ class MainActivity : AppCompatActivity() {
         }
         val top = panel.top
         if (lp.leftMargin != left || lp.topMargin != top) {
+            val before = motion.layoutMotion.bounds(btnPanelFloatingClose)
+            val nearby = kotlin.math.abs(lp.leftMargin - left) < 280
             lp.leftMargin = left
             lp.topMargin = top
             btnPanelFloatingClose.layoutParams = lp
+            if (btnPanelFloatingClose.isShown) motion.layoutMotion.move(
+                btnPanelFloatingClose, before.takeIf { nearby }, cockpitStore.state.motionMode, 200L, resize = false
+            )
         }
     }
 
     /** Keeps the floating close/search/page column anchored at the panel's top-right. */
     private fun positionCatalogFloatingControls() {
-        if (!::catalogFloatingControls.isInitialized) return
+        if (!::catalogFloatingControls.isInitialized || cockpitStore.state.activePanel != ShellPanel.APPLICATIONS) return
         val lp = catalogFloatingControls.layoutParams as? FrameLayout.LayoutParams ?: return
         val left = startMenuPanel.left + startMenuPanel.width + 16
         val top = startMenuPanel.top
         if (lp.leftMargin != left || lp.topMargin != top) {
+            val before = motion.layoutMotion.bounds(catalogFloatingControls)
             lp.leftMargin = left
             lp.topMargin = top
             catalogFloatingControls.layoutParams = lp
+            if (catalogFloatingControls.isShown) motion.layoutMotion.move(
+                catalogFloatingControls, before, cockpitStore.state.motionMode, 200L, resize = false
+            )
         }
     }
 
@@ -4332,12 +4367,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderQuickCatalog(grid: LinearLayout, items: List<CuratedAppEntry>) {
+    private fun renderQuickCatalog(grid: LinearLayout, items: List<CuratedAppEntry>, mode: MotionMode) {
+        val before = HashMap<String, android.graphics.RectF>()
+        if (mode != MotionMode.OFF) {
+            for (rowIndex in 0 until grid.childCount) {
+                val row = grid.getChildAt(rowIndex) as? ViewGroup ?: continue
+                for (column in 0 until row.childCount) {
+                    val tile = row.getChildAt(column)
+                    val pkg = tile.tag as? String ?: continue
+                    motion.layoutMotion.bounds(tile)?.let { before[pkg] = it }
+                }
+            }
+        }
         grid.removeAllViews()
+        grid.clipChildren = false
         val columns = 3
         val rowCount = ((items.size + columns - 1) / columns).coerceIn(1, 3)
         repeat(rowCount) { rowIndex ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+            }
             grid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             repeat(columns) { column ->
                 val app = items.getOrNull(rowIndex * columns + column)
@@ -4350,6 +4400,7 @@ class MainActivity : AppCompatActivity() {
                     val tile = Button(this).apply {
                         isAllCaps = false
                         text = AppDrawerCatalog.shortLabel(app.packageName, app.displayLabel)
+                        tag = app.packageName
                         contentDescription = app.displayLabel + " · открыть; удержание — выбрать зону"
                         textSize = 17f
                         gravity = Gravity.CENTER
@@ -4371,6 +4422,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     row.addView(tile, params)
+                    if (mode != MotionMode.OFF) motion.layoutMotion.move(tile, before[app.packageName], mode, 240L, resize = false)
                 }
             }
         }
@@ -4737,29 +4789,76 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNightDrive() {
+        if (nightDriveVisible) return
         cockpitStore.dispatch(ShellEvent.ClosePanels)
         nightDriveVisible = true
-        // Keep the top overlay window solid black so Android 14 stock StatusBar stays hidden.
-        overlayHost.setDockNightMask(true)
+        nightDriveClosing = false
+        val mode = cockpitStore.state.motionMode
+        val duration = when (mode) {
+            MotionMode.FULL -> 450L
+            MotionMode.REDUCED -> 180L
+            MotionMode.OFF -> 0L
+        }
+        // Keep the separate dock window black throughout the transition.
+        overlayHost.setDockNightMask(true, fadeMs = duration)
         androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
             .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         val hint = nightDriveOverlay.findViewById<TextView>(R.id.nightHint)
+        val clocks = (nightDriveOverlay as ViewGroup).getChildAt(0)
+        nightDriveOverlay.animate().cancel()
+        clocks.animate().cancel()
         hint.animate().cancel()
         hint.alpha = 1f
-        val hintFadeMs = when (cockpitStore.state.motionMode) {
+        nightDriveOverlay.alpha = if (duration > 0) 0f else 1f
+        clocks.alpha = if (duration > 0) 0f else 1f
+        nightDriveOverlay.visibility = View.VISIBLE
+        overlayHost.setPanelsVisible(true)
+        updateTopClockAndConn()
+        if (duration > 0L) {
+            val curve = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            nightDriveOverlay.animate().alpha(1f).setStartDelay(0L).setDuration(duration).setInterpolator(curve).start()
+            clocks.animate().alpha(1f).setStartDelay(duration / 3).setDuration(duration * 2 / 3)
+                .setInterpolator(curve).start()
+        }
+        val hintFadeMs = when (mode) {
             MotionMode.FULL -> 350L
             MotionMode.REDUCED -> 150L
             MotionMode.OFF -> 0L
         }
         hint.animate().alpha(0f).setStartDelay(2800L).setDuration(hintFadeMs).start()
-        nightDriveOverlay.visibility = View.VISIBLE
-        overlayHost.setPanelsVisible(true)
-        updateTopClockAndConn()
     }
 
-    private fun hideTransientFullscreenOverlays() {
-        val hadAny = nightDriveVisible
-        if (nightDriveVisible && cockpitStarted && !cockpitStore.state.windowChangesSuspended) {
+    private fun hideTransientFullscreenOverlays(animate: Boolean = false) {
+        if (!nightDriveVisible) return
+        val mode = cockpitStore.state.motionMode
+        val duration = when {
+            !animate || mode == MotionMode.OFF || !cockpitStarted ||
+                cockpitStore.state.windowChangesSuspended || waitingForDisplayReturn -> 0L
+            mode == MotionMode.FULL -> 400L
+            else -> 160L
+        }
+        if (nightDriveClosing && duration > 0L) return
+        val clocks = (nightDriveOverlay as ViewGroup).getChildAt(0)
+        nightDriveOverlay.animate().cancel()
+        clocks.animate().cancel()
+        nightDriveOverlay.findViewById<View>(R.id.nightHint).animate().cancel()
+        if (duration > 0L) {
+            nightDriveClosing = true
+            overlayHost.revealDockFromNight(duration)
+            val curve = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            clocks.animate().alpha(0f).setStartDelay(0L).setDuration(duration / 2).setInterpolator(curve).start()
+            nightDriveOverlay.animate().alpha(0f).setStartDelay(0L).setDuration(duration).setInterpolator(curve)
+                .withEndAction { if (nightDriveClosing) finishNightDrive() }.start()
+        } else finishNightDrive()
+    }
+
+    private fun finishNightDrive() {
+        nightDriveClosing = false
+        nightDriveVisible = false
+        nightDriveOverlay.visibility = View.GONE
+        nightDriveOverlay.alpha = 1f
+        (nightDriveOverlay as ViewGroup).getChildAt(0).alpha = 1f
+        if (cockpitStarted && !cockpitStore.state.windowChangesSuspended && !waitingForDisplayReturn) {
             overlayHost.setDockNightMask(false)
             overlayHost.setDockVisible(true)
             if (!settings.hideStatusBar) {
@@ -4767,13 +4866,8 @@ class MainActivity : AppCompatActivity() {
                     .show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
             }
         }
-        nightDriveVisible = false
-        nightDriveOverlay.visibility = View.GONE
-        if (hadAny && cockpitStore.state.activePanel == ShellPanel.NONE) {
-            overlayHost.setPanelsVisible(false)
-        }
+        if (cockpitStore.state.activePanel == ShellPanel.NONE) overlayHost.setPanelsVisible(false)
     }
-
     private fun handleNavigationGesture(towardsMap: Boolean) {
         val state = cockpitStore.state
         if (state.windowChangesSuspended || waitingForDisplayReturn || state.isSceneTransitionActive) return

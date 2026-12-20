@@ -95,6 +95,7 @@ class ShellOverlayWindowHost(
             }
 
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (dockNightMasked) return true
                 if (dockKeysActive && (event.actionMasked == MotionEvent.ACTION_DOWN ||
                         event.actionMasked == MotionEvent.ACTION_OUTSIDE)
                 ) {
@@ -223,21 +224,44 @@ class ShellOverlayWindowHost(
     }
 
     /** Keeps the top overlay window solid black during Night Drive so the stock StatusBar stays hidden. */
-    fun setDockNightMask(masked: Boolean) {
+    fun setDockNightMask(masked: Boolean, fadeMs: Long = 0L) {
         dockNightMasked = masked
         val dv = dockWindow ?: return
         val content = dockView
+        content?.animate()?.cancel()
         if (masked) {
             setDockKeyFocus(false)
             dv.visibility = View.VISIBLE
             dv.setBackgroundColor(0xFF000000.toInt())
-            content?.visibility = View.INVISIBLE
+            if (fadeMs > 0L && content?.visibility == View.VISIBLE) {
+                content.animate().alpha(0f).setStartDelay(0L).setDuration(fadeMs)
+                    .withEndAction {
+                        if (dockNightMasked) {
+                            content.visibility = View.INVISIBLE
+                            content.alpha = 1f
+                        }
+                    }.start()
+            } else {
+                content?.visibility = View.INVISIBLE
+                content?.alpha = 1f
+            }
         } else {
-            content?.visibility = View.VISIBLE
             dv.background = if (alignDockToWorkspace) dockUnderlay else null
+            content?.visibility = View.VISIBLE
+            content?.alpha = 1f
         }
     }
-
+    /** Fade the dock back over the black cover without exposing or accepting input from the OEM bar. */
+    fun revealDockFromNight(durationMs: Long) {
+        if (!dockNightMasked) return
+        val content = dockView ?: return
+        content.animate().cancel()
+        if (content.visibility != View.VISIBLE) {
+            content.visibility = View.VISIBLE
+            content.alpha = 0f
+        }
+        content.animate().alpha(1f).setStartDelay(0L).setDuration(durationMs).start()
+    }
     fun setDockKeyFocus(enabled: Boolean): Boolean {
         if (dockKeysActive == enabled) return true
         val window = dockWindow ?: return false
@@ -292,6 +316,7 @@ class ShellOverlayWindowHost(
     }
 
     fun release() {
+        dockView?.animate()?.cancel()
         val dv = dockWindow
         if (dv != null && dockAttached) {
             dv.removeCallbacks(verifyDockFocus)

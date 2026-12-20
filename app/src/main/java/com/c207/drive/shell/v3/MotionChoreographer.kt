@@ -12,6 +12,8 @@ import androidx.core.view.doOnPreDraw
  */
 class MotionChoreographer {
     var modernTheme: Boolean = false
+    internal val layoutMotion = NativeLayoutMotion()
+    private var editorTransitionRoot: android.view.ViewGroup? = null
     private val enter = PathInterpolator(0.16f, 1f, 0.30f, 1f)
     private val exit = PathInterpolator(0.40f, 0f, 1f, 1f)
     private val fastOutSlowIn = PathInterpolator(0.2f, 0f, 0f, 1f)
@@ -264,6 +266,136 @@ class MotionChoreographer {
             .start()
     }
 
+    /** The small editor preview can animate real bounds; its labels retain their natural size. */
+    fun animateEditorPreview(root: android.view.ViewGroup, cards: List<View>, mode: MotionMode) {
+        android.transition.TransitionManager.endTransitions(root)
+        if (mode == MotionMode.OFF || !root.isShown || !root.isLaidOut) return
+        val bounds = android.transition.ChangeBounds().apply {
+            duration = if (mode == MotionMode.FULL) 280L else 120L
+            interpolator = fastOutSlowIn
+        }
+        val fade = android.transition.Fade().apply {
+            duration = if (mode == MotionMode.FULL) 180L else 90L
+        }
+        cards.forEach {
+            bounds.addTarget(it)
+            fade.addTarget(it)
+        }
+        val transition = android.transition.TransitionSet().apply {
+            ordering = android.transition.TransitionSet.ORDERING_TOGETHER
+            addTransition(bounds)
+            addTransition(fade)
+        }
+        editorTransitionRoot = root
+        android.transition.TransitionManager.beginDelayedTransition(root, transition)
+    }
+    /** Both settings pages share a FrameLayout. Keep only the incoming page interactive. */
+    fun switchPage(pages: List<View>, selected: View, mode: MotionMode) {
+        if (selected.visibility == View.VISIBLE && visibilityTargets[selected] == View.VISIBLE) return
+        val outgoing = pages.filter { it !== selected && it.visibility == View.VISIBLE }
+            .maxByOrNull { it.alpha }
+        val duration = when (mode) {
+            MotionMode.FULL -> 220L
+            MotionMode.REDUCED -> 100L
+            MotionMode.OFF -> 0L
+        }
+        val animate = duration > 0 && outgoing != null && selected.parent is android.widget.FrameLayout && outgoing.isShown
+        for (page in pages) {
+            trackedViews += page
+            val active = page === selected
+            visibilityTargets[page] = if (active) View.VISIBLE else View.GONE
+            page.animate().cancel()
+            page.importantForAccessibility = if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            (page as? android.view.ViewGroup)?.descendantFocusability = if (active)
+                android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS else android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            page.isClickable = active
+            if (!active && (!animate || page !== outgoing)) {
+                page.visibility = View.GONE
+                page.alpha = 1f
+                page.translationY = 0f
+            }
+        }
+        val alreadyVisible = selected.visibility == View.VISIBLE
+        selected.visibility = View.VISIBLE
+        selected.bringToFront()
+        if (!animate) {
+            selected.alpha = 1f
+            selected.translationY = 0f
+            return
+        }
+        if (!alreadyVisible) {
+            selected.alpha = 0f
+            selected.translationY = if (mode == MotionMode.FULL) 6f else 0f
+        }
+        outgoing?.let { old ->
+            old.animate().alpha(0f).setDuration(duration).setStartDelay(0L)
+                .setInterpolator(fastOutSlowIn).withEndAction {
+                    if (visibilityTargets[old] == View.GONE) {
+                        old.visibility = View.GONE
+                        old.alpha = 1f
+                        old.translationY = 0f
+                    }
+                }.start()
+        }
+        selected.animate().alpha(1f).translationY(0f).setStartDelay(0L).setDuration(duration)
+            .setInterpolator(fastOutSlowIn).start()
+    }
+
+    /** A lightweight reveal when new native content is already in its final position. */
+    fun revealContent(view: View, mode: MotionMode, fullMs: Long = 160L) {
+        if (!view.isShown) return
+        trackedViews += view
+        view.animate().cancel()
+        if (mode == MotionMode.OFF) {
+            view.alpha = 1f
+            view.translationY = 0f
+            return
+        }
+        view.alpha = 0.55f
+        view.animate().alpha(1f).setStartDelay(0L)
+            .setDuration(if (mode == MotionMode.FULL) fullMs else fullMs / 2)
+            .setInterpolator(fastOutSlowIn).start()
+    }
+
+    /** Commit visibility immediately, leaving only a noninteractive fading copy on exit. */
+    fun toggleNative(view: View, visible: Boolean, mode: MotionMode, fullMs: Long = 180L) {
+        val target = if (visible) View.VISIBLE else View.GONE
+        if (view.visibility == target) return
+        if (visible) {
+            view.visibility = target
+            layoutMotion.move(view, null, mode, fullMs, resize = false)
+        } else {
+            layoutMotion.fadeRemoved(view, mode, fullMs)
+            layoutMotion.cancel(view)
+            view.visibility = target
+        }
+    }
+    /** The new icon is always the authoritative target, including when a second change interrupts the fade. */
+    fun transitionIcon(view: android.widget.ImageView, icon: android.graphics.drawable.Drawable?, mode: MotionMode) {
+        val old = artworkTarget(view)
+        forgetArtworkTransition(view)
+        view.setImageDrawable(icon)
+        if (icon == null || old == null || mode == MotionMode.OFF || !view.isShown) return
+        val duration = if (mode == MotionMode.FULL) 160 else 80
+        fun copy(drawable: android.graphics.drawable.Drawable) =
+            drawable.constantState?.newDrawable()?.mutate() ?: drawable
+        val transition = android.graphics.drawable.TransitionDrawable(arrayOf(copy(old), copy(icon))).apply {
+            isCrossFadeEnabled = true
+        }
+        artworkTargets[view] = icon
+        view.setImageDrawable(transition)
+        transition.startTransition(duration)
+        val completion = Runnable {
+            artworkCallbacks.remove(view)
+            if (artworkTargets[view] === icon && view.drawable === transition) {
+                view.setImageDrawable(icon)
+                artworkTargets.remove(view)
+            }
+        }
+        artworkCallbacks[view] = completion
+        view.postDelayed(completion, duration.toLong())
+    }
     fun animateVisibility(view: View, visible: Boolean, mode: MotionMode) {
         val targetVis = if (visible) View.VISIBLE else View.GONE
         val previous = visibilityTargets.put(view, targetVis)
@@ -593,32 +725,6 @@ class MotionChoreographer {
             .start()
     }
 
-    fun animateSceneZoneCards(cards: List<View>, mode: MotionMode) {
-        val dur = when (mode) {
-            MotionMode.FULL -> 280L
-            MotionMode.REDUCED -> 110L
-            MotionMode.OFF -> 0L
-        }
-        if (dur == 0L) return
-        for (card in cards) {
-            if (card.visibility != View.VISIBLE) continue
-            trackedViews.add(card)
-            card.animate().cancel()
-            card.alpha = 0.45f
-            if (mode == MotionMode.FULL) {
-                card.scaleX = 0.975f
-                card.scaleY = 0.975f
-            }
-            card.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(dur)
-                .setInterpolator(fastOutSlowIn)
-                .start()
-        }
-    }
-
     fun pulseAnchorTap(anchor: View, mode: MotionMode) {
         if (mode != MotionMode.FULL) return
         trackedViews.add(anchor)
@@ -667,6 +773,9 @@ class MotionChoreographer {
     }
 
     fun cancelAll() {
+        layoutMotion.cancelAll()
+        editorTransitionRoot?.let(android.transition.TransitionManager::endTransitions)
+        editorTransitionRoot = null
         val running = backdropAnimators.values.toList()
         backdropAnimators.clear()
         backdropTokens.clear()
