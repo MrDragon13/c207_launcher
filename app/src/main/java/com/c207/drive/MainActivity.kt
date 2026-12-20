@@ -348,6 +348,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vehiclePillRow: LinearLayout
     private lateinit var ivCarLightsLow: ImageView
     private lateinit var ivCarDoorDriver: ImageView
+    private lateinit var ivZone3CarLightsLow: ImageView
+    private lateinit var ivZone3CarDoorDriver: ImageView
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
     private var lastCarLightsAlpha = -1f
     private var lastCarDoorAlpha = -1f
@@ -1066,6 +1068,8 @@ class MainActivity : AppCompatActivity() {
         vehiclePillRow = findViewById(R.id.vehiclePillRow)
         ivCarLightsLow = findViewById(R.id.ivCarLightsLow)
         ivCarDoorDriver = findViewById(R.id.ivCarDoorDriver)
+        ivZone3CarLightsLow = findViewById(R.id.ivZone3CarLightsLow)
+        ivZone3CarDoorDriver = findViewById(R.id.ivZone3CarDoorDriver)
         carTelemetryOverlay = findViewById(R.id.carTelemetryOverlay)
         tvClimateTempLeft = findViewById(R.id.tvClimateTempLeft)
         tvClimateTempRight = findViewById(R.id.tvClimateTempRight)
@@ -4344,31 +4348,37 @@ class MainActivity : AppCompatActivity() {
         val targetLightsAlpha = if (status.lowBeam == true || status.highBeam == true) 1f else 0f
         if (targetLightsAlpha != lastCarLightsAlpha) {
             lastCarLightsAlpha = targetLightsAlpha
-            ivCarLightsLow.animate().cancel()
             val mode = cockpitStore.state.motionMode
-            if (mode == MotionMode.OFF || !vehicleCenterPanel.isShown) {
-                ivCarLightsLow.alpha = targetLightsAlpha
-            } else {
-                ivCarLightsLow.animate()
-                    .alpha(targetLightsAlpha)
-                    .setDuration(if (mode == MotionMode.REDUCED) 160L else 380L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .start()
+            val duration = if (mode == MotionMode.REDUCED) 160L else 380L
+            listOf(ivCarLightsLow, ivZone3CarLightsLow).forEach { layer ->
+                layer.animate().cancel()
+                if (mode == MotionMode.OFF || !layer.isShown) {
+                    layer.alpha = targetLightsAlpha
+                } else {
+                    layer.animate()
+                        .alpha(targetLightsAlpha)
+                        .setDuration(duration)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                }
             }
         }
         val targetDoorAlpha = if (status.driverDoorOpen == true) 1f else 0f
         if (targetDoorAlpha != lastCarDoorAlpha) {
             lastCarDoorAlpha = targetDoorAlpha
-            ivCarDoorDriver.animate().cancel()
             val mode = cockpitStore.state.motionMode
-            if (mode == MotionMode.OFF || !vehicleCenterPanel.isShown) {
-                ivCarDoorDriver.alpha = targetDoorAlpha
-            } else {
-                ivCarDoorDriver.animate()
-                    .alpha(targetDoorAlpha)
-                    .setDuration(if (mode == MotionMode.REDUCED) 180L else 420L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .start()
+            val duration = if (mode == MotionMode.REDUCED) 180L else 420L
+            listOf(ivCarDoorDriver, ivZone3CarDoorDriver).forEach { layer ->
+                layer.animate().cancel()
+                if (mode == MotionMode.OFF || !layer.isShown) {
+                    layer.alpha = targetDoorAlpha
+                } else {
+                    layer.animate()
+                        .alpha(targetDoorAlpha)
+                        .setDuration(duration)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                }
             }
         }
         carTelemetryOverlay.update(status)
