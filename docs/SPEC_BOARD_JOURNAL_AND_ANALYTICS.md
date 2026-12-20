@@ -50,9 +50,10 @@
    - `startedAt`, `endedAt`, `startOdoKm`, `endOdoKm`, `distanceKm`, `durationSec`, `movingSec`, `idleSec` (`speed == 0 && rpm > 0`), `idleShare`.
    - `avgSpeedKmh`, `maxSpeedKmh`, `avgRpm`, `maxRpm`, `maxCoolantC`, `minBatteryV`, `avgBatteryV`.
    - `fuelStartL`, `fuelEndL`, `fuelUsedL`, `avgL100Km` (если `distanceKm >= 10 && fuelUsedL >= 1`).
-   - `outsideTempStartC`, `outsideTempAvgC`, `acActiveShare`, `meanGasPct`, `coastShare` (`speed > 20 && gas == 0`), `coldDriveSec` / `coldDriveKm` (`coolant < 70 °C`).
-   - `isShortColdTrip` (`distanceKm < 5 && maxCoolantC < 80`).
+   - `outsideTempStartC`, `outsideTempAvgC`, `acActiveShare`, `meanGasPct`, `heavyGasShare` (`gas > 50%`), `highRpmShare` (`rpm > 4000`), `coastShare` (`speed > 20 && gas == 0`), `coldDriveSec` / `coldDriveKm` (`coolant < 70 °C`).
+   - `isShortColdTrip` (`distanceKm < 5 && maxCoolantC < 80`), `isWeekend` (будни vs выходные), `dayOfWeek`.
    - `elevationGainM`, `elevationLossM` (по GPS при точности `< 25 м`).
+   - Сводные показатели периода: **общее время в дороге за месяц/год**, **средняя длина поездки**, **доля коротких vs дальних поездок**.
 3. **Распределение по диапазонам скорости** (в секундах и %):
    - `0` · `1–30` · `30–60` · `60–90` · `90–120` · `120+ км/ч`.
 4. **Кластеризация повторяющихся маршрутов (локально):**
@@ -100,7 +101,8 @@
     - **Регрессия прогрева:** `warmupSec ~ f(85 - startCoolantC, outsideTempC, avgSpeed)`.
     - Флаг деградации термостата: медиана прогретой `ОЖ < 80 °C` в 3+ последовательных поездках или аномальный рост времени прогрева `> +35%`.
 13. **Журнал аномалий и событий ухода:**
-    - `COOLANT_HIGH` (`> 100 °C`), `CRANK_LOW` (`< 10.5 В`), `PARK_LOW` (`< 11.8 В`), `LONG_IDLE` (`> 15 мин` на месте), `LONG_PARK` (`> 7 дней`), `LIGHTS_LEFT_ON` (заглушён + `lowBeam == true`), `OPEN_CONTOUR_PARK` (дверь/капот/багажник при уходе).
+    - `COOLANT_HIGH` (`> 100 °C`), `CRANK_LOW` (`< 10.5 В`), `PARK_LOW` (`< 11.8 В`), `LONG_IDLE` (`> 15 мин` на месте), `LONG_PARK` (`> 7 дней`), `TANK_FUEL_SPIKE` (расход по баку `> +25%` к базе), `LIGHTS_LEFT_ON` (заглушён + `lowBeam == true`), `OPEN_CONTOUR_PARK` (дверь/капот/багажник при уходе).
+    - **История открытий контуров:** фиксация времени и одометра последнего открытия водительской/пассажирской двери, капота и багажника (после подтверждения битов `0x12`).
 
 ### 3.4. Шины, шасси и стиль вождения (`0x203` + `0x003`)
 14. **Косвенный контроль давления в шинах (iTPMS):**
@@ -128,7 +130,7 @@
 21. **Наработка светотехники:** счётчики часов для `ближнего`, `дальнего`, `ПТФ` (`0x069` / `0x006`).
 22. **Ручные записи бортжурнала:** заметка + категория + сумма (`₽`) + автоподстановка даты и одометра.
 23. **Зимний режим (`outsideTempC <= +3 °C`):** тихий бейдж/напоминание про температуру, АКБ при запуске и давление в шинах.
-24. **Экспорт «Досье автомобиля»:** `CSV`, `JSON` и автономный `HTML`-отчёт (пробег, история заправок, графики `minCrankV` / рабочей ОЖ, выполненные ТО, таблица замеров `0–100`).
+24. **Экспорт «Досье автомобиля»:** `CSV`, `JSON`, автономный `HTML` и печатный `PDF` (встроенный Android `PdfDocument`, без сторонних библиотек) — пробег, история заправок, сезонный график расхода, графики `minCrankV` / рабочей ОЖ, выполненные ТО, таблица замеров `0–100`.
 
 ---
 
@@ -192,12 +194,16 @@ CREATE TABLE trips (
   outside_temp_avg_c REAL,
   ac_share REAL DEFAULT 0,
   mean_gas_pct REAL DEFAULT 0,
+  heavy_gas_share REAL DEFAULT 0,
+  high_rpm_share REAL DEFAULT 0,
   coast_share REAL DEFAULT 0,
   cold_drive_km REAL DEFAULT 0,
   is_short_cold INTEGER DEFAULT 0,
+  is_weekend INTEGER DEFAULT 0,
   hard_accel_count INTEGER DEFAULT 0,
   hard_brake_count INTEGER DEFAULT 0,
   wheel_slip_count INTEGER DEFAULT 0,
+  lat_g_max REAL,
   speed_bins_json TEXT,        -- {b0, b1_30, b30_60, b60_90, b90_120, b120p}
   elev_gain_m REAL,
   elev_loss_m REAL,
@@ -300,13 +306,50 @@ CREATE TABLE journal_entries (
   cost REAL
 );
 
+CREATE TABLE route_clusters (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT,                  -- напр. "Дом ↔ Работа" (переименовывается пользователем)
+  start_lat REAL NOT NULL,
+  start_lon REAL NOT NULL,
+  end_lat REAL NOT NULL,
+  end_lon REAL NOT NULL,
+  trip_count INTEGER DEFAULT 0,
+  avg_duration_sec REAL,
+  best_duration_sec INTEGER,
+  avg_l100 REAL,
+  winter_l100 REAL,
+  summer_l100 REAL
+);
+
+CREATE TABLE wheel_ratio_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  timestamp_ms INTEGER NOT NULL,
+  odometer_km REAL NOT NULL,
+  is_calibration INTEGER DEFAULT 0,
+  ratio_fl REAL NOT NULL,
+  ratio_fr REAL NOT NULL,
+  ratio_rl REAL NOT NULL,
+  ratio_rr REAL NOT NULL,
+  front_rear_ratio REAL NOT NULL,
+  gps_speed_ratio REAL,
+  sample_count INTEGER NOT NULL
+);
+
+CREATE TABLE contour_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  timestamp_ms INTEGER NOT NULL,
+  odometer_km REAL,
+  contour TEXT NOT NULL,       -- driver_door | passenger_door | hood | trunk
+  is_open INTEGER NOT NULL
+);
+
 CREATE TABLE kv_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
-); -- engine_hours, light_hours_low/high/fog, tpms_baseline_ratios, gps_speed_ratio, default_fuel_price
+); -- engine_hours, light_hours_low/high/fog, default_fuel_price, last_contour_open_*
 ```
 
-**Индексы:** `trips(started_at_ms)`, `refuels(timestamp_ms)`, `accel_runs(run_type, is_valid, duration_ms)`, `journal_entries(timestamp_ms)`.
+**Индексы:** `trips(started_at_ms)`, `trips(route_cluster_id)`, `refuels(timestamp_ms)`, `accel_runs(run_type, is_valid, duration_ms)`, `wheel_ratio_history(odometer_km)`, `contour_events(contour, timestamp_ms)`, `journal_entries(timestamp_ms)`.
 
 ---
 
@@ -335,7 +378,7 @@ CREATE TABLE kv_state (
   2. **`Поездки`** — список поездок с фильтрами (сегодня / неделя / маршруты), детальная карточка (разбивка скоростей, холостые, прогрев, сравнение с базой).
   3. **`Заправки`** — журнал заправок, ввод цены литра/суммы в 1 тап, стоимость `₽/км`, график расхода по сезонам.
   4. **`Диагностика`** — графики `minCrankV` vs `t°`, утечка на стоянке `мВ/ч`, прогрев ОЖ, косвенный `iTPMS` с кнопкой **«Калибровать шины»**, наработка света, журнал аномалий.
-  5. **`0–100`** — крупный чистый спидометр/таймер, кнопка **«Подготовить замер»**, сплиты `0–30 / 0–60 / 0–80 / 0–100`, `80–120`, `100–0`, личные рекорды и история с контекстом (`t°`, `ОЖ`, уклон, пробуксовка).
+  5. **`0–100`** — крупный чистый спидометр/таймер, живой индикатор продольного `g`, кнопка **«Подготовить замер»**, сплиты `0–30 / 0–60 / 0–80 / 0–100` (и `0–100 м` / `402 м`), `80–120`, `100–0`, личные рекорды и история с контекстом (`t°`, `ОЖ`, уклон, пробуксовка).
   6. **`ТО и заметки`** — карточки обслуживания (с `ASSYST`-прогрессом для масла), быстрое добавление заметки/расхода, кнопка **«Экспорт досье»**.
 
 ---
