@@ -4270,21 +4270,19 @@ class MainActivity : AppCompatActivity() {
         val lighting = listOfNotNull(
             "Дальний".takeIf { status.highBeam == true },
             "Ближний".takeIf { status.lowBeam == true },
-            "ПТФ пер.".takeIf { status.frontFogOn == true },
-            "ПТФ зад.".takeIf { status.rearFogOn == true },
-            "Габариты".takeIf { status.smallLight == true && status.lowBeam != true && status.highBeam != true },
-            "Габариты выключены".takeIf { status.smallLight == false && status.lowBeam == null && status.highBeam == null },
-            "Свет выключен".takeIf { status.smallLight == false && status.lowBeam == false && status.highBeam == false },
+            "ПТФ".takeIf { status.frontFogOn == true },
+            "ЗПТФ".takeIf { status.rearFogOn == true },
             "Автодальний".takeIf { status.autoHighBeam == true },
-            "←".takeIf { status.leftTurn == true }, "→".takeIf { status.rightTurn == true }
+            "←".takeIf { status.leftTurn == true },
+            "→".takeIf { status.rightTurn == true }
         ).joinToString("  ·  ")
-        val steerTxt = status.steeringAngleDeg?.let { "Руль %.0f°".format(it) }
+        val steerTxt = status.steeringAngleDeg?.takeIf { kotlin.math.abs(it) >= 1f }?.let { "Руль %.0f°".format(it) }
         val gasTxt = status.gasPedalPercent?.takeIf { it > 0 }?.let { "Газ $it%" }
         val badges = listOfNotNull(
-            status.parkGear?.let { if (it) "Ручник поднят" else "Ручник отпущен" },
-            status.seatbeltAlert?.let { if (it) "Ремень не пристёгнут" else "Ремень пристёгнут" },
-            status.driverDoorOpen?.let { if (it) "Дверь водителя открыта" else "Дверь водителя закрыта" },
-            status.passengerDoorOpen?.let { if (it) "Дверь пассажира открыта" else "Дверь пассажира закрыта" },
+            "Ручник".takeIf { status.parkGear == true },
+            "Ремень".takeIf { status.seatbeltAlert == true },
+            "Дверь водителя".takeIf { status.driverDoorOpen == true },
+            "Дверь пассажира".takeIf { status.passengerDoorOpen == true },
             steerTxt,
             gasTxt,
             lighting.takeIf { it.isNotBlank() }
