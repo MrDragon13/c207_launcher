@@ -21,30 +21,36 @@
         android:minHeight="72px"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tvOutsideUnderTitle"
-            android:tag="cockpit:|primary"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:fontFamily="sans-serif-medium"
-            android:fontFeatureSettings="tnum"
-            android:includeFontPadding="false"
-            android:letterSpacing="0.01"
-            android:text="За бортом —"
-            android:textColor="@color/ecoupe_text_primary"
-            android:textSize="28px" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tvVehicleStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="24px"
-            android:includeFontPadding="false"
-            android:letterSpacing="0.06"
-            android:text="Нет данных автомобиля"
-            android:textColor="@color/ecoupe_text_secondary"
-            android:textSize="20px" />
+            <TextView
+                android:id="@+id/tvOutsideUnderTitle"
+                android:tag="cockpit:|primary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.01"
+                android:text="За бортом —"
+                android:textColor="@color/ecoupe_text_primary"
+                android:textSize="28px" />
+
+            <TextView
+                android:id="@+id/tvVehicleStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4px"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.02"
+                android:text="Нет данных автомобиля"
+                android:textColor="@color/ecoupe_text_muted"
+                android:textSize="19px" />
+        </LinearLayout>
 
         <ImageButton
             android:id="@+id/btnCloseVehicleCenter"
@@ -82,10 +88,10 @@
                 android:layout_weight="1"
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter"
-                android:scaleX="1.10"
-                android:scaleY="1.10"
+                android:scaleX="1.18"
+                android:scaleY="1.18"
                 android:src="@drawable/navigation_e_coupe"
-                android:translationY="8px" />
+                android:translationY="12px" />
 
             <com.c207.drive.ui.CarTelemetryOverlayView
                 android:id="@+id/carTelemetryOverlay"

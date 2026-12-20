@@ -4398,27 +4398,17 @@ class MainActivity : AppCompatActivity() {
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
 
         val clim = verifiedClim
-        val statusPresentation = when {
-            status.ignitionState == "CRANK" -> ("Запуск" to getColor(R.color.ecoupe_status_warning))
-            (status.rpm ?: 0) > 150 -> ("Двигатель" to getColor(R.color.ecoupe_status_success))
-            status.ignitionState == "ON" -> ("Зажигание" to getColor(R.color.ecoupe_accent_primary))
-            status.ignitionState == "ACC" -> ("ACC" to getColor(R.color.ecoupe_text_secondary))
-            status.ignitionState == "OFF" -> ("Выкл." to getColor(R.color.ecoupe_text_muted))
+        val statusLabel = when {
+            status.ignitionState == "CRANK" -> "Запуск"
+            (status.rpm ?: 0) > 150 -> "Двигатель"
+            status.ignitionState == "ON" -> "Зажигание"
+            status.ignitionState == "ACC" -> "ACC"
+            status.ignitionState == "OFF" -> "Выкл."
             else -> null
         }
-        if (statusPresentation != null) {
-            val (label, dotColor) = statusPresentation
-            val span = android.text.SpannableString("●  $label")
-            span.setSpan(
-                android.text.style.ForegroundColorSpan(dotColor),
-                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-            span.setSpan(
-                android.text.style.RelativeSizeSpan(0.75f),
-                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-            tvVehicleStatus.text = span
-            tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_secondary))
+        if (statusLabel != null) {
+            tvVehicleStatus.text = statusLabel
+            tvVehicleStatus.setTextColor(getColor(R.color.ecoupe_text_muted))
             motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
         } else {
             tvVehicleStatus.text = "Нет данных автомобиля"
