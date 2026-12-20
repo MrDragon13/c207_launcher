@@ -38,6 +38,7 @@ class BoardJournalService(
     }
 
     private val tripAggregator = TripAggregator()
+    private val smartJourney = SmartJourneyTracker()
     private val refuelDetector = RefuelDetector()
     private val batteryThermal = BatteryAndThermalTracker()
     private val wheelDiagnostics = WheelDiagnosticsEngine()
@@ -89,6 +90,7 @@ class BoardJournalService(
             lowBeamHours = db.getKv("low_beam_hours")?.toDoubleOrNull() ?: 0.0
             highBeamHours = db.getKv("high_beam_hours")?.toDoubleOrNull() ?: 0.0
             fogHours = db.getKv("fog_hours")?.toDoubleOrNull() ?: 0.0
+            smartJourney.restore(db.getKv("smart_journey_v1"))
             refuelDetector.seed(db.queryRefuels(1).firstOrNull())
             wheelDiagnostics.loadBaseline(db.queryLatestWheelCalibration())
             accelEngine.setPersonalBest(db.bestAccelRunMs("0_100"))
@@ -350,6 +352,10 @@ class BoardJournalService(
             )
         }
 
+        smartJourney.onSample(
+            nowMs = now, odometerKm = odometerKm, speedKmh = speedKmh,
+            rpm = rpm, fuelLiters = fuelLiters
+        )
         val finishedTrip = tripAggregator.onSample(
             nowMs = now, odometerKm = odometerKm, speedKmh = speedKmh,
             rpm = rpm, coolantC = coolantC, batteryV = batteryV,
@@ -461,6 +467,14 @@ class BoardJournalService(
         }
     }
 
+    fun resetSmartJourney() {
+        submit {
+            smartJourney.reset()
+            db.putKv("smart_journey_v1", smartJourney.serialize())
+            refreshSnapshotLocked(force = true)
+        }
+    }
+
     fun requestRefresh() {
         executor.execute { refreshSnapshotLocked(force = true) }
     }
@@ -482,6 +496,7 @@ class BoardJournalService(
         db.putKv("low_beam_hours", lowBeamHours.toString())
         db.putKv("high_beam_hours", highBeamHours.toString())
         db.putKv("fog_hours", fogHours.toString())
+        db.putKv("smart_journey_v1", smartJourney.serialize())
     }
 
     private fun updateHighFreq(enabled: Boolean) {
@@ -557,6 +572,7 @@ class BoardJournalService(
             costPerKm = costPerKm,
             winterAlertActive = winterAlert,
             currentTrip = tripAggregator.snapshot(now),
+            smartJourney = smartJourney.snapshot(),
             battery = BatteryHealthSummary(
                 lastRestV = lastCrank?.restVoltageV,
                 lastCrankMinV = lastCrank?.minCrankVoltageV,

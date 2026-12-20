@@ -31,12 +31,15 @@ class BoardJournalOverlay(
 ) {
     enum class Tab(val title: String) {
         OVERVIEW("Обзор"),
-        TRIPS("Поездки"),
+        CURRENT("Текущая"),
+        TRIPS("История"),
         REFUELS("Заправки"),
         DIAGNOSTICS("Диагностика"),
         ACCEL("0–100"),
         SERVICE("ТО и заметки")
     }
+
+    private enum class CurrentMode { FROM_START, SMART_JOURNEY }
 
     private val accent = Color.parseColor("#E1C99D")
     private val accentPrimary = Color.parseColor("#C5A675")
@@ -50,6 +53,7 @@ class BoardJournalOverlay(
 
     private val dateFmt = SimpleDateFormat("dd.MM HH:mm", Locale.US)
     private var currentTab: Tab = Tab.OVERVIEW
+    private var currentMode: CurrentMode = CurrentMode.FROM_START
     private var latestSnapshot: JournalSummarySnapshot = service.currentSnapshot()
     private val tabButtons = LinkedHashMap<Tab, TextView>()
     private lateinit var contentContainer: LinearLayout
@@ -286,11 +290,105 @@ class BoardJournalOverlay(
         contentContainer.removeAllViews()
         when (currentTab) {
             Tab.OVERVIEW -> renderOverview(s)
+            Tab.CURRENT -> renderCurrentTrip(s)
             Tab.TRIPS -> renderTrips(s)
             Tab.REFUELS -> renderRefuels(s)
             Tab.DIAGNOSTICS -> renderDiagnostics(s)
             Tab.ACCEL -> renderAccel(s)
             Tab.SERVICE -> renderService(s)
+        }
+    }
+
+    private fun renderCurrentTrip(s: JournalSummarySnapshot) {
+        // Segmented glass mode selector: From Start vs Smart Journey
+        val switchRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = tabRailBg()
+            setPadding(6, 6, 6, 6)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply {
+                bottomMargin = 14
+            }
+        }
+        val modes = listOf(
+            CurrentMode.FROM_START to "С запуска двигателя",
+            CurrentMode.SMART_JOURNEY to "Умная поездка (с остановками до 4 ч)"
+        )
+        modes.forEachIndexed { idx, (mode, label) ->
+            val active = currentMode == mode
+            switchRow.addView(TextView(context).apply {
+                text = label
+                textSize = 14f
+                letterSpacing = 0.04f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(if (active) Color.parseColor("#14120F") else textSecondary)
+                background = if (active) activeTabBg() else null
+                typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (idx == 0) marginEnd = 6
+                }
+                setOnClickListener {
+                    currentMode = mode
+                    renderCurrentTab()
+                }
+            })
+        }
+        contentContainer.addView(switchRow)
+
+        if (currentMode == CurrentMode.FROM_START) {
+            val t = s.currentTrip
+            if (t == null) {
+                val empty = sectionCard("С последнего запуска двигателя", strong = true)
+                empty.addView(bodyText("Двигатель не запущен или данные CAN1 ещё не поступили.", textSecondary))
+                empty.addView(bodyText("Как только мотор заведётся, здесь появятся дистанция, время, расход, профиль скорости и динамика строго от текущего пуска.", textMuted))
+                contentContainer.addView(empty)
+                return
+            }
+            val row1 = hRow()
+            row1.addView(kpiCard("ДИСТАНЦИЯ", String.format(Locale.US, "%.2f км", t.distanceKm), "От текущего пуска", strong = true))
+            row1.addView(kpiCard("ВРЕМЯ", "${t.durationSec / 60} мин ${t.durationSec % 60} с", "В пути: ${t.movingSec / 60} мин · ХХ: ${t.idleSec / 60} мин"))
+            row1.addView(kpiCard("РАСХОД", t.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—", String.format(Locale.US, "Потрачено %.1f л", t.fuelUsedL)))
+            row1.addView(kpiCard("МАКС. СКОРОСТЬ", t.maxSpeedKmh?.let { String.format(Locale.US, "%.0f км/ч", it) } ?: "—", t.avgSpeedKmh?.let { String.format(Locale.US, "Средняя %.0f км/ч", it) } ?: "", last = true))
+            contentContainer.addView(row1)
+
+            val detail = sectionCard("Профиль и стиль поездки")
+            detail.addView(bodyText("Профиль скорости: ${t.speedBins.formatSummary()}"))
+            detail.addView(hairlineDivider())
+            detail.addView(bodyText(
+                String.format(
+                    Locale.US,
+                    "Резких ускорений: %d  ·  Торможений: %d  ·  Пробуксовок: %d  ·  Холодный пробег: %.1f км",
+                    t.hardAccelCount, t.hardBrakeCount, t.wheelSlipCount, t.coldDriveKm
+                ),
+                textSecondary
+            ))
+            contentContainer.addView(detail)
+        } else {
+            val j = s.smartJourney
+            if (!j.active) {
+                val empty = sectionCard("Умная поездка · Дальний маршрут", strong = true)
+                empty.addView(bodyText("Активный маршрут ещё не начат.", textSecondary))
+                empty.addView(bodyText("Этот режим автоматически объединяет отрезки пути даже если вы глушили двигатель на заправку или кафе (пауза до 4 часов).", textMuted))
+                contentContainer.addView(empty)
+                return
+            }
+            val totalMin = j.drivingSec / 60
+            val stopMin = j.stopSec / 60
+            val row1 = hRow()
+            row1.addView(kpiCard("ОБЩАЯ ДИСТАНЦИЯ", String.format(Locale.US, "%.1f км", j.distanceKm), "Отрезков: ${j.segmentCount}", strong = true))
+            row1.addView(kpiCard("ВРЕМЯ В ПУТИ", "${totalMin / 60} ч ${totalMin % 60} м", "Остановки: ${j.stopCount} (${stopMin} мин)"))
+            row1.addView(kpiCard("ОБЩИЙ РАСХОД", j.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—", String.format(Locale.US, "Сожжено %.1f л", j.fuelUsedL)))
+            row1.addView(kpiCard("МАКС. СКОРОСТЬ", j.maxSpeedKmh?.let { String.format(Locale.US, "%.0f км/ч", it) } ?: "—", j.startedAtMs?.let { "Старт: ${dateFmt.format(Date(it))}" } ?: "", last = true))
+            contentContainer.addView(row1)
+
+            val noteCard = sectionCard("Маршрут с остановками (автосклейка до 4 часов)")
+            noteCard.addView(bodyText("Данные сохраняются между выключениями двигателя, перезагрузками ГУ и заправками. Сбросьте маршрут вручную перед следующей дальней поездкой.", textSecondary))
+            noteCard.addView(actionButton("Сбросить умную поездку", compact = true, primary = true, last = true) {
+                service.resetSmartJourney()
+                Toast.makeText(context, "Умная поездка сброшена", Toast.LENGTH_SHORT).show()
+            })
+            contentContainer.addView(noteCard)
         }
     }
 
@@ -337,14 +435,7 @@ class BoardJournalOverlay(
     }
 
     private fun renderTrips(s: JournalSummarySnapshot) {
-        s.currentTrip?.let { t ->
-            val cur = sectionCard("Текущая поездка · Live", strong = true)
-            cur.addView(bodyText(String.format(Locale.US, "Дистанция: %.2f км   ·   Время: %d мин %d с   ·   Расход: %s",
-                t.distanceKm, t.durationSec / 60, t.durationSec % 60, t.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—")))
-            cur.addView(bodyText("Профиль скорости: ${t.speedBins.formatSummary()}", textSecondary))
-            contentContainer.addView(cur)
-        }
-        val listCard = sectionCard("История поездок (${s.recentTrips.size})")
+        val listCard = sectionCard("История завершённых поездок (${s.recentTrips.size})")
         if (s.recentTrips.isEmpty()) {
             listCard.addView(bodyText("Пока нет завершённых поездок. Поездки пишутся автоматически от CAN1.", textSecondary))
         } else {

@@ -268,6 +268,21 @@ data class RegressionSummary(
     val factorNote: String? = null
 )
 
+data class SmartJourneySummary(
+    val active: Boolean = false,
+    val startedAtMs: Long? = null,
+    val lastActiveAtMs: Long? = null,
+    val distanceKm: Float = 0f,
+    val drivingSec: Int = 0,
+    val stopSec: Int = 0,
+    val stopCount: Int = 0,
+    val segmentCount: Int = 0,
+    val fuelUsedL: Float = 0f,
+    val maxSpeedKmh: Float? = null,
+    val avgL100: Float? = null,
+    val lastStopOdoKm: Float? = null
+)
+
 data class JournalSummarySnapshot(
     val odometerKm: Float? = null,
     val fuelLiters: Int? = null,
@@ -284,6 +299,7 @@ data class JournalSummarySnapshot(
     val costPerKm: Float? = null,
     val winterAlertActive: Boolean = false,
     val currentTrip: TripRecord? = null,
+    val smartJourney: SmartJourneySummary = SmartJourneySummary(),
     val battery: BatteryHealthSummary = BatteryHealthSummary(),
     val thermal: ThermalHealthSummary = ThermalHealthSummary(),
     val tires: TireStatus = TireStatus(),

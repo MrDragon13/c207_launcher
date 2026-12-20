@@ -70,4 +70,29 @@ class JournalEnginesTest {
         assertEquals(1L, assigned!!.id)
         assertEquals(4, assigned.tripCount)
     }
+
+    @Test
+    fun `smart journey merges 30m refuel stop, ignores fuel jump, and survives restore`() {
+        val sj = SmartJourneyTracker()
+        sj.onSample(0L, 100.0f, 80f, 2200, 40)
+        sj.onSample(2000L, 102.0f, 90f, 2400, 38) // 2 km, 2 L used
+        sj.onSample(3000L, 102.0f, 0f, 0, 38)     // Engine OFF for coffee + refuel
+
+        // Simulate reboot serialization
+        val raw = sj.serialize()
+        val restored = SmartJourneyTracker()
+        restored.restore(raw)
+
+        // 30 minutes later, tank refueled from 38 -> 66 L
+        val resume = 30L * 60_000L
+        restored.onSample(resume, 102.0f, 60f, 2000, 66)
+        restored.onSample(resume + 2000L, 105.0f, 90f, 2400, 65) // +3 km, +1 L used
+
+        val snap = restored.snapshot()
+        assertTrue(snap.active)
+        assertEquals(5.0f, snap.distanceKm, 0.2f)
+        assertEquals(2, snap.segmentCount)
+        assertEquals(1, snap.stopCount)
+        assertEquals(3.0f, snap.fuelUsedL, 0.1f)
+    }
 }
