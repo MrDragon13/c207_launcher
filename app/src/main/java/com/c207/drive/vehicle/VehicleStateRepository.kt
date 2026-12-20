@@ -181,6 +181,73 @@ class VehicleStateRepository(
         return state
     }
 
+    /**
+     * Applies a decoded raw CAN1/CAN2 frame as `SignalQuality.PROVISIONAL`.
+     * Verified OEM signals (`SignalQuality.VALID`) always keep higher priority
+     * and are never overwritten by provisional raw CAN candidates.
+     */
+    fun onRawCanFrame(canId: Int, data: ByteArray?, bus: Int = 1): VehicleState {
+        val reading = RawCanC207Decoder.decode(canId, data) ?: return currentState()
+        val now = clockMs()
+        val tag = "c207_can${bus}_0x${canId.toString(16).padStart(4, '0')}"
+        fun <T> applyIfNotValid(old: VehicleSignal<T>, value: T?): VehicleSignal<T> =
+            if (value == null || old.quality == SignalQuality.VALID) old
+            else VehicleSignal.provisional(value, tag, now, RawCanC207Decoder.DECODER_VERSION)
+
+        state = when (reading) {
+            is RawCanC207Decoder.Reading.Ignition -> state.copy(
+                ignitionState = applyIfNotValid(state.ignitionState, reading.state.name)
+            )
+            is RawCanC207Decoder.Reading.DoorSummary -> state
+            is RawCanC207Decoder.Reading.Steering -> state.copy(
+                steeringAngleDeg = applyIfNotValid(state.steeringAngleDeg, reading.angleDeg)
+            )
+            is RawCanC207Decoder.Reading.HighBeamAndPark -> state.copy(
+                highBeam = applyIfNotValid(state.highBeam, reading.highBeam),
+                parkGear = applyIfNotValid(state.parkGear, reading.parkEngaged)
+            )
+            is RawCanC207Decoder.Reading.PassengerDoor -> state.copy(
+                doorPassenger = applyIfNotValid(state.doorPassenger, reading.open)
+            )
+            is RawCanC207Decoder.Reading.DriverControls -> state.copy(
+                leftTurn = applyIfNotValid(state.leftTurn, reading.leftBlinker),
+                rightTurn = applyIfNotValid(state.rightTurn, reading.rightBlinker),
+                highBeam = applyIfNotValid(state.highBeam, reading.highBeamToggle || reading.highBeamMomentary)
+            )
+            is RawCanC207Decoder.Reading.Lights -> state.copy(
+                lowBeam = applyIfNotValid(state.lowBeam, reading.mainLightsOn),
+                lights = applyIfNotValid(state.lights, reading.backlightOn),
+                frontFog = applyIfNotValid(state.frontFog, reading.frontFogOn),
+                rearFog = applyIfNotValid(state.rearFog, reading.rearFogOn)
+            )
+            is RawCanC207Decoder.Reading.Engine -> state.copy(
+                rpm = applyIfNotValid(state.rpm, reading.rpm),
+                coolantTempC = applyIfNotValid(state.coolantTempC, reading.coolantTempC),
+                gasPedalPercent = applyIfNotValid(state.gasPedalPercent, kotlin.math.round(reading.gasPedalRaw * 100f / 255f).toInt().coerceIn(0, 100))
+            )
+            is RawCanC207Decoder.Reading.OutsideTemp -> state.copy(
+                outsideTempC = applyIfNotValid(state.outsideTempC, reading.tempC)
+            )
+            is RawCanC207Decoder.Reading.WheelSpeeds -> {
+                if (canSpeed.quality != SignalQuality.VALID) {
+                    canSpeed = VehicleSignal.provisional(reading.averageKmh, tag, now, RawCanC207Decoder.DECODER_VERSION)
+                }
+                recomputeSpeed()
+            }
+            is RawCanC207Decoder.Reading.Fuel -> state.copy(
+                fuelPercent = applyIfNotValid(state.fuelPercent, reading.percent),
+                rawFuel = applyIfNotValid(state.rawFuel, "${reading.percent}% (0x321 provisional)")
+            )
+            is RawCanC207Decoder.Reading.Seatbelts -> state.copy(
+                seatbeltAlert = applyIfNotValid(state.seatbeltAlert, reading.driverAlert)
+            )
+            is RawCanC207Decoder.Reading.BatteryVoltage -> state.copy(
+                batteryVoltage = applyIfNotValid(state.batteryVoltage, reading.volts)
+            )
+        }
+        return state
+    }
+
     fun onCoolantTemp(rawTempC: Int): VehicleState {
         val valid = Ntg45TelemetrySanitizer.sanitizeCoolantTempC(rawTempC) ?: return currentState()
         state = state.copy(coolantTempC = VehicleSignal.valid(valid, "zxw_can_coolant", clockMs(), "ntg45_v1"))
@@ -208,6 +275,11 @@ class VehicleStateRepository(
     fun onParkBrake(engaged: Boolean): VehicleState {
         if (state.parkGear.isUsable()) return state
         state = state.copy(parkGear = VehicleSignal.unverified(engaged, "zxw_event_park", clockMs()))
+        return state
+    }
+
+    fun onDriverDoor(open: Boolean): VehicleState {
+        state = state.copy(doorDriver = VehicleSignal.valid(open, "zxw_mcu_door_12", clockMs(), "live_c207"))
         return state
     }
 

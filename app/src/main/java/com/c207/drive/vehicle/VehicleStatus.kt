@@ -28,6 +28,12 @@ data class VehicleStatus(
     val parkGear: Boolean? = null,
     val seatbeltAlert: Boolean? = null,
     val driverDoorOpen: Boolean? = null,
+    val passengerDoorOpen: Boolean? = null,
+    val steeringAngleDeg: Float? = null,
+    val gasPedalPercent: Int? = null,
+    val frontFogOn: Boolean? = null,
+    val rearFogOn: Boolean? = null,
+    val ignitionState: String? = null,
     val climate: ClimateState? = null
 ) {
     val displaySpeed: Int? get() = speed ?: staleSpeed
@@ -41,7 +47,11 @@ data class VehicleStatus(
     val hasCarReadings: Boolean
         get() = displayRpm != null || (displaySpeed != null && !speedFromGps) ||
             coolantTempC != null || outsideTempC != null || batteryVoltage != null ||
-            gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null || lowBeam != null || highBeam != null || parkGear != null || seatbeltAlert != null || driverDoorOpen != null || (climate?.hasVerifiedReading() == true)
+            gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null ||
+            lowBeam != null || highBeam != null || frontFogOn != null || rearFogOn != null ||
+            parkGear != null || seatbeltAlert != null || driverDoorOpen != null ||
+            passengerDoorOpen != null || steeringAngleDeg != null || gasPedalPercent != null ||
+            ignitionState != null || (climate?.hasVerifiedReading() == true)
 
     companion object {
         fun from(state: VehicleState, nowMs: Long = 0L): VehicleStatus = VehicleStatus(
@@ -71,6 +81,12 @@ data class VehicleStatus(
             parkGear = state.parkGear.value.takeIf { state.parkGear.isUsable() },
             seatbeltAlert = state.seatbeltAlert.value.takeIf { state.seatbeltAlert.isUsable() },
             driverDoorOpen = state.doorDriver.value.takeIf { state.doorDriver.isUsable() },
+            passengerDoorOpen = state.doorPassenger.value.takeIf { state.doorPassenger.isUsable() },
+            steeringAngleDeg = state.steeringAngleDeg.value.takeIf { state.steeringAngleDeg.isUsable() },
+            gasPedalPercent = state.gasPedalPercent.value.takeIf { state.gasPedalPercent.isUsable() },
+            frontFogOn = state.frontFog.value.takeIf { state.frontFog.isUsable() },
+            rearFogOn = state.rearFog.value.takeIf { state.rearFog.isUsable() },
+            ignitionState = state.ignitionState.value.takeIf { state.ignitionState.isUsable() },
             climate = state.climate.value.takeIf { state.climate.isUsable() && it?.hasVerifiedReading() == true }
         )
     }

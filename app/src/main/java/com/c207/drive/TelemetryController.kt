@@ -25,6 +25,11 @@ class TelemetryController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val vehicleRepo = VehicleStateRepository(speedSource)
+    private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
+    private val saveTripSnapshot = Runnable {
+        val status = com.c207.drive.vehicle.VehicleStatus.from(vehicleRepo.currentState(), SystemClock.elapsedRealtime())
+        tripCache.save(status)
+    }
 
     private var started = false
     private var lastWeatherFetchMs = 0L
@@ -45,6 +50,7 @@ class TelemetryController(
 
     fun start() {
         started = true
+        tripCache.restore(vehicleRepo)
         val hasFine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasFine) {
             runCatching {
@@ -71,7 +77,12 @@ class TelemetryController(
 
     fun setAccSleeping(sleeping: Boolean) {
         suspended = sleeping
-        if (sleeping) { vehicleRepo.resetVehicleReadings(); emitState() }
+        if (sleeping) {
+            mainHandler.removeCallbacks(saveTripSnapshot)
+            tripCache.clear()
+            vehicleRepo.resetVehicleReadings()
+            emitState()
+        }
     }
 
     fun updateCanState(reading: CanReading) {
@@ -133,6 +144,12 @@ class TelemetryController(
         emitState()
     }
 
+    fun onRawCanFrame(canId: Int, data: ByteArray?, bus: Int = 1) {
+        if (suspended) return
+        vehicleRepo.onRawCanFrame(canId, data, bus)
+        emitState()
+    }
+
     fun currentVehicleState(): VehicleState = vehicleRepo.currentState()
 
     private fun emitState(force: Boolean = false) {
@@ -141,6 +158,8 @@ class TelemetryController(
         if (force || state != publishedState) {
             publishedState = state
             onVehicleStateChanged(state)
+            mainHandler.removeCallbacks(saveTripSnapshot)
+            mainHandler.postDelayed(saveTripSnapshot, 1000L)
         }
         mainHandler.removeCallbacks(expireReadings)
         vehicleRepo.nextExpiryElapsedMs()?.let { expiry ->

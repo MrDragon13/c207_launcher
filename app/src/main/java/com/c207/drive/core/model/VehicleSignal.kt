@@ -4,6 +4,7 @@ import com.c207.drive.vehicle.ClimateState
 
 enum class SignalQuality {
     VALID,
+    PROVISIONAL,
     STALE,
     UNAVAILABLE,
     UNVERIFIED
@@ -16,7 +17,7 @@ data class VehicleSignal<T>(
     val observedAtElapsedMs: Long = 0L,
     val decoderVersion: String? = null
 ) {
-    fun isUsable(): Boolean = quality == SignalQuality.VALID && value != null
+    fun isUsable(): Boolean = (quality == SignalQuality.VALID || quality == SignalQuality.PROVISIONAL) && value != null
 
     companion object {
         fun <T> unavailable(source: String = "none"): VehicleSignal<T> =
@@ -24,6 +25,20 @@ data class VehicleSignal<T>(
 
         fun <T> unverified(value: T?, source: String, observedAtElapsedMs: Long = 0L): VehicleSignal<T> =
             VehicleSignal(value = value, quality = SignalQuality.UNVERIFIED, source = source, observedAtElapsedMs = observedAtElapsedMs)
+
+        fun <T> provisional(
+            value: T,
+            source: String,
+            observedAtElapsedMs: Long,
+            decoderVersion: String = "c207_can_provisional_v1"
+        ): VehicleSignal<T> =
+            VehicleSignal(
+                value = value,
+                quality = SignalQuality.PROVISIONAL,
+                source = source,
+                observedAtElapsedMs = observedAtElapsedMs,
+                decoderVersion = decoderVersion
+            )
 
         fun <T> valid(value: T, source: String, observedAtElapsedMs: Long, decoderVersion: String? = null): VehicleSignal<T> =
             VehicleSignal(value = value, quality = SignalQuality.VALID, source = source, observedAtElapsedMs = observedAtElapsedMs, decoderVersion = decoderVersion)
@@ -37,6 +52,11 @@ data class VehicleState(
     val seatbeltAlert: VehicleSignal<Boolean> = VehicleSignal.unavailable("zxw_seatbelt"),
     val doorDriver: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_door_decoder"),
     val doorPassenger: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_door_decoder"),
+    val steeringAngleDeg: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_steer_decoder"),
+    val gasPedalPercent: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_gas_decoder"),
+    val frontFog: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_fog_decoder"),
+    val rearFog: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_fog_decoder"),
+    val ignitionState: VehicleSignal<String> = VehicleSignal.unavailable("no_can_ignition_decoder"),
     val trunk: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_trunk_decoder"),
     val hood: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_hood_decoder"),
     val lights: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_lights_decoder"),

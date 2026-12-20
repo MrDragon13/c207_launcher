@@ -342,6 +342,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMetricFuel: TextView
     private lateinit var tvMetricRange: TextView
     private lateinit var tvVehicleBadges: TextView
+    private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
     private lateinit var tvClimateModes: TextView
@@ -392,7 +393,8 @@ class MainActivity : AppCompatActivity() {
             onBackLongPressed = { openPanelFromDock(dockApps, CockpitCommand.OpenApplications) },
             onMediaKey = { handleHardwareMedia(it, "android") },
             onObservedKey = { observeHardwareKey(it, "overlay") },
-            onKnobRotateKey = ::handleKnobRotateKey)
+            onKnobRotateKey = ::handleKnobRotateKey,
+            onTouchInteraction = ::clearKnobFocusVisuals)
         oemGate = OemActionGate(this)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
@@ -1046,6 +1048,7 @@ class MainActivity : AppCompatActivity() {
         tvMetricFuel = findViewById(R.id.tvMetricFuel)
         tvMetricRange = findViewById(R.id.tvMetricRange)
         tvVehicleBadges = findViewById(R.id.tvVehicleBadges)
+        carTelemetryOverlay = findViewById(R.id.carTelemetryOverlay)
         tvClimateTempLeft = findViewById(R.id.tvClimateTempLeft)
         tvClimateTempRight = findViewById(R.id.tvClimateTempRight)
         tvClimateModes = findViewById(R.id.tvClimateModes)
@@ -1174,10 +1177,21 @@ class MainActivity : AppCompatActivity() {
                     if (connected) {
                         deviceWorker.execute {
                             iEventServiceBridge.refreshInfo()
+                            val gear = iEventServiceBridge.readGearType()
                             val park = iEventServiceBridge.readParkBrake()
+                            val belt = com.c207.drive.vehicle.SysVarProbe.readInt(this@MainActivity, "KESAIWEI_RECORD_BELT")
+                            val sysPark = com.c207.drive.vehicle.SysVarProbe.readInt(this@MainActivity, "KESAIWEI_RECORD_PARK")
                             if (isDestroyed) return@execute
                             runOnUiThread {
-                                park?.let(telemetryController::onParkBrake)
+                                gear?.let { telemetryController.updateCanState(CanReading.Gear(it)) }
+                                val resolvedPark = park ?: sysPark?.let { it != 0 }
+                                if (resolvedPark != null || belt != null) {
+                                    telemetryController.updateCanState(CanReading.Controls(
+                                        belt = belt?.let { it != 0 },
+                                        park = resolvedPark,
+                                        verifiedSubtype16 = true
+                                    ))
+                                }
                                 if (cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) updateDiagnosticsView()
                             }
                         }
@@ -1256,6 +1270,7 @@ class MainActivity : AppCompatActivity() {
         val next = FocusFinder.getInstance().findNextFocus(root, current, direction)
         if (next != null) {
             next.requestFocusFromTouch()
+            touchKnobFocusTimer()
         } else if (action == KnobAction.ROTATE_RIGHT || action == KnobAction.ROTATE_LEFT) {
             // Rotary navigation wraps around, like the stock COMAND lists:
             // past the last control comes the first one again, and back.
@@ -1268,6 +1283,7 @@ class MainActivity : AppCompatActivity() {
             val wrapped = if (action == KnobAction.ROTATE_RIGHT) candidates.firstOrNull()
                 else candidates.lastOrNull()
             wrapped?.requestFocusFromTouch()
+            if (wrapped != null) touchKnobFocusTimer()
         }
         return true
     }
@@ -1353,10 +1369,34 @@ class MainActivity : AppCompatActivity() {
             if (fromDock) returnKeyboardToWorkspace()
             next.isFocusableInTouchMode = true
             next.requestFocusFromTouch()
+            touchKnobFocusTimer()
             android.util.Log.d("C207Knob", "workspace focus action=$action id=" + resources.getResourceEntryName(next.id))
         } else if (!fromDock && action == KnobAction.UP) {
             focusMainDisplayForShell()
             claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
+            touchKnobFocusTimer()
+        }
+    }
+
+    private val clearKnobFocusRunnable = Runnable { clearKnobFocusVisuals() }
+
+    private fun touchKnobFocusTimer() {
+        window.decorView.removeCallbacks(clearKnobFocusRunnable)
+        window.decorView.postDelayed(clearKnobFocusRunnable, 15_000L)
+    }
+
+    /** Clears the visual knob focus ring after touch or 15 s of inactivity.
+     * Leaves `dockKeysActive` intact so rotary track skipping keeps working. */
+    private fun clearKnobFocusVisuals() {
+        window.decorView.removeCallbacks(clearKnobFocusRunnable)
+        val wsFocus = window.decorView.findFocus()
+        if (wsFocus != null && wsFocus !is EditText) wsFocus.clearFocus()
+        val dFocus = dockFocusRoot.findFocus()
+        if (dFocus != null && dFocus !is EditText) dFocus.clearFocus()
+        val pFocus = panelView(cockpitStore.state.activePanel)?.findFocus()
+        if (pFocus != null && pFocus !is EditText) pFocus.clearFocus()
+        for (target in workspaceFocusTargets()) {
+            target.isFocusableInTouchMode = false
         }
     }
 
@@ -1675,7 +1715,7 @@ class MainActivity : AppCompatActivity() {
         // the theme replaces their original selector backgrounds.
         for (control in listOf(btnLike, findViewById<View>(R.id.btnPrev), btnPlayPause, findViewById<View>(R.id.btnNext), btnDislike)) {
             control.isFocusable = true
-            control.isFocusableInTouchMode = true
+            control.isFocusableInTouchMode = false
             control.foreground = android.graphics.drawable.StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused),
                     android.graphics.drawable.GradientDrawable().apply {
@@ -4230,21 +4270,29 @@ class MainActivity : AppCompatActivity() {
         val lighting = listOfNotNull(
             "Дальний".takeIf { status.highBeam == true },
             "Ближний".takeIf { status.lowBeam == true },
+            "ПТФ пер.".takeIf { status.frontFogOn == true },
+            "ПТФ зад.".takeIf { status.rearFogOn == true },
             "Габариты".takeIf { status.smallLight == true && status.lowBeam != true && status.highBeam != true },
             "Габариты выключены".takeIf { status.smallLight == false && status.lowBeam == null && status.highBeam == null },
             "Свет выключен".takeIf { status.smallLight == false && status.lowBeam == false && status.highBeam == false },
             "Автодальний".takeIf { status.autoHighBeam == true },
             "←".takeIf { status.leftTurn == true }, "→".takeIf { status.rightTurn == true }
         ).joinToString("  ·  ")
+        val steerTxt = status.steeringAngleDeg?.let { "Руль %.0f°".format(it) }
+        val gasTxt = status.gasPedalPercent?.takeIf { it > 0 }?.let { "Газ $it%" }
         val badges = listOfNotNull(
             status.parkGear?.let { if (it) "Ручник поднят" else "Ручник отпущен" },
             status.seatbeltAlert?.let { if (it) "Ремень не пристёгнут" else "Ремень пристёгнут" },
             status.driverDoorOpen?.let { if (it) "Дверь водителя открыта" else "Дверь водителя закрыта" },
+            status.passengerDoorOpen?.let { if (it) "Дверь пассажира открыта" else "Дверь пассажира закрыта" },
+            steerTxt,
+            gasTxt,
             lighting.takeIf { it.isNotBlank() }
         ).joinToString("  ·  ")
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
         tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
+        carTelemetryOverlay.update(status)
 
         val metricViews = listOf(tvMetricCoolant, tvMetricVoltage, tvMetricFuel, tvMetricRange)
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
@@ -4262,7 +4310,15 @@ class MainActivity : AppCompatActivity() {
         tvOutsideUnderTitle.text = "За бортом ${outsideStr ?: "—"}"
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
         metric(tvMetricVoltage, voltStr)
+        tvMetricVoltage.setTextColor(
+            if (status.batteryVoltage != null && status.batteryVoltage < 12.0f) 0xFFE59B4D.toInt()
+            else themeEngine.styledColor("primary", getColor(R.color.text_primary))
+        )
         metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
+        tvMetricFuel.setTextColor(
+            if (status.fuelPercent != null && status.fuelPercent <= 15) 0xFFE59B4D.toInt()
+            else themeEngine.styledColor("primary", getColor(R.color.text_primary))
+        )
         metric(tvMetricRange, status.rangeKm?.let { "$it км" })
         val visibleMetrics = metricViews.filter { (it.parent as View).visibility == View.VISIBLE }
         val metricKey = visibleMetrics.map { it.id }
@@ -4281,7 +4337,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         val clim = verifiedClim
-        motion.toggleNative(tvVehicleStatus, !hasAnyCarData, metricMode, 150L)
+        val ignLabel = when (status.ignitionState) {
+            "ON" -> "Зажигание ON"
+            "ACC" -> "Режим ACC"
+            "CRANK" -> "Запуск двигателя"
+            "OFF" -> "Двигатель заглушён"
+            else -> null
+        }
+        if (ignLabel != null) {
+            tvVehicleStatus.text = ignLabel
+            motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
+        } else {
+            tvVehicleStatus.text = "Нет данных автомобиля"
+            motion.toggleNative(tvVehicleStatus, !hasAnyCarData, metricMode, 150L)
+        }
         motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), clim != null, metricMode, 180L)
         if (clim != null) {
             updateClimateText(tvClimateTempLeft, climateLabel(clim.leftTempC, clim.leftLimit))
@@ -4708,6 +4777,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) clearKnobFocusVisuals()
         if (gestureConsumed) {
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
                 gestureConsumed = false

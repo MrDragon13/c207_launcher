@@ -27,7 +27,8 @@ class ShellOverlayWindowHost(
     // Factory knob keys (scanCode 0): rotation TAB/DPAD_UP skips tracks,
     // tilt-away/toward MEDIA_NEXT/PREVIOUS navigates as arrows. Real media
     // buttons fall through to the media handling below.
-    private val onKnobRotateKey: (KeyEvent) -> Boolean = { false }
+    private val onKnobRotateKey: (KeyEvent) -> Boolean = { false },
+    private val onTouchInteraction: () -> Unit = {}
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
@@ -60,6 +61,10 @@ class ShellOverlayWindowHost(
         detachViewFromParent(scrim)
 
         val scrimWrapper = object : FrameLayout(context) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouchInteraction()
+                return super.dispatchTouchEvent(event)
+            }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 onObservedKey(event)
                 // Knob keys first: tilt-away/toward arrive as MEDIA_NEXT/
@@ -112,6 +117,7 @@ class ShellOverlayWindowHost(
                 ) {
                     setDockKeyFocus(false)
                 }
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouchInteraction()
                 return super.dispatchTouchEvent(event)
             }
 
