@@ -11,8 +11,9 @@ android {
         applicationId = "com.c207.drive"
         minSdk = 34
         targetSdk = 34
+        // versionCode stays 2 so this release can still roll back over Pass 4.
         versionCode = 2
-        versionName = "4.0-rc1"
+        versionName = "5.0"
     }
 
     buildTypes {
