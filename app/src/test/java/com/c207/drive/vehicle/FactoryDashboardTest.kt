@@ -50,8 +50,9 @@ class FactoryDashboardTest {
         neutral[6] = 0  // corrupted checksum cannot change the gear
         repo.onCanReading(CanReading.Raw(neutral))
         assertEquals("D", repo.currentState().gearLabel.value)
+        // No update for two minutes is not a change: the last gear is kept.
         now += 121000L
-        assertNull(VehicleStatus.from(repo.currentState(), now).gearLabel)
+        assertEquals("D", VehicleStatus.from(repo.currentState(), now).gearLabel)
         repo.resetVehicleReadings()
         assertNull(repo.currentState().gearLabel.value)
     }
@@ -71,7 +72,7 @@ class FactoryDashboardTest {
     }
 
     @Test
-    fun capturedRawDashboardCanBackUpTypedRpmAndTemperature() {
+    fun capturedRawDashboardCannotOverrideLiveTypedRpmAndTemperature() {
         var now = 1000L
         val repo = VehicleStateRepository { now }
         val raw = "F2 00 A1 13 19 00 00 00 00 00 00 00 00 02 7C 00 00 00 3C 00 00 00 00 78"
@@ -85,10 +86,11 @@ class FactoryDashboardTest {
         repo.onCanReading(CanReading.Raw(raw))
         assertEquals(800, repo.currentState().rpm.value)
         assertEquals(8f, repo.currentState().outsideTempC.value)
+        // The typed value never expires, so the raw MCU frame cannot replace it.
         now += 16000L
         repo.onCanReading(CanReading.Raw(raw))
-        assertEquals(636, repo.currentState().rpm.value)
-        assertEquals(6f, repo.currentState().outsideTempC.value)
-        assertEquals("zxw_mcu_dashboard", repo.currentState().rpm.source)
+        assertEquals(800, repo.currentState().rpm.value)
+        assertEquals(8f, repo.currentState().outsideTempC.value)
+        assertEquals("zxw_8902_dashboard", repo.currentState().rpm.source)
     }
 }

@@ -22,17 +22,17 @@ class ClimateAndTelemetryTest {
         assertEquals(64, repo.currentState().speedKmh.value)
         assertEquals("zxw_can_speed", repo.currentState().speedKmh.source)
 
-        // CAN ages out, GPS drops to null (city canyon): value stays STALE, never 0
+        // CAN keeps its last value (no update = unchanged); a GPS dropout can
+        // neither expire nor zero it.
         now += VehicleStateRepository.SPEED_TTL_MS + 100L
         repo.onGpsSpeed(null)
         val st = repo.currentState()
-        assertEquals(SignalQuality.STALE, st.speedKmh.quality)
+        assertEquals(SignalQuality.VALID, st.speedKmh.quality)
         assertEquals(64, st.speedKmh.value)
 
         val vs = VehicleStatus.from(st)
-        assertNull(vs.speed)
-        assertEquals(64, vs.displaySpeed)
-        assertTrue(vs.speedStale)
+        assertEquals(64, vs.speed)
+        assertEquals(false, vs.speedStale)
     }
 
     @Test

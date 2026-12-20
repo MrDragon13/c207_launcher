@@ -23,7 +23,8 @@ class SportCockpitView @JvmOverloads constructor(
     private var speedStale = false
     private var rpmStale = false
     private var needle = 0f
-    private var animator: android.animation.ValueAnimator? = null
+    private var targetRpm = 0f
+    private var lastFrameNs = 0L
     private val dial = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val marks = FloatArray(71 * 4)
     private val labelX = FloatArray(8)
@@ -77,15 +78,10 @@ class SportCockpitView @JvmOverloads constructor(
             this.speedStale = speedStale
             this.rpmStale = rpmStale
             if (rpmValue != rpm) {
-                val target = (rpm ?: 0).coerceIn(0, 7000).toFloat()
-                animator?.cancel()
-                if (isShown && motionEnabled && rpm != null && rpmValue != null) {
-                    animator = android.animation.ValueAnimator.ofFloat(needle, target).apply {
-                        duration = 180L
-                        addUpdateListener { needle = it.animatedValue as Float; invalidate() }
-                        start()
-                    }
-                } else needle = target
+                // Ease toward the target inside the draw loop instead of restarting
+                // a 180ms animator per sample: continuous, no per-update jerks.
+                targetRpm = (rpm ?: 0).coerceIn(0, 7000).toFloat()
+                if (!isShown || !motionEnabled) needle = targetRpm else postInvalidateOnAnimation()
             }
             speedText = nextSpeed
             rpmValue = rpm?.coerceIn(0, 7000)
@@ -126,13 +122,25 @@ class SportCockpitView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
+        lastFrameNs = 0L
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        // Critically damped approach (~90ms time constant) driven by real frame
+        // deltas, so fast RPM changes are approximated smoothly at 55 Hz.
+        val nowNs = System.nanoTime()
+        val dt = if (lastFrameNs == 0L) 0f
+            else ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+        lastFrameNs = nowNs
+        if (motionEnabled && isShown) {
+            val k = 1f - kotlin.math.exp(-dt / 0.09f)
+            needle += (targetRpm - needle) * k
+            if (kotlin.math.abs(targetRpm - needle) < 0.5f) needle = targetRpm else postInvalidateOnAnimation()
+        } else {
+            needle = targetRpm
+        }
         val cx = geomCx
         val cy = geomCy
         val radius = geomRadius

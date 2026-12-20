@@ -410,16 +410,10 @@ class CockpitThemeEngine(root: View) {
         return LayerDrawable(arrayOf(edge, finish)).apply { setLayerInset(1, 1, 1, 1, 1) }
     }
 
-    private fun dockControl(p: CockpitPalette, accent: Int, edge: Int, opacity: Int = 115): Drawable {
-        val divider = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.TRANSPARENT, ColorUtils.setAlphaComponent(p.primary, opacity), Color.TRANSPARENT)
-        )
-        return LayerDrawable(arrayOf(quietControl(p, accent, 14f, dock = true), divider)).apply {
-            setLayerSize(1, 1, 55)
-            setLayerGravity(1, edge or android.view.Gravity.CENTER_VERTICAL)
-        }
-    }
+    private fun dockControl(p: CockpitPalette, accent: Int, edge: Int, opacity: Int = 115): Drawable =
+        // No hairline dividers between COMAND / Управление / E COUPÉ: the bar reads
+        // cleaner without them (edge/opacity kept for call-site compatibility).
+        quietControl(p, accent, 14f, dock = true)
 
     private fun quietControl(p: CockpitPalette, accent: Int, radius: Float, dock: Boolean = false): Drawable =
         StateListDrawable().apply {

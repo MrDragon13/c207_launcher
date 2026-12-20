@@ -3958,7 +3958,8 @@ class MainActivity : AppCompatActivity() {
         val shownSpeed = status.displaySpeed
         val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
         val voltStr = status.batteryVoltage?.let { "%.1f В".format(it) }
-        val gearTxtShort = status.gearLabel ?: "—"
+        // The selector rests in P when no gear frame has arrived yet.
+        val gearTxtShort = status.gearLabel ?: "P"
         val verifiedClim = status.climate?.takeIf { it.hasVerifiedReading() }
         // Event-driven CAN goes quiet while parked, so last known values stay
         // visible with a stale marker instead of blinking out after 2.5s.
@@ -3968,7 +3969,7 @@ class MainActivity : AppCompatActivity() {
         val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
         // Zone 3 (50/25/25): show clean empty state when no real telemetry exists; zero fake "--" clutter.
-        zone3GearContainer.visibility = if (status.gearLabel != null) View.VISIBLE else View.GONE
+        zone3GearContainer.visibility = View.VISIBLE
         tvZone3Gear.text = gearTxtShort
         zone3TelemetryContainer.visibility = if (hasTelemetry) View.VISIBLE else View.GONE
         motion.toggleNative(tvZone3EmptyStatus, !hasAnyCarData, cockpitStore.state.motionMode, 150L)
@@ -4106,7 +4107,7 @@ class MainActivity : AppCompatActivity() {
             pbClimateFan.progress = clim.fanLevel ?: 0
         }
 
-        sportCockpitGauge.updateMetrics(status.speed ?: shownSpeed?.takeIf { it == 0 && !status.speedFromGps }, shownRpm, status.gearLabel, status.speedMuted, status.rpmMuted)
+        sportCockpitGauge.updateMetrics(status.speed ?: shownSpeed?.takeIf { it == 0 && !status.speedFromGps }, shownRpm, status.gearLabel ?: "P", status.speedMuted, status.rpmMuted)
         tvNightDriveSpeed.text = if (status.speedStale) "— км/ч" else status.speed?.let { "$it км/ч" } ?: "— км/ч"
         if (settings.clockShowsSpeed) updateTopClockAndConn()
     }

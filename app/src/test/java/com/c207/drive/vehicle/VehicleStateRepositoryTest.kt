@@ -29,16 +29,17 @@ class VehicleStateRepositoryTest {
     }
 
     @Test
-    fun ttlExpiryTransitionsValidSignalToStale() {
+    fun canSpeedKeepsLastValueWithoutUpdates() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanSpeed(72)
         assertEquals(SignalQuality.VALID, repo.currentState().speedKmh.quality)
 
+        // No update means unchanged, not expired.
         now += VehicleStateRepository.SPEED_TTL_MS + 500L
-        val stale = repo.currentState()
-        assertEquals(SignalQuality.STALE, stale.speedKmh.quality)
-        assertEquals(72, stale.speedKmh.value)
+        val held = repo.currentState()
+        assertEquals(SignalQuality.VALID, held.speedKmh.quality)
+        assertEquals(72, held.speedKmh.value)
     }
 
     @Test
@@ -59,54 +60,51 @@ class VehicleStateRepositoryTest {
     }
 
     @Test
-    fun dashboardSignalsAreHeldLongerThanTheDefaultTtl() {
+    fun dashboardSignalsPersistIndefinitely() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanReading(CanReading.Dashboard(64, 1800, 12f))
-        now += VehicleStateRepository.SPEED_TTL_MS + 500L
+        now += 10 * 60_000L
         val held = repo.currentState()
         assertEquals(SignalQuality.VALID, held.speedKmh.quality)
         assertEquals(SignalQuality.VALID, held.rpm.quality)
-        now += VehicleStateRepository.DASHBOARD_FRESH_MS
-        val stale = repo.currentState()
-        assertEquals(SignalQuality.STALE, stale.speedKmh.quality)
-        assertEquals(SignalQuality.STALE, stale.rpm.quality)
+        assertEquals(64, held.speedKmh.value)
+        assertEquals(1800, held.rpm.value)
     }
 
     @Test
-    fun freshGpsReplacesExpiredDashboardAndAccClearsSamples() {
+    fun canSpeedOutranksGpsAndAccResetClearsSamples() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanReading(CanReading.Dashboard(80, 2400, 6f))
         now += VehicleStateRepository.DASHBOARD_FRESH_MS + 1
         repo.onGpsSpeed(42)
         val state = repo.currentState()
-        assertEquals(42, state.speedKmh.value)
-        assertEquals("gps", state.speedKmh.source)
-        assertEquals(SignalQuality.STALE, state.rpm.quality)
+        // CAN is held as last known, so GPS never displaces it.
+        assertEquals(80, state.speedKmh.value)
+        assertEquals("zxw_8902_dashboard", state.speedKmh.source)
+        assertEquals(SignalQuality.VALID, state.rpm.quality)
         assertEquals(false, VehicleStatus.from(state, now).rpmMuted)
-        now += VehicleStateRepository.DISPLAY_DIM_MS
-        assertEquals(true, VehicleStatus.from(repo.currentState(), now).rpmMuted)
         repo.resetVehicleReadings()
         assertNull(repo.currentState().speedKmh.value)
         assertNull(repo.currentState().rpm.value)
     }
 
     @Test
-    fun expiryTracksTheOriginalSpeedSampleAcrossUnrelatedCanEvents() {
+    fun canSignalsDoNotScheduleExpiry() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanSpeed(72)
-        val expires = now + VehicleStateRepository.SPEED_TTL_MS + 1
-        assertEquals(expires, repo.nextExpiryElapsedMs())
+        // Only the GPS source can expire; CAN signals are held indefinitely.
+        assertNull(repo.nextExpiryElapsedMs())
         now += 1500L
         repo.onCanRpm(1200)
-        assertEquals(expires, repo.nextExpiryElapsedMs())
-        now = expires
+        assertNull(repo.nextExpiryElapsedMs())
+        now += 10 * 60_000L
         val state = repo.currentState()
-        assertEquals(SignalQuality.STALE, state.speedKmh.quality)
+        assertEquals(SignalQuality.VALID, state.speedKmh.quality)
         assertEquals(SignalQuality.VALID, state.rpm.quality)
-        assertNull(VehicleStatus.from(state).speed)
+        assertEquals(72, VehicleStatus.from(state).speed)
         assertEquals(1200, VehicleStatus.from(state).rpm)
     }
 }

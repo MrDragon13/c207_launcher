@@ -96,22 +96,11 @@ class VehicleStateRepository(
         state = VehicleState(weatherTempC = state.weatherTempC, weatherLabel = state.weatherLabel)
     }
 
+    // Only GPS speed (not a CAN signal) still expires; CAN values are held as
+    // last known: no update simply means the value did not change.
     fun nextExpiryElapsedMs(): Long? = listOfNotNull(
-        expiry(canSpeed, ttlFor(canSpeed, SPEED_TTL_MS)),
         expiry(gpsSpeed, SPEED_TTL_MS),
-        expiry(state.rpm, ttlFor(state.rpm, RPM_TTL_MS)),
-        expiry(state.climate, 120000L),
-        expiry(state.gearLabel, DISPLAY_DIM_MS),
-        expiry(state.lights, DISPLAY_DIM_MS), expiry(state.lowBeam, DISPLAY_DIM_MS),
-        expiry(state.highBeam, DISPLAY_DIM_MS), expiry(state.autoHighBeam, DISPLAY_DIM_MS),
-        expiry(state.leftTurn, SPEED_TTL_MS), expiry(state.rightTurn, SPEED_TTL_MS),
-        expiry(state.rangeKm, DISPLAY_DIM_MS),
-        expiry(state.parkGear, TELEMETRY_TTL_MS),
-        expiry(state.coolantTempC, TELEMETRY_TTL_MS),
-        expiry(state.outsideTempC, TELEMETRY_TTL_MS),
-        visualExpiry(canSpeed), visualExpiry(gpsSpeed), visualExpiry(state.rpm), visualExpiry(state.outsideTempC),
-        expiry(state.batteryVoltage, TELEMETRY_TTL_MS),
-        expiry(state.camera360Active, CAMERA_TTL_MS)
+        visualExpiry(gpsSpeed)
     ).minOrNull()
 
     private fun expiry(signal: VehicleSignal<*>, ttlMs: Long): Long? =
@@ -239,26 +228,14 @@ class VehicleStateRepository(
         return state
     }
 
+    /**
+     * Axiom for everything CAN-sourced: once data started arriving, no update
+     * means the value is unchanged. Only GPS speed (a location signal, not CAN)
+     * still expires; every CAN field keeps its last known value until a new ACC
+     * session resets the repository.
+     */
     fun refreshStaleness(nowElapsedMs: Long = clockMs()): VehicleState {
-        canSpeed = applyTtl(canSpeed, nowElapsedMs, ttlFor(canSpeed, SPEED_TTL_MS))
         gpsSpeed = applyTtl(gpsSpeed, nowElapsedMs, SPEED_TTL_MS)
-        state = state.copy(
-            rpm = applyTtl(state.rpm, nowElapsedMs, ttlFor(state.rpm, RPM_TTL_MS)),
-            climate = applyTtl(state.climate, nowElapsedMs, 120000L),
-            gearLabel = applyTtl(state.gearLabel, nowElapsedMs, DISPLAY_DIM_MS),
-            lights = applyTtl(state.lights, nowElapsedMs, DISPLAY_DIM_MS),
-            lowBeam = applyTtl(state.lowBeam, nowElapsedMs, DISPLAY_DIM_MS),
-            highBeam = applyTtl(state.highBeam, nowElapsedMs, DISPLAY_DIM_MS),
-            autoHighBeam = applyTtl(state.autoHighBeam, nowElapsedMs, DISPLAY_DIM_MS),
-            leftTurn = applyTtl(state.leftTurn, nowElapsedMs, SPEED_TTL_MS),
-            rightTurn = applyTtl(state.rightTurn, nowElapsedMs, SPEED_TTL_MS),
-            rangeKm = applyTtl(state.rangeKm, nowElapsedMs, DISPLAY_DIM_MS),
-            parkGear = applyTtl(state.parkGear, nowElapsedMs, TELEMETRY_TTL_MS),
-            coolantTempC = applyTtl(state.coolantTempC, nowElapsedMs, TELEMETRY_TTL_MS),
-            outsideTempC = applyTtl(state.outsideTempC, nowElapsedMs, TELEMETRY_TTL_MS),
-            batteryVoltage = applyTtl(state.batteryVoltage, nowElapsedMs, TELEMETRY_TTL_MS),
-            camera360Active = applyTtl(state.camera360Active, nowElapsedMs, CAMERA_TTL_MS)
-        )
         return recomputeSpeed()
     }
 
