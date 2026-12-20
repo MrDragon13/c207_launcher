@@ -119,8 +119,17 @@ class MainActivity : AppCompatActivity() {
                 telemetryController.onRawCanBatch(frames)
                 true
             } else false
+        },
+        onHighRateWheelSpeeds = { ws, ts ->
+            if (!isDestroyed && !cockpitStore.state.accSleeping && ::boardJournalService.isInitialized) {
+                boardJournalService.onHighRateWheelSpeeds(
+                    ws.frontLeftKmh, ws.frontRightKmh, ws.rearLeftKmh, ws.rearRightKmh, ts
+                )
+            }
         }
     )
+    private lateinit var boardJournalService: com.c207.drive.journal.BoardJournalService
+    private lateinit var boardJournalOverlay: com.c207.drive.journal.BoardJournalOverlay
     private var telemetryRunning = false
     private var cockpitResumed = false
     private lateinit var telemetryController: TelemetryController
@@ -657,6 +666,7 @@ class MainActivity : AppCompatActivity() {
             gearObservationGeneration++
             lastGearSnapshotAt = -10000L
             telemetryController.setAccSleeping(state.accSleeping)
+            if (::boardJournalService.isInitialized) boardJournalService.onAccSleeping(state.accSleeping)
             if (telemetryRunning && previous != null) {
                 if (state.accSleeping) mcuLogObserver.stop() else mcuLogObserver.start()
                 iEventServiceBridge.setCanGatherStreamEnabled(!state.accSleeping)
@@ -887,6 +897,8 @@ class MainActivity : AppCompatActivity() {
         iEventServiceBridge.setCanGatherStreamEnabled(false)
         iEventServiceBridge.stop()
         deviceWorker.shutdownNow()
+        if (::boardJournalOverlay.isInitialized) boardJournalOverlay.hide()
+        if (::boardJournalService.isInitialized) boardJournalService.shutdown()
         telemetryController.stop()
         overlayHost.release()
         veilOverlay.hideAllImmediate()
@@ -1177,6 +1189,23 @@ class MainActivity : AppCompatActivity() {
             context = this,
             speedSource = settings.speedSource,
             onVehicleStateChanged = { vs -> renderVehicleState(vs) }
+        )
+        boardJournalService = com.c207.drive.journal.BoardJournalService(this) { highFreq ->
+            mcuLogObserver.highRateWheelEnabled = highFreq
+        }
+        telemetryController.boardJournalService = boardJournalService
+        boardJournalService.start()
+        boardJournalOverlay = com.c207.drive.journal.BoardJournalOverlay(
+            context = this,
+            service = boardJournalService,
+            onClose = {}
+        )
+        (vehicleCenterPanel.parent as? android.view.ViewGroup)?.addView(
+            boardJournalOverlay.rootView,
+            android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
         )
         eventBridge = EventCenterBridge(
             context = this,
@@ -1479,6 +1508,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleCockpitBack(): Boolean {
+        if (::boardJournalOverlay.isInitialized && boardJournalOverlay.isVisible()) {
+            boardJournalOverlay.hide()
+            return true
+        }
         val state = cockpitStore.state
         if (state.windowChangesSuspended || waitingForDisplayReturn) return false
         if (nightDriveVisible) {
@@ -1884,6 +1917,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupVehicleCenterListeners() {
         findViewById<ImageButton>(R.id.btnCloseVehicleCenter).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
+        }
+        findViewById<View>(R.id.btnOpenBoardJournal)?.setOnClickListener {
+            if (::boardJournalOverlay.isInitialized) boardJournalOverlay.show()
         }
         nightDriveOverlay.setOnClickListener {
             hideTransientFullscreenOverlays(animate = true)

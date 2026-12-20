@@ -11,8 +11,10 @@ import java.util.Locale
  * exclusive ownership of the UART; we only consume its existing log records. */
 internal class McuLogObserver(
     private val onFrame: (ByteArray) -> Unit,
-    private val onRawCanBatch: (Map<Int, RawCanC207Decoder.Reading>) -> Boolean = { true }
+    private val onRawCanBatch: (Map<Int, RawCanC207Decoder.Reading>) -> Boolean = { true },
+    private val onHighRateWheelSpeeds: ((RawCanC207Decoder.Reading.WheelSpeeds, Long) -> Unit)? = null
 ) {
+    @Volatile var highRateWheelEnabled: Boolean = false
     private val main = Handler(Looper.getMainLooper())
     private class Session {
         @Volatile var active = true
@@ -46,6 +48,9 @@ internal class McuLogObserver(
                                 val (id, payload) = FactoryMcuFrame.rawCan1D(frame) ?: continue
                                 if (id !in SUPPORTED_CAN_IDS) continue
                                 val reading = RawCanC207Decoder.decode(id, payload) ?: continue
+                                if (id == 0x203 && highRateWheelEnabled && reading is RawCanC207Decoder.Reading.WheelSpeeds) {
+                                    onHighRateWheelSpeeds?.invoke(reading, System.currentTimeMillis())
+                                }
                                 enqueue(current, id, reading)
                             } else if (isSupportedFrame(frame)) {
                                 if (lastByCmd[cmd]?.contentEquals(frame) == true) continue

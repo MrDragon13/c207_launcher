@@ -27,6 +27,7 @@ class TelemetryController(
     private val vehicleRepo = VehicleStateRepository(speedSource)
     private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
     private val tripFuelTracker = com.c207.drive.vehicle.TripFuelTracker(context)
+    var boardJournalService: com.c207.drive.journal.BoardJournalService? = null
     private var lastObservedFuelLiters: Int? = null
     private var tripSavePending = false
     private val saveTripSnapshot = Runnable {
@@ -48,6 +49,13 @@ class TelemetryController(
         val accurate = !loc.hasAccuracy() || loc.accuracy <= 50f
         val speed = if (loc.hasSpeed() && accurate) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else null
         vehicleRepo.onGpsSpeed(speed)
+        boardJournalService?.onGpsFix(
+            lat = loc.latitude,
+            lon = loc.longitude,
+            altM = if (loc.hasAltitude()) loc.altitude else null,
+            speedKmh = if (loc.hasSpeed() && accurate) loc.speed * 3.6f else null,
+            accuracyM = if (loc.hasAccuracy()) loc.accuracy else null
+        )
         maybeFetchWeather(loc.latitude, loc.longitude)
         emitState()
     }
@@ -136,6 +144,7 @@ class TelemetryController(
     fun onClimate(climate: com.c207.drive.vehicle.ClimateState) {
         if (suspended) return
         vehicleRepo.onClimate(climate)
+        boardJournalService?.onClimateChanged(climate.acOn == true)
         emitState()
     }
 
@@ -179,6 +188,7 @@ class TelemetryController(
             }
         }
         if (tripRelevant) syncTripFuelStats()
+        boardJournalService?.onRawCanBatch(frames)
         emitState()
     }
 
