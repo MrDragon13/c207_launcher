@@ -396,6 +396,33 @@ class MotionChoreographer {
         artworkCallbacks[view] = completion
         view.postDelayed(completion, duration.toLong())
     }
+    /**
+     * Play/pause flip: the icon turns around the horizontal axis, swaps at the
+     * edge-on frame and completes the turn - one coin flip instead of a crossfade.
+     */
+    fun flipIcon(view: android.widget.ImageView, icon: android.graphics.drawable.Drawable?, mode: MotionMode) {
+        if (icon == null) {
+            view.setImageDrawable(null)
+            return
+        }
+        view.animate().cancel()
+        forgetArtworkTransition(view)
+        if (mode == MotionMode.OFF || !view.isShown) {
+            view.rotationX = 0f
+            view.setImageDrawable(icon)
+            return
+        }
+        val half = if (mode == MotionMode.FULL) 110L else 55L
+        view.animate().rotationX(90f).setDuration(half)
+            .setInterpolator(fastOutSlowIn)
+            .withEndAction {
+                view.setImageDrawable(icon)
+                view.rotationX = -90f
+                view.animate().rotationX(0f).setDuration(half)
+                    .setInterpolator(fastOutSlowIn).start()
+            }.start()
+    }
+
     fun animateVisibility(view: View, visible: Boolean, mode: MotionMode) {
         val targetVis = if (visible) View.VISIBLE else View.GONE
         val previous = visibilityTargets.put(view, targetVis)

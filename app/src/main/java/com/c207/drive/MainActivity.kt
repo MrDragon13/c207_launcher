@@ -329,7 +329,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekQuickBrightness: SeekBar
     private lateinit var tvQuickBrightnessVal: TextView
     private lateinit var tvMetricCoolant: TextView
-    private lateinit var tvMetricOutside: TextView
+    private lateinit var tvOutsideUnderTitle: TextView
     private lateinit var tvMetricVoltage: TextView
     private lateinit var tvMetricFuel: TextView
     private lateinit var tvMetricRange: TextView
@@ -1019,7 +1019,7 @@ class MainActivity : AppCompatActivity() {
         seekQuickBrightness = findViewById(R.id.seekQuickBrightness)
         tvQuickBrightnessVal = findViewById(R.id.tvQuickBrightnessVal)
         tvMetricCoolant = findViewById(R.id.tvMetricCoolant)
-        tvMetricOutside = findViewById(R.id.tvMetricOutside)
+        tvOutsideUnderTitle = findViewById(R.id.tvOutsideUnderTitle)
         tvMetricVoltage = findViewById(R.id.tvMetricVoltage)
         tvMetricFuel = findViewById(R.id.tvMetricFuel)
         tvMetricRange = findViewById(R.id.tvMetricRange)
@@ -3713,7 +3713,11 @@ class MainActivity : AppCompatActivity() {
                 previous?.subtitle != state.subtitle || previous?.activePackage != state.activePackage)
         ) stopArtworkDemo()
         if (musicWidgetExposed && !demoActive) renderNativeMedia(state)
-        if (previous == null || previous.cover !== state.cover) {
+        // Same artwork-pending rule as the main widget: keep the old dock cover
+        // until the new track publishes its artwork instead of flashing the note.
+        val artworkPending = previous?.cover != null && state.cover == null &&
+            state.activePackage != null && state.activePackage == previous.activePackage
+        if (!artworkPending && (previous == null || previous.cover !== state.cover)) {
             val oldDockCover = motion.artworkTarget(ivDockCover)
             val artwork = state.cover
             if (artwork != null) {
@@ -3727,7 +3731,7 @@ class MainActivity : AppCompatActivity() {
             motion.transitionArtwork(ivDockCover, oldDockCover, dockMode, move = false)
         }
         if (previous?.isPlaying != state.isPlaying) {
-            motion.transitionIcon(btnDockPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+            motion.flipIcon(btnDockPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                 if (previous == null) MotionMode.OFF else cockpitStore.state.motionMode)
             btnDockPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
@@ -3767,9 +3771,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var deferredMedia: MediaUiState? = null
+
+    /**
+     * Track changes often arrive as metadata WITHOUT artwork first; drawing that
+     * state flashes the placeholder mid-animation. Hold the previous cover (and
+     * its texts) until the artwork arrives, falling back after a short timeout.
+     */
+    private val mediaCoverTimeout = Runnable {
+        val pending = deferredMedia ?: return@Runnable
+        deferredMedia = null
+        if (!isDestroyed) renderNativeMedia(pending, instant = true)
+    }
+
     private fun renderNativeMedia(state: MediaUiState, instant: Boolean = false) {
         val previous = renderedNativeMedia
         if (previous == state) return
+        if (!instant && state.cover == null && previous?.cover != null &&
+            state.activePackage != null && state.activePackage == previous.activePackage
+        ) {
+            val firstPending = deferredMedia == null
+            deferredMedia = state
+            if (firstPending) snapBackHandler.postDelayed(mediaCoverTimeout, 1600L)
+            return
+        }
+        deferredMedia = null
+        snapBackHandler.removeCallbacks(mediaCoverTimeout)
         renderedNativeMedia = state
         musicPreviewCallback?.invoke()
         val mode = cockpitStore.state.motionMode
@@ -3830,7 +3857,7 @@ class MainActivity : AppCompatActivity() {
         if (previous?.elapsedLabel != state.elapsedLabel) tvElapsed.text = state.elapsedLabel
         if (previous?.durationLabel != state.durationLabel) tvDuration.text = state.durationLabel
         if (previous?.isPlaying != state.isPlaying) {
-            motion.transitionIcon(btnPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+            motion.flipIcon(btnPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                 if (previous == null || instant) MotionMode.OFF else mode)
             btnPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
@@ -4009,7 +4036,7 @@ class MainActivity : AppCompatActivity() {
         tvVehicleBadges.text = badges
         tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
 
-        val metricViews = listOf(tvMetricCoolant, tvMetricOutside, tvMetricVoltage, tvMetricFuel, tvMetricRange)
+        val metricViews = listOf(tvMetricCoolant, tvMetricVoltage, tvMetricFuel, tvMetricRange)
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
         val nextMetricKey = metricViews.zip(listOf(status.coolantTempC != null, outsideStr != null, voltStr != null,
             status.fuelPercent != null, status.rangeKm != null)).filter { it.second }.map { it.first.id }
@@ -4022,8 +4049,8 @@ class MainActivity : AppCompatActivity() {
             if (label != null && view.text != label) view.text = label
         }
         metric(tvMetricCoolant, status.coolantTempC?.let { "$it °C" })
-        metric(tvMetricOutside, outsideStr)
-        tvMetricOutside.alpha = if (status.outsideMuted) 0.55f else 1f
+        tvOutsideUnderTitle.text = "За бортом ${outsideStr ?: "—"}"
+        tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
         metric(tvMetricVoltage, voltStr)
         metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
         metric(tvMetricRange, status.rangeKm?.let { "$it км" })

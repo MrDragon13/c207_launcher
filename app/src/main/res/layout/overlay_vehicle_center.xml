@@ -16,14 +16,30 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView android:tag="cockpit:|primary"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="E Coupé"
-            android:textColor="@color/text_primary"
-            android:textSize="26sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+            <TextView android:tag="cockpit:|primary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="E Coupé"
+                android:textColor="@color/text_primary"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView android:tag="cockpit:|secondary"
+                android:id="@+id/tvOutsideUnderTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2px"
+                android:text="За бортом —"
+                android:textColor="@color/text_secondary"
+                android:textSize="25px" />
+        </LinearLayout>
 
         <ImageButton android:tag="cockpit:tile|icon"
             android:id="@+id/btnCloseVehicleCenter"
@@ -55,11 +71,6 @@
                 <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="78px" android:orientation="vertical">
                     <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Температура ОЖ" android:textSize="25px" />
                     <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricCoolant" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="34px" android:fontFamily="sans-serif-medium"/>
-                    <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
-                </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="78px" android:orientation="vertical">
-                    <TextView android:tag="cockpit:|secondary"  android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="За бортом" android:textSize="25px" />
-                    <TextView android:tag="cockpit:|primary" android:id="@+id/tvMetricOutside" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textSize="34px" android:fontFamily="sans-serif-medium"/>
                     <View android:layout_width="match_parent" android:layout_height="1px" android:layout_marginEnd="32px" android:layout_marginTop="8px" android:background="#59D6C6AD"/>
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_columnWeight="1" android:layout_height="78px" android:orientation="vertical">
