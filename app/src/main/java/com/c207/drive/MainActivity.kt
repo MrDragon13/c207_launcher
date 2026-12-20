@@ -4285,6 +4285,8 @@ class MainActivity : AppCompatActivity() {
             ("Дальний" to 1).takeIf { status.highBeam == true },
             ("ПТФ" to 1).takeIf { status.frontFogOn == true },
             ("ЗПТФ" to 3).takeIf { status.rearFogOn == true },
+            ("←" to 2).takeIf { status.leftTurn == true },
+            ("→" to 2).takeIf { status.rightTurn == true },
             status.steeringAngleDeg?.takeIf { kotlin.math.abs(it) >= 1f }?.let { "Руль %.0f°".format(it) to 1 },
             status.gasPedalPercent?.takeIf { it > 0 }?.let { "Газ $it%" to 1 }
         )
