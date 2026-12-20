@@ -525,6 +525,30 @@ class VirtualDisplayZoneHost(
         if (notify) onZoneClosed(holder.zoneId)
     }
 
+    /**
+     * Closes a zone after a short fade/scale-out so the gesture does not cut it
+     * in a single frame. durationMs <= 0 closes immediately. If the zone is
+     * relaunched while the animation runs, the new content is kept.
+     */
+    fun closeZoneAnimated(zoneId: String, durationMs: Long) {
+        val holder = zones[zoneId] ?: return
+        val packageAtStart = holder.activePackage
+        if (durationMs <= 0L) {
+            closeZone(holder)
+            return
+        }
+        holder.container.animate().cancel()
+        holder.container.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+            .setDuration(durationMs)
+            .withEndAction {
+                holder.container.alpha = 1f
+                holder.container.scaleX = 1f
+                holder.container.scaleY = 1f
+                if (holder.activePackage == packageAtStart) closeZone(holder)
+            }
+            .start()
+    }
+
     /** Explicit close helper for temporary overlays (e.g. temporary Music cover launch). */
     fun closeZoneExplicit(zoneId: String): Boolean {
         val holder = zones[zoneId] ?: return false

@@ -149,6 +149,7 @@ class MainActivity : AppCompatActivity() {
     private var catalogExpanded = false
     private var catalogSearchOpen = false
     private var catalogTab = "FREQ"
+    private var catalogRenderKey: String? = null
     private var searchQuery = ""
     private var curatedApps = emptyList<CuratedAppEntry>()
     private var catalogLoaded = false
@@ -2198,10 +2199,31 @@ class MainActivity : AppCompatActivity() {
             }
         })
         fun selectTab(selected: View) {
+            val animate = cockpitStore.state.motionMode
             selectedSettingsTab = selected
             for ((tab, page) in tabs) {
                 tab.isSelected = tab === selected
-                page.visibility = if (tab.isSelected) View.VISIBLE else View.GONE
+                if (tab.isSelected) {
+                    if (page.visibility != View.VISIBLE) {
+                        page.visibility = View.VISIBLE
+                        if (animate == MotionMode.OFF) {
+                            page.alpha = 1f
+                        } else {
+                            page.animate().cancel()
+                            page.alpha = 0f
+                            page.translationY = if (animate == MotionMode.FULL) 10f else 0f
+                            page.animate().alpha(1f).translationY(0f)
+                                .setDuration(if (animate == MotionMode.FULL) 170L else 80L)
+                                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
+                                .start()
+                        }
+                    }
+                } else if (page.visibility == View.VISIBLE) {
+                    page.animate().cancel()
+                    page.alpha = 1f
+                    page.translationY = 0f
+                    page.visibility = View.GONE
+                }
             }
             if (selected.id == R.id.settingsTabMusic) updateMusicSettingsPreview()
         }
@@ -3893,7 +3915,12 @@ class MainActivity : AppCompatActivity() {
                 telemetryLayout.getChildAt(0).visibility == View.VISIBLE && telemetryLayout.getChildAt(2).visibility == View.VISIBLE
             ) View.VISIBLE else View.GONE
         }
-        zone3ClimateContainer.visibility = if (verifiedClim != null) View.VISIBLE else View.GONE
+        // Climate strip slides in/out instead of popping in a single frame.
+        motion.animateVisibility(
+            zone3ClimateContainer,
+            verifiedClim != null,
+            motionFrames.modeFor(cockpitStore.state.motionMode)
+        )
         if (verifiedClim != null) {
             tvZone3ClimL.text = climateLabel(verifiedClim.leftTempC, verifiedClim.leftLimit)
             tvZone3ClimR.text = climateLabel(verifiedClim.rightTempC, verifiedClim.rightLimit)
@@ -4070,6 +4097,16 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         val zone = state.zoneActionsTargetId.takeIf { state.activePanel == ShellPanel.APPLICATIONS }
         val browsing = zone != null || catalogExpanded || searchQuery.isNotEmpty()
+        // Animate only real content switches (tab/mode/search), not every
+        // keystroke-driven refresh of the same list.
+        val renderKey = when {
+            !browsing -> "quick"
+            zone != null -> "zone:$zone"
+            else -> "tab:$catalogTab:$catalogSearchOpen"
+        }
+        val animateContent = catalogRenderKey != null && catalogRenderKey != renderKey
+        catalogRenderKey = renderKey
+        val uiMode = motionFrames.modeFor(cockpitStore.state.motionMode)
         val query = searchQuery
         val pinned = settings.favoritePackages ?: defaultPinnedApps()
         val eligible = when {
@@ -4113,7 +4150,23 @@ class MainActivity : AppCompatActivity() {
         }
         btnCatalogSearchToggle.visibility =
             if (browsing && zone == null) View.VISIBLE else View.GONE
-        etStartSearch.visibility = if (browsing && catalogSearchOpen) View.VISIBLE else View.GONE
+        val searchVisible = browsing && catalogSearchOpen
+        if (searchVisible != (etStartSearch.visibility == View.VISIBLE)) {
+            if (searchVisible) {
+                etStartSearch.visibility = View.VISIBLE
+                if (uiMode != MotionMode.OFF) {
+                    etStartSearch.animate().cancel()
+                    etStartSearch.alpha = 0f
+                    etStartSearch.translationY = -8f
+                    etStartSearch.animate().alpha(1f).translationY(0f).setDuration(150L).start()
+                }
+            } else {
+                etStartSearch.animate().cancel()
+                etStartSearch.alpha = 1f
+                etStartSearch.translationY = 0f
+                etStartSearch.visibility = View.GONE
+            }
+        }
         // The whole tabs row collapses when there is nothing to show; an empty
         // 48px container used to leave a dead band above the quick grid.
         startMenuPanel.findViewById<View>(R.id.catalogTabsRow).visibility =
@@ -4135,6 +4188,7 @@ class MainActivity : AppCompatActivity() {
         catalogGrid.visibility = if (browsing && items.isNotEmpty()) View.VISIBLE else View.GONE
         if (!browsing) {
             renderQuickCatalog(quickGrid, items)
+            if (animateContent) fadeInContent(quickGrid, uiMode)
             return
         }
         catalogGrid.adapter = object : BaseAdapter() {
@@ -4180,6 +4234,20 @@ class MainActivity : AppCompatActivity() {
                 return card
             }
         }
+        if (animateContent) fadeInContent(catalogGrid, uiMode)
+    }
+
+    private fun fadeInContent(view: View, mode: MotionMode) {
+        if (mode == MotionMode.OFF) {
+            view.alpha = 1f
+            return
+        }
+        view.animate().cancel()
+        view.alpha = 0f
+        view.animate().alpha(1f)
+            .setDuration(if (mode == MotionMode.FULL) 170L else 80L)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
+            .start()
     }
 
     private fun matchesCatalogTab(item: CuratedAppEntry, pinned: List<String>): Boolean =
@@ -4394,7 +4462,12 @@ class MainActivity : AppCompatActivity() {
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
-                            vdHost.closeZoneExplicit(targetZone)
+                            val closeMs = when (motionFrames.modeFor(cockpitStore.state.motionMode)) {
+                                MotionMode.FULL -> 130L
+                                MotionMode.REDUCED -> 60L
+                                MotionMode.OFF -> 0L
+                            }
+                            vdHost.closeZoneAnimated(targetZone, closeMs)
                             gestureConsumed = true
                             return true
                         }
