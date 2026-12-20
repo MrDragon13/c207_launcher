@@ -374,23 +374,6 @@
                         android:scaleType="fitCenter"
                         android:src="@drawable/navigation_e_coupe" />
 
-                    <ImageView
-                        android:id="@+id/ivZone3CarLightsLow"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:alpha="0"
-                        android:importantForAccessibility="no"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/modern_e_coupe_lights_low" />
-
-                    <ImageView
-                        android:id="@+id/ivZone3CarDoorDriver"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:alpha="0"
-                        android:importantForAccessibility="no"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/modern_e_coupe_door_driver" />
                 </FrameLayout>
 
                 <!-- Subtle bottom status line with clean dark shadow for contrast over floor glow -->

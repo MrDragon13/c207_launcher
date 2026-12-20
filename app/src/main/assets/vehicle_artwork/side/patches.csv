@@ -1,0 +1,16 @@
+position,124,256
+drl,124,270
+low,124,270
+high,124,270
+turn_left,124,270
+turn_rear,1060,264
+turn_mirror,480,210
+trunk,946,84
+driver,404,154
+hood,112,20
+cabin,440,138
+mirrors_folded,480,210
+brake,1044,256
+reverse,1074,280
+rear_fog,1044,256
+brake_reverse,1044,256

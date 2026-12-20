@@ -176,11 +176,12 @@ class VehicleStateRepository(
         state = state.copy(
             rawCanHex = VehicleSignal.unverified(hex, "zxw_mcu_can", now)
         )
-        FactoryMcuFrame.driverDoor(safe)?.let { open ->
-            val passenger = FactoryMcuFrame.passengerDoor(safe)!!
+        FactoryMcuFrame.openings(safe)?.let { openings ->
             state = state.copy(
-                doorDriver = VehicleSignal.valid(open, "zxw_mcu_door_12", now, "live_c207"),
-                doorPassenger = VehicleSignal.valid(passenger, "zxw_mcu_door_12", now, "live_c207")
+                doorDriver = VehicleSignal.valid(openings.driver, "zxw_mcu_door_12", now, "live_c207"),
+                doorPassenger = VehicleSignal.valid(openings.passenger, "zxw_mcu_door_12", now, "live_c207"),
+                hood = VehicleSignal.provisional(openings.hood, "zxw_mcu_door_12", now, "factory_openings"),
+                trunk = VehicleSignal.provisional(openings.trunk, "zxw_mcu_door_12", now, "factory_openings")
             )
         }
         FactoryMcuFrame.controls(safe)?.let(::onControls)
@@ -282,6 +283,7 @@ class VehicleStateRepository(
             rangeKm = cached(snapshot.rangeKm?.takeIf { it in 1..2000 }, state.rangeKm),
             parkGear = cached(snapshot.parkGear, state.parkGear), seatbeltAlert = cached(snapshot.seatbeltAlert, state.seatbeltAlert),
             doorDriver = cached(snapshot.driverDoorOpen, state.doorDriver), doorPassenger = cached(snapshot.passengerDoorOpen, state.doorPassenger),
+            hood = cached(snapshot.hoodOpen, state.hood), trunk = cached(snapshot.trunkOpen, state.trunk),
             lights = cached(snapshot.smallLight, state.lights), lowBeam = cached(snapshot.lowBeam, state.lowBeam), highBeam = cached(snapshot.highBeam, state.highBeam),
             autoHighBeam = cached(snapshot.autoHighBeam, state.autoHighBeam), leftTurn = cached(snapshot.leftTurn, state.leftTurn), rightTurn = cached(snapshot.rightTurn, state.rightTurn),
             frontFog = cached(snapshot.frontFogOn, state.frontFog), rearFog = cached(snapshot.rearFogOn, state.rearFog),

@@ -6,6 +6,23 @@ import org.junit.Test
 
 class FactoryDashboardTest {
     @Test
+    fun factoryOpeningBitsAreIndependentAndCloseAgain() {
+        fun frame(bits: Int) = byteArrayOf(0xf2.toByte(), 0, 0xa1.toByte(), 2, 0x12, bits.toByte(), (0x4a-bits).toByte())
+        val repo = VehicleStateRepository { 1000L }
+        val open = VehicleStatus.from(repo.onCanReading(CanReading.Raw(frame(0x1c))))
+        assertEquals(true, open.driverDoorOpen)
+        assertEquals(false, open.passengerDoorOpen)
+        assertEquals(true, open.hoodOpen)
+        assertEquals(true, open.trunkOpen)
+        assertEquals(SignalQuality.PROVISIONAL, repo.currentState().trunk.quality)
+        val closed = VehicleStatus.from(repo.onCanReading(CanReading.Raw(frame(0x20))))
+        assertEquals(false, closed.driverDoorOpen)
+        assertEquals(true, closed.passengerDoorOpen)
+        assertEquals(false, closed.hoodOpen)
+        assertEquals(false, closed.trunkOpen)
+    }
+
+    @Test
     fun liveDriverDoorFramesAreValidatedAndRetained() {
         val open = McuLogObserver.parseReceived("D/SerialPortData( 3147): receiveData: 0xf2 0x00 0xa1 0x02 0x12 0x10 0x3a")!!
         val closed = McuLogObserver.parseReceived("D/SerialPortData( 3147): receiveData: 0xf2 0x00 0xa1 0x02 0x12 0x00 0x4a")!!

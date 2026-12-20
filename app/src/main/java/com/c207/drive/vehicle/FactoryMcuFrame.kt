@@ -21,17 +21,20 @@ object FactoryMcuFrame {
             rawConsumption = (word(6) / 10f).toString(), source = "zxw_mcu_dashboard")
     }
 
-    /** Driver door: verified on the C207, 0x12 payload 0x10 open / 0x00 closed. */
-    fun driverDoor(frame: ByteArray?): Boolean? {
+    data class Openings(val driver: Boolean, val passenger: Boolean, val hood: Boolean, val trunk: Boolean)
+
+    /** EventService.onCmdKSW0x00_0xA1_0x12Event: doorLeftFront 0x10,
+     * doorRightFront 0x20, doorFront 0x08, doorBack 0x04. Front doors
+     * confirmed on this C207; hood/trunk still need a physical capture. */
+    fun openings(frame: ByteArray?): Openings? {
         if (!isValid(frame, 0x12) || frame?.size != 7) return null
-        return frame[5].toInt() and 0x10 != 0
+        val flags = frame[5].toInt() and 255
+        return Openings(flags and 0x10 != 0, flags and 0x20 != 0,
+            flags and 0x08 != 0, flags and 0x04 != 0)
     }
 
-    /** Passenger door: independently captured 0x20 open / 0x00 closed. */
-    fun passengerDoor(frame: ByteArray?): Boolean? {
-        if (!isValid(frame, 0x12) || frame?.size != 7) return null
-        return frame[5].toInt() and 0x20 != 0
-    }
+    fun driverDoor(frame: ByteArray?): Boolean? = openings(frame)?.driver
+    fun passengerDoor(frame: ByteArray?): Boolean? = openings(frame)?.passenger
 
     /** 0x1D raw CAN frame envelope forwarded by EventCenter (`onCmdKSW0x00_0xA1_0x1DEvent`).
      * Supports standard 11-bit data frames (`frame[9] & 0xF == 0`, `frame[10] & 0xF == 0`). */

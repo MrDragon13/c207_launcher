@@ -335,6 +335,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleStartup: Button
     private lateinit var btnToggleAccent: Button
     private lateinit var btnToggleSpeedSource: Button
+    private lateinit var btnToggleWheelArtwork: Button
     private lateinit var btnToggleWindowHost: Button
     private lateinit var btnToggleVdDpi: Button
     private lateinit var btnToggleWifiAdbAuto: Button
@@ -355,13 +356,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMetricRange: TextView
     private lateinit var tvVehicleBadges: TextView
     private lateinit var vehiclePillRow: LinearLayout
-    private lateinit var ivCarLightsLow: ImageView
-    private lateinit var ivCarDoorDriver: ImageView
-    private lateinit var ivZone3CarLightsLow: ImageView
-    private lateinit var ivZone3CarDoorDriver: ImageView
+    private lateinit var vehicleHeroCar: CarRenderView
+    private lateinit var vehicleWidgetCar: CarRenderView
+    private lateinit var navigationStandbyCar: CarRenderView
+    private lateinit var vehicleArtworkRenderer: VehicleArtworkRenderer
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
-    private var lastCarLightsAlpha = -1f
-    private var lastCarDoorAlpha = -1f
     private var lastVehiclePillKey = ""
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
@@ -876,6 +875,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::preferredWifi.isInitialized) preferredWifi.close()
+        if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.close()
         // Safety net: never leave the panel dimmed if destruction skips onStop's restore.
         restoreNightDriveBrightness()
         // Never leave a stale "third-party media active" announcement behind.
@@ -1069,6 +1069,7 @@ class MainActivity : AppCompatActivity() {
         btnToggleStartup = findViewById(R.id.btnToggleStartup)
         btnToggleAccent = findViewById(R.id.btnToggleAccent)
         btnToggleSpeedSource = findViewById(R.id.btnToggleSpeedSource)
+        btnToggleWheelArtwork = findViewById(R.id.btnToggleWheelArtwork)
         btnToggleWindowHost = findViewById(R.id.btnToggleWindowHost)
         btnToggleVdDpi = findViewById(R.id.btnToggleVdDpi)
         btnToggleWifiAdbAuto = findViewById(R.id.btnToggleWifiAdbAuto)
@@ -1088,10 +1089,19 @@ class MainActivity : AppCompatActivity() {
         tvMetricRange = findViewById(R.id.tvMetricRange)
         tvVehicleBadges = findViewById(R.id.tvVehicleBadges)
         vehiclePillRow = findViewById(R.id.vehiclePillRow)
-        ivCarLightsLow = findViewById(R.id.ivCarLightsLow)
-        ivCarDoorDriver = findViewById(R.id.ivCarDoorDriver)
-        ivZone3CarLightsLow = findViewById(R.id.ivZone3CarLightsLow)
-        ivZone3CarDoorDriver = findViewById(R.id.ivZone3CarDoorDriver)
+        vehicleHeroCar = findViewById(R.id.vehicleHeroCar)
+        vehicleWidgetCar = findViewById(R.id.ivZone3Car)
+        navigationStandbyCar = findViewById(R.id.navigationStandbyCar)
+        vehicleArtworkRenderer = VehicleArtworkRenderer(this) { front, side, animate ->
+            val duration = if (animate) when (settings.motionMode) {
+                MotionMode.FULL -> 280L
+                MotionMode.REDUCED -> 120L
+                MotionMode.OFF -> 0L
+            } else 0L
+            vehicleHeroCar.setVehicleArtwork(front, duration)
+            vehicleWidgetCar.setVehicleArtwork(front, duration)
+            navigationStandbyCar.setVehicleArtwork(side, duration)
+        }
         carTelemetryOverlay = findViewById(R.id.carTelemetryOverlay)
         tvClimateTempLeft = findViewById(R.id.tvClimateTempLeft)
         tvClimateTempRight = findViewById(R.id.tvClimateTempRight)
@@ -2205,6 +2215,11 @@ class MainActivity : AppCompatActivity() {
             settings = settings.copy(speedSource = next)
             settingsStore.save(settings)
             telemetryController.updateSpeedSource(next)
+            applyThemeAndLabels()
+        }
+        btnToggleWheelArtwork.setOnClickListener {
+            settings = settings.copy(showSteeringArtwork = !settings.showSteeringArtwork)
+            settingsStore.save(settings)
             applyThemeAndLabels()
         }
         settingsV3Panel.findViewById<Button>(R.id.btnChooseHomeApp).setOnClickListener {
@@ -3945,6 +3960,8 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.GPS_ONLY -> "Скорость: GPS"
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
+        btnToggleWheelArtwork.text = if (settings.showSteeringArtwork) "Поворот колёс: вкл" else "Поворот колёс: выкл"
+        if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.update(VehicleStatus.from(latestVehicleState), settings.showSteeringArtwork)
         updateTopBarHeightLabel()
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
         updateMediaArtworkPresentation()
@@ -4331,6 +4348,8 @@ class MainActivity : AppCompatActivity() {
             ("Ремень" to 2).takeIf { status.seatbeltAlert == true },
             ("Вод. дверь" to 3).takeIf { status.driverDoorOpen == true },
             ("Пасс. дверь" to 3).takeIf { status.passengerDoorOpen == true },
+            ("Багажник" to 3).takeIf { status.trunkOpen == true },
+            ("Капот" to 3).takeIf { status.hoodOpen == true },
             ("Ближний" to 1).takeIf { status.lowBeam == true },
             ("Дальний" to 1).takeIf { status.highBeam == true },
             ("ПТФ" to 1).takeIf { status.frontFogOn == true },
@@ -4373,42 +4392,7 @@ class MainActivity : AppCompatActivity() {
                 vehiclePillRow.addView(chip, lp)
             }
         }
-        val targetLightsAlpha = if (status.lowBeam == true || status.highBeam == true) 1f else 0f
-        if (targetLightsAlpha != lastCarLightsAlpha) {
-            lastCarLightsAlpha = targetLightsAlpha
-            val mode = cockpitStore.state.motionMode
-            val duration = if (mode == MotionMode.REDUCED) 160L else 380L
-            listOf(ivCarLightsLow, ivZone3CarLightsLow).forEach { layer ->
-                layer.animate().cancel()
-                if (mode == MotionMode.OFF || !layer.isShown) {
-                    layer.alpha = targetLightsAlpha
-                } else {
-                    layer.animate()
-                        .alpha(targetLightsAlpha)
-                        .setDuration(duration)
-                        .setInterpolator(android.view.animation.DecelerateInterpolator())
-                        .start()
-                }
-            }
-        }
-        val targetDoorAlpha = if (status.driverDoorOpen == true) 1f else 0f
-        if (targetDoorAlpha != lastCarDoorAlpha) {
-            lastCarDoorAlpha = targetDoorAlpha
-            val mode = cockpitStore.state.motionMode
-            val duration = if (mode == MotionMode.REDUCED) 180L else 420L
-            listOf(ivCarDoorDriver, ivZone3CarDoorDriver).forEach { layer ->
-                layer.animate().cancel()
-                if (mode == MotionMode.OFF || !layer.isShown) {
-                    layer.alpha = targetDoorAlpha
-                } else {
-                    layer.animate()
-                        .alpha(targetDoorAlpha)
-                        .setDuration(duration)
-                        .setInterpolator(android.view.animation.DecelerateInterpolator())
-                        .start()
-                }
-            }
-        }
+        vehicleArtworkRenderer.update(status, settings.showSteeringArtwork)
         carTelemetryOverlay.update(status)
 
         val metricViews = listOf(tvMetricCoolant, tvMetricVoltage, tvMetricFuel, tvMetricRange)

@@ -509,11 +509,18 @@
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
 
-                <View
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnToggleWheelArtwork"
                     android:layout_width="0dp"
-                    android:layout_height="1px"
+                    android:layout_height="82px"
                     android:layout_marginStart="14px"
-                    android:layout_weight="1" />
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="Поворот колёс: вкл"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <TextView android:tag="cockpit:|secondary"

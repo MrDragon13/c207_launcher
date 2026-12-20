@@ -89,30 +89,13 @@
                 android:layout_weight="1">
 
                 <com.c207.drive.CarRenderView
+                    android:id="@+id/vehicleHeroCar"
                     android:tag="cockpit:car|"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:importantForAccessibility="no"
                     android:scaleType="fitCenter"
                     android:src="@drawable/navigation_e_coupe" />
-
-                <ImageView
-                    android:id="@+id/ivCarLightsLow"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:alpha="0"
-                    android:importantForAccessibility="no"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/modern_e_coupe_lights_low" />
-
-                <ImageView
-                    android:id="@+id/ivCarDoorDriver"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:alpha="0"
-                    android:importantForAccessibility="no"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/modern_e_coupe_door_driver" />
 
                 <com.c207.drive.ui.CarTelemetryOverlayView
                     android:id="@+id/carTelemetryOverlay"

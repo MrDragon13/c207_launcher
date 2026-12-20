@@ -60,6 +60,8 @@ class VehicleTripCache(context: Context) {
             add("beltAlert", status.seatbeltAlert)
             add("doorDriver", status.driverDoorOpen)
             add("doorPass", status.passengerDoorOpen)
+            add("hood", status.hoodOpen)
+            add("trunk", status.trunkOpen)
             add("lights", status.smallLight)
             add("lowBeam", status.lowBeam)
             add("highBeam", status.highBeam)
@@ -119,7 +121,7 @@ class VehicleTripCache(context: Context) {
                 speed = int("speed"), speedFromGps = false, rpm = int("rpm"), gearLabel = map["gear"],
                 outsideTempC = float("outside"), coolantTempC = int("coolant"), batteryVoltage = float("voltage"),
                 fuelPercent = int("fuel"), rangeKm = int("range"), parkGear = bool("park"), seatbeltAlert = bool("beltAlert"),
-                driverDoorOpen = bool("doorDriver"), passengerDoorOpen = bool("doorPass"),
+                driverDoorOpen = bool("doorDriver"), passengerDoorOpen = bool("doorPass"), hoodOpen = bool("hood"), trunkOpen = bool("trunk"),
                 smallLight = bool("lights"), lowBeam = bool("lowBeam"), highBeam = bool("highBeam"),
                 autoHighBeam = bool("autoHighBeam"), leftTurn = bool("leftTurn"), rightTurn = bool("rightTurn"),
                 frontFogOn = bool("frontFog"), rearFogOn = bool("rearFog"), steeringAngleDeg = float("steer"),

@@ -48,7 +48,8 @@ data class DriveSettings(
     val fullCatalogTab: FullCatalogTab = FullCatalogTab.FREQ,
     val favoritePackages: List<String>? = null,
     val thirdPartyMediaBroadcast: Boolean = true,
-    val artworkTransitionMs: Int = 1400
+    val artworkTransitionMs: Int = 1400,
+    val showSteeringArtwork: Boolean = true
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
     val showCenteredMusicArtwork: Boolean get() = musicArtworkCenter ?: false
@@ -120,6 +121,7 @@ object DriveSettingsCodec {
         s.favoritePackages?.let { append(",\"favoritePackages\":\"").append(escape(it.joinToString(","))).append('"') }
         append(",\"thirdPartyMediaBroadcast\":").append(s.thirdPartyMediaBroadcast)
         append(",\"artworkTransitionMs\":").append(s.artworkTransitionMs.coerceIn(500, 5000))
+        append(",\"showSteeringArtwork\":").append(s.showSteeringArtwork)
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
                 .append(escape(content.navPackage)).append('"')
@@ -204,7 +206,8 @@ object DriveSettingsCodec {
             fullCatalogTab = parseEnum(map["fullCatalogTab"], fallback.fullCatalogTab),
             favoritePackages = map["favoritePackages"]?.split(',')?.filter(String::isNotBlank)?.distinct() ?: fallback.favoritePackages,
             thirdPartyMediaBroadcast = map["thirdPartyMediaBroadcast"]?.toBooleanStrictOrNull() ?: fallback.thirdPartyMediaBroadcast,
-            artworkTransitionMs = map["artworkTransitionMs"]?.toIntOrNull()?.coerceIn(500, 5000) ?: fallback.artworkTransitionMs
+            artworkTransitionMs = map["artworkTransitionMs"]?.toIntOrNull()?.coerceIn(500, 5000) ?: fallback.artworkTransitionMs,
+            showSteeringArtwork = map["showSteeringArtwork"]?.toBooleanStrictOrNull() ?: fallback.showSteeringArtwork
         )
     }
 

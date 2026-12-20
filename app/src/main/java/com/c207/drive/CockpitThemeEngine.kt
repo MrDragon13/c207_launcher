@@ -178,8 +178,8 @@ class CockpitThemeEngine(root: View) {
             }
             if (view is CarRenderView) {
                 val artwork = when (binding.surface) {
-                    "car", "carWidget" -> R.drawable.modern_e_coupe_floor
-                    "carProfile" -> R.drawable.modern_e_coupe_profile_floor
+                    "car", "carWidget" -> R.drawable.modern_atlas_front_base
+                    "carProfile" -> R.drawable.modern_atlas_side_base
                     else -> null
                 }
                 view.setModernArtwork(artwork.takeIf { modern })

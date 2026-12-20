@@ -22,6 +22,7 @@
         android:textStyle="bold" />
 
     <com.c207.drive.CarRenderView android:tag="cockpit:carProfile|"
+        android:id="@+id/navigationStandbyCar"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="8px"

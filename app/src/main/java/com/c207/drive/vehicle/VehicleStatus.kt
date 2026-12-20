@@ -29,6 +29,8 @@ data class VehicleStatus(
     val seatbeltAlert: Boolean? = null,
     val driverDoorOpen: Boolean? = null,
     val passengerDoorOpen: Boolean? = null,
+    val trunkOpen: Boolean? = null,
+    val hoodOpen: Boolean? = null,
     val steeringAngleDeg: Float? = null,
     val gasPedalPercent: Int? = null,
     val frontFogOn: Boolean? = null,
@@ -50,7 +52,7 @@ data class VehicleStatus(
             gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null ||
             lowBeam != null || highBeam != null || frontFogOn != null || rearFogOn != null ||
             parkGear != null || seatbeltAlert != null || driverDoorOpen != null ||
-            passengerDoorOpen != null || steeringAngleDeg != null || gasPedalPercent != null ||
+            passengerDoorOpen != null || trunkOpen != null || hoodOpen != null || steeringAngleDeg != null || gasPedalPercent != null ||
             ignitionState != null || (climate?.hasVerifiedReading() == true)
 
     companion object {
@@ -82,6 +84,8 @@ data class VehicleStatus(
             seatbeltAlert = state.seatbeltAlert.value.takeIf { state.seatbeltAlert.isUsable() },
             driverDoorOpen = state.doorDriver.value.takeIf { state.doorDriver.isUsable() },
             passengerDoorOpen = state.doorPassenger.value.takeIf { state.doorPassenger.isUsable() },
+            trunkOpen = state.trunk.value.takeIf { state.trunk.isUsable() },
+            hoodOpen = state.hood.value.takeIf { state.hood.isUsable() },
             steeringAngleDeg = state.steeringAngleDeg.value.takeIf { state.steeringAngleDeg.isUsable() },
             gasPedalPercent = state.gasPedalPercent.value.takeIf { state.gasPedalPercent.isUsable() },
             frontFogOn = state.frontFog.value.takeIf { state.frontFog.isUsable() },
