@@ -87,7 +87,12 @@ class RawCanC207DecoderTest {
     fun decodesOutsideTempFuelVoltageDoorAndWheelSpeeds() {
         val repo = VehicleStateRepository(clockMs = { 2000L })
         repo.onRawCanFrame(0x19f, bytes(0x00, 0x00, 0x57, 0xf0, 0x1e, 0x12, 0x6a, 0xcf))
-        repo.onRawCanFrame(0x321, bytes(0x55, 0x00, 0x0a, 0x00))
+        // 0x10c.b1 = fuel liters (0x39 = 57 L -> ~86%, 0x42 = 66 L -> 100%; 0xFF sentinel ignored).
+        assertNull(RawCanC207Decoder.decode(0x10c, bytes(0x00, 0xff, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f)))
+        repo.onRawCanFrame(0x10c, bytes(0x00, 0x42, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f))
+        // 0x321 is disproved as fuel % (0x55 earlier vs 0x0a on a full 66 L tank).
+        assertNull(RawCanC207Decoder.decode(0x321, bytes(0x55, 0x00, 0x0a, 0x00)))
+        assertNull(RawCanC207Decoder.decode(0x321, bytes(0x0a, 0x00, 0x0a, 0x00)))
         // 0x388 is disproved as battery voltage (dropped to 0x0f when engine stopped).
         assertNull(RawCanC207Decoder.decode(0x388, bytes(0x08, 0xff, 0x07, 0x30, 0x00, 0x8f, 0x07, 0xff)))
         // 0x205.b1 * 0.1 V is confirmed from 19:01:55 crank capture (0x94 = 14.8 V idle, 0x6f = 11.1 V crank).
@@ -100,8 +105,7 @@ class RawCanC207DecoderTest {
         val state = repo.onRawCanFrame(0x203, bytes(0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0xc0, 0x00))
 
         assertEquals(3.5f, state.outsideTempC.value)
-        assertEquals(85, state.fuelPercent.value) // 0x321.b0 = 85% (~57/66 L)
-        assertEquals("85% (0x321 provisional)", state.rawFuel.value)
+        assertEquals(100, state.fuelPercent.value) // 0x10c.b1 = 66 L full tank
         assertEquals(14.8f, state.batteryVoltage.value!!, 0.01f)
         assertEquals(true, state.doorPassenger.value)
         assertEquals(0, state.speedKmh.value)
@@ -109,7 +113,7 @@ class RawCanC207DecoderTest {
         val status = VehicleStatus.from(state, 2000L)
         assertTrue(status.hasCarReadings)
         assertEquals(3.5f, status.outsideTempC)
-        assertEquals(85, status.fuelPercent)
+        assertEquals(100, status.fuelPercent)
         assertEquals(14.8f, status.batteryVoltage!!, 0.01f)
         assertEquals(true, status.passengerDoorOpen)
     }

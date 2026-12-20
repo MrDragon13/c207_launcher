@@ -87,7 +87,7 @@ internal class McuLogObserver(
         private val hex = Regex("0x([0-9a-fA-F]{2})(?=\\s|$)")
         private val SUPPORTED_CAN_IDS = setOf(
             0x001, 0x002, 0x003, 0x006, 0x02f, 0x045,
-            0x069, 0x105, 0x19f, 0x203, 0x205, 0x321, 0x375
+            0x069, 0x105, 0x10c, 0x19f, 0x203, 0x205, 0x375
         )
         fun isSupportedFrame(frame: ByteArray): Boolean =
             FactoryMcuFrame.driverDoor(frame) != null ||

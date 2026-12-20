@@ -123,7 +123,8 @@ class VehicleTripCache(context: Context) {
             }
             map["doorDriver"]?.toBooleanStrictOrNull()?.let(repo::onDriverDoor)
             map["fuel"]?.toIntOrNull()?.takeIf { it in 0..100 }?.let { pct ->
-                repo.onRawCanFrame(0x321, byteArrayOf(pct.toByte(), 0, 0, 0))
+                val liters = kotlin.math.round(pct * RawCanC207Decoder.C207_TANK_LITERS / 100f).toInt().coerceIn(0, 72)
+                repo.onRawCanFrame(0x10c, byteArrayOf(0, liters.toByte()))
             }
             map["doorPass"]?.toBooleanStrictOrNull()?.let { open ->
                 val b5 = if (open) 0x02 else 0x00

@@ -77,11 +77,15 @@ class VehicleStateRepository(
         val now = clockMs()
         fun flag(value: Boolean?, old: VehicleSignal<Boolean>): VehicleSignal<Boolean> =
             value?.let { VehicleSignal.valid(it, "zxw_0x10_status", now, "factory_16") } ?: old
-        // The typed light bit stayed asserted across the real car's
-        // switch and high-beam test. Keep it as a diagnostic, not a lamp status.
+        // On C207, 0x10's smallLight/lowBeam/highBeam bits do not track the real
+        // headlight switch (lowBeam stays 0; smallLight stays 1). Keep them
+        // diagnostic-only so live CAN1 0x069/0x006 can drive headlight state.
+        fun lightFlag(value: Boolean?, old: VehicleSignal<Boolean>): VehicleSignal<Boolean> =
+            if (value == null || old.quality == SignalQuality.PROVISIONAL || old.quality == SignalQuality.VALID) old
+            else VehicleSignal.unverified(value, "zxw_0x10_status", now)
         val light = reading.smallLight?.let { VehicleSignal.unverified(it, "zxw_0x10_status", now) } ?: state.lights
         state = state.copy(lights = light,
-            lowBeam = flag(reading.lowBeam, state.lowBeam), highBeam = flag(reading.highBeam, state.highBeam),
+            lowBeam = lightFlag(reading.lowBeam, state.lowBeam), highBeam = lightFlag(reading.highBeam, state.highBeam),
             autoHighBeam = flag(reading.autoHighBeam, state.autoHighBeam),
             leftTurn = flag(reading.leftTurn, state.leftTurn), rightTurn = flag(reading.rightTurn, state.rightTurn))
         reading.gear?.let { onGearLabel(FactoryDashboard.decodeGear(it)) }
@@ -236,7 +240,7 @@ class VehicleStateRepository(
             }
             is RawCanC207Decoder.Reading.Fuel -> state.copy(
                 fuelPercent = applyIfNotValid(state.fuelPercent, reading.percent),
-                rawFuel = applyIfNotValid(state.rawFuel, "${reading.percent}% (0x321 provisional)")
+                rawFuel = applyIfNotValid(state.rawFuel, reading.liters?.let { "$it L (0x10c provisional)" } ?: "${reading.percent}% (provisional)")
             )
             is RawCanC207Decoder.Reading.Seatbelts -> state.copy(
                 seatbeltAlert = applyIfNotValid(state.seatbeltAlert, reading.driverAlert)

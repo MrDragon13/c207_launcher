@@ -26,7 +26,9 @@ class TelemetryController(
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val vehicleRepo = VehicleStateRepository(speedSource)
     private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
+    private var tripSavePending = false
     private val saveTripSnapshot = Runnable {
+        tripSavePending = false
         val status = com.c207.drive.vehicle.VehicleStatus.from(vehicleRepo.currentState(), SystemClock.elapsedRealtime())
         tripCache.save(status)
     }
@@ -79,6 +81,7 @@ class TelemetryController(
         suspended = sleeping
         if (sleeping) {
             mainHandler.removeCallbacks(saveTripSnapshot)
+            tripSavePending = false
             tripCache.clear()
             vehicleRepo.resetVehicleReadings()
             emitState()
@@ -158,8 +161,10 @@ class TelemetryController(
         if (force || state != publishedState) {
             publishedState = state
             onVehicleStateChanged(state)
-            mainHandler.removeCallbacks(saveTripSnapshot)
-            mainHandler.postDelayed(saveTripSnapshot, 1000L)
+            if (!tripSavePending) {
+                tripSavePending = true
+                mainHandler.postDelayed(saveTripSnapshot, 1500L)
+            }
         }
         mainHandler.removeCallbacks(expireReadings)
         vehicleRepo.nextExpiryElapsedMs()?.let { expiry ->

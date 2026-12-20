@@ -78,8 +78,8 @@ object RawCanC207Decoder {
             val averageKmh: Int get() = ((frontLeftKmh + frontRightKmh + rearLeftKmh + rearRightKmh) / 4f).roundToInt()
         }
 
-        /** 0x321 (CAN1, IC204 FUEL): b0 = 85 (`0x55`) matches ~86% (57/66 L) on C207. */
-        data class Fuel(val percent: Int, val rawByte0: Int) : Reading
+        /** 0x010c (CAN1): b1 = fuel liters (57 L at 18:57 -> 66 L full tank at 22:37; 0xFF = invalid sentinel). */
+        data class Fuel(val percent: Int, val rawByte0: Int, val liters: Int? = null) : Reading
 
         /** 0x375 (CAN1, SEATBELT_SENSORS): b2 bit 0 = driver latched, bit 2 = passenger latched (active-low). */
         data class Seatbelts(val driverAlert: Boolean, val passengerAlert: Boolean) : Reading
@@ -191,10 +191,18 @@ object RawCanC207Decoder {
                     ?.let { Reading.BatteryVoltage(volts = it, chargingStateRaw = b(4)) }
             } else null
 
+            0x10c -> if (data.size >= 2) {
+                val liters = b(1)
+                if (liters !in 0..72) null
+                else {
+                    val pct = ((liters * 100f) / C207_TANK_LITERS).roundToInt().coerceIn(0, 100)
+                    Reading.Fuel(percent = pct, rawByte0 = liters, liters = liters)
+                }
+            } else null
+
             0x321 -> {
-                val raw = b(0)
-                if (raw !in 0..100) null
-                else Reading.Fuel(percent = raw, rawByte0 = raw)
+                // Disproved on 2026-12-20: showed 0x55 (85) earlier and 0x0a (10) on a full 66 L tank.
+                null
             }
 
             0x375 -> if (data.size >= 3) {
