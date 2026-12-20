@@ -201,7 +201,8 @@ class EventCenterBridge(
                         val controls = CanReading.Controls(
                             smallLight = fields?.get(f.LIGHT) as? Boolean,
                             belt = fields?.get(f.BELT) as? Boolean,
-                            park = fields?.get(f.PARK) as? Boolean
+                            park = fields?.get(f.PARK) as? Boolean,
+                            verifiedSubtype16 = true
                         )
                         if (controls.smallLight != null || controls.belt != null || controls.park != null) onCanUpdated(controls)
                         return

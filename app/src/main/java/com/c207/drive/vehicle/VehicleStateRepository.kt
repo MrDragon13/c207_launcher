@@ -13,7 +13,8 @@ sealed interface CanReading {
     data class Controls(val gear: Int? = null, val smallLight: Boolean? = null,
         val lowBeam: Boolean? = null, val highBeam: Boolean? = null, val autoHighBeam: Boolean? = null,
         val belt: Boolean? = null, val park: Boolean? = null,
-        val leftTurn: Boolean? = null, val rightTurn: Boolean? = null) : CanReading
+        val leftTurn: Boolean? = null, val rightTurn: Boolean? = null,
+        val verifiedSubtype16: Boolean = false) : CanReading
     data class Speed(val kmh: Int) : CanReading
     data class Rpm(val rpm: Int) : CanReading
     data class Seatbelt(val alerted: Boolean) : CanReading
@@ -76,13 +77,24 @@ class VehicleStateRepository(
         val now = clockMs()
         fun flag(value: Boolean?, old: VehicleSignal<Boolean>): VehicleSignal<Boolean> =
             value?.let { VehicleSignal.valid(it, "zxw_0x10_status", now, "factory_16") } ?: old
-        state = state.copy(lights = flag(reading.smallLight, state.lights),
+        // The typed light bit stayed asserted across the real car's
+        // switch and high-beam test. Keep it as a diagnostic, not a lamp status.
+        val light = reading.smallLight?.let { VehicleSignal.unverified(it, "zxw_0x10_status", now) } ?: state.lights
+        state = state.copy(lights = light,
             lowBeam = flag(reading.lowBeam, state.lowBeam), highBeam = flag(reading.highBeam, state.highBeam),
             autoHighBeam = flag(reading.autoHighBeam, state.autoHighBeam),
             leftTurn = flag(reading.leftTurn, state.leftTurn), rightTurn = flag(reading.rightTurn, state.rightTurn))
         reading.gear?.let { onGearLabel(FactoryDashboard.decodeGear(it)) }
-        reading.belt?.let { onSeatbelt(it) }
-        reading.park?.let { onParkBrake(it) }
+        // The live subtype-16 test confirmed true = buckled, true = brake engaged.
+        // Other unverified sources must not overwrite those validated readings.
+        reading.belt?.let { buckled ->
+            if (reading.verifiedSubtype16) state = state.copy(seatbeltAlert = VehicleSignal.valid(!buckled, "zxw_8902_belt", now, "live_c207"))
+            else if (!state.seatbeltAlert.isUsable()) onSeatbelt(!buckled)
+        }
+        reading.park?.let { engaged ->
+            if (reading.verifiedSubtype16) state = state.copy(parkGear = VehicleSignal.valid(engaged, "zxw_8902_park", now, "live_c207"))
+            else if (!state.parkGear.isUsable()) onParkBrake(engaged)
+        }
         return state
     }
 
@@ -145,7 +157,8 @@ class VehicleStateRepository(
 
     fun onSeatbelt(alert: Boolean): VehicleState {
         val now = clockMs()
-        // Seatbelt semantics from ZXW are marked UNVERIFIED until confirmed on live C207 CAN
+        // Legacy standalone broadcasts still have unverified polarity.
+        if (state.seatbeltAlert.isUsable()) return state
         state = state.copy(
             seatbeltAlert = VehicleSignal.unverified(alert, "zxw_can_seatbelt", now)
         )
@@ -159,6 +172,9 @@ class VehicleStateRepository(
         state = state.copy(
             rawCanHex = VehicleSignal.unverified(hex, "zxw_mcu_can", now)
         )
+        FactoryMcuFrame.driverDoor(safe)?.let { open ->
+            state = state.copy(doorDriver = VehicleSignal.valid(open, "zxw_mcu_door_12", now, "live_c207"))
+        }
         FactoryMcuFrame.controls(safe)?.let(::onControls)
         FactoryMcuFrame.dashboard(safe)?.let(::onCanReading)
         FactoryClimate.decode(safe)?.let(::onClimate)
@@ -190,6 +206,7 @@ class VehicleStateRepository(
     }
 
     fun onParkBrake(engaged: Boolean): VehicleState {
+        if (state.parkGear.isUsable()) return state
         state = state.copy(parkGear = VehicleSignal.unverified(engaged, "zxw_event_park", clockMs()))
         return state
     }

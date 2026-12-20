@@ -26,6 +26,8 @@ data class VehicleStatus(
     val leftTurn: Boolean? = null,
     val rightTurn: Boolean? = null,
     val parkGear: Boolean? = null,
+    val seatbeltAlert: Boolean? = null,
+    val driverDoorOpen: Boolean? = null,
     val climate: ClimateState? = null
 ) {
     val displaySpeed: Int? get() = speed ?: staleSpeed
@@ -39,7 +41,7 @@ data class VehicleStatus(
     val hasCarReadings: Boolean
         get() = displayRpm != null || (displaySpeed != null && !speedFromGps) ||
             coolantTempC != null || outsideTempC != null || batteryVoltage != null ||
-            gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null || lowBeam != null || highBeam != null || parkGear == true || (climate?.hasVerifiedReading() == true)
+            gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null || lowBeam != null || highBeam != null || parkGear != null || seatbeltAlert != null || driverDoorOpen != null || (climate?.hasVerifiedReading() == true)
 
     companion object {
         fun from(state: VehicleState, nowMs: Long = 0L): VehicleStatus = VehicleStatus(
@@ -67,6 +69,8 @@ data class VehicleStatus(
             leftTurn = state.leftTurn.value.takeIf { state.leftTurn.isUsable() },
             rightTurn = state.rightTurn.value.takeIf { state.rightTurn.isUsable() },
             parkGear = state.parkGear.value.takeIf { state.parkGear.isUsable() },
+            seatbeltAlert = state.seatbeltAlert.value.takeIf { state.seatbeltAlert.isUsable() },
+            driverDoorOpen = state.doorDriver.value.takeIf { state.doorDriver.isUsable() },
             climate = state.climate.value.takeIf { state.climate.isUsable() && it?.hasVerifiedReading() == true }
         )
     }

@@ -6,6 +6,20 @@ import org.junit.Test
 
 class FactoryDashboardTest {
     @Test
+    fun liveDriverDoorFramesAreValidatedAndRetained() {
+        val open = McuLogObserver.parseReceived("D/SerialPortData( 3147): receiveData: 0xf2 0x00 0xa1 0x02 0x12 0x10 0x3a")!!
+        val closed = McuLogObserver.parseReceived("D/SerialPortData( 3147): receiveData: 0xf2 0x00 0xa1 0x02 0x12 0x00 0x4a")!!
+        assertEquals(true, FactoryMcuFrame.driverDoor(open))
+        assertEquals(false, FactoryMcuFrame.driverDoor(closed))
+        assertNull(McuLogObserver.parseReceived("D/SerialPortData: receiveData: 0xf2 0x00 0xa1 0x02 0x12 0x00 0x00"))
+        assertNull(McuLogObserver.parseReceived("D/SerialPortData: sendData: 0xf2 0x00 0xa1 0x02 0x12 0x10 0x3a"))
+        val repo = VehicleStateRepository { 1000L }
+        repo.onCanReading(CanReading.Raw(open))
+        assertEquals(true, VehicleStatus.from(repo.currentState()).driverDoorOpen)
+        repo.onCanReading(CanReading.Raw(closed))
+        assertEquals(false, VehicleStatus.from(repo.currentState()).driverDoorOpen)
+    }
+    @Test
     fun parsesTypedFirmwareFieldsAndPreservesRealZero() {
         val reading = FactoryDashboard.decode(25, 0, false, 800, "17,5℃")!!
         val repo = VehicleStateRepository { 1000L }
@@ -57,6 +71,21 @@ class FactoryDashboardTest {
         assertNull(repo.currentState().gearLabel.value)
     }
 
+    @Test
+    fun liveSubtype16UsesVerifiedBrakeAndBeltPolarityAndSuppressesAmbiguousLight() {
+        val repo = VehicleStateRepository { 1000L }
+        repo.onCanReading(CanReading.Controls(belt = false, park = true, smallLight = true, verifiedSubtype16 = true))
+        val first = VehicleStatus.from(repo.currentState())
+        assertEquals(true, first.parkGear)
+        assertEquals(true, first.seatbeltAlert)
+        assertNull(first.smallLight)
+        assertEquals(true, repo.currentState().lights.value)
+        repo.onCanReading(CanReading.Controls(belt = true, park = false, smallLight = true, verifiedSubtype16 = true))
+        repo.onCanReading(CanReading.Controls(belt = false, park = true))
+        val second = VehicleStatus.from(repo.currentState())
+        assertEquals(false, second.parkGear)
+        assertEquals(false, second.seatbeltAlert)
+    }
     @Test
     fun rangeRequiresPositiveExplicitUnitsAndFuelStaysDiagnostic() {
         val repo = VehicleStateRepository { 1000L }

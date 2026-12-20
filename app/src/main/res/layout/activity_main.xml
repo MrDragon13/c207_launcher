@@ -378,11 +378,11 @@
                     android:layout_marginTop="2px"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:shadowColor="#CC000000"
                     android:shadowDy="1"
                     android:shadowRadius="4"
-                    android:text="Ручник: —  ·  Двери: ожидание CAN"
+                    android:text=""
                     android:textColor="@color/text_secondary"
                     android:textSize="9.5sp" />
             </LinearLayout>

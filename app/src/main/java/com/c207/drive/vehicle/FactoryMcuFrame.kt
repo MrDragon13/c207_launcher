@@ -21,6 +21,12 @@ object FactoryMcuFrame {
             rawConsumption = (word(6) / 10f).toString(), source = "zxw_mcu_dashboard")
     }
 
+    /** Driver door: verified on the C207, 0x12 payload 0x10 open / 0x00 closed. */
+    fun driverDoor(frame: ByteArray?): Boolean? {
+        if (!isValid(frame, 0x12) || frame?.size != 7) return null
+        return frame[5].toInt() and 0x10 != 0
+    }
+
     /** 0x10 status as decoded by EventService and the OEM gear enum. */
     fun controls(frame: ByteArray?): CanReading.Controls? {
         if (!isValid(frame, 0x10) || frame?.size != 8) return null

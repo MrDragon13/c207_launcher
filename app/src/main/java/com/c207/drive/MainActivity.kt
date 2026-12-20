@@ -105,6 +105,12 @@ class MainActivity : AppCompatActivity() {
     private var refreshQuickBrightness: (() -> Unit)? = null
     private val deviceWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private lateinit var iEventServiceBridge: IEventServiceBridge
+    private val mcuLogObserver = com.c207.drive.vehicle.McuLogObserver { frame ->
+        if (!isDestroyed && !cockpitStore.state.accSleeping) {
+            android.util.Log.d("C207McuRaw", "driverDoor=" + com.c207.drive.vehicle.FactoryMcuFrame.driverDoor(frame))
+            receiveVehicleReading(CanReading.Raw(frame))
+        }
+    }
     private lateinit var telemetryController: TelemetryController
     private var latestVehicleState: VehicleState = VehicleState()
     private var gearObservationGeneration = 0L
@@ -331,10 +337,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvQuickBrightnessVal: TextView
     private lateinit var tvMetricCoolant: TextView
     private lateinit var tvOutsideUnderTitle: TextView
+    private var vehicleMetricLayoutKey = emptyList<Int>()
     private lateinit var tvMetricVoltage: TextView
     private lateinit var tvMetricFuel: TextView
     private lateinit var tvMetricRange: TextView
-    private var vehicleMetricLayoutKey = emptyList<Int>()
     private lateinit var tvVehicleBadges: TextView
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
@@ -561,6 +567,7 @@ class MainActivity : AppCompatActivity() {
         eventBridge.start()
         iEventServiceBridge.start()
         telemetryController.start()
+        mcuLogObserver.start()
         if (settings.wifiAdbAutoStart) {
             Thread { WifiAdbController.enableTcp5555() }.start()
         }
@@ -841,6 +848,7 @@ class MainActivity : AppCompatActivity() {
         snapBackHandler.removeCallbacksAndMessages(null)
         mediaController.stop()
         eventBridge.stop()
+        mcuLogObserver.stop()
         iEventServiceBridge.stop()
         deviceWorker.shutdownNow()
         telemetryController.stop()
@@ -4228,7 +4236,12 @@ class MainActivity : AppCompatActivity() {
             "Автодальний".takeIf { status.autoHighBeam == true },
             "←".takeIf { status.leftTurn == true }, "→".takeIf { status.rightTurn == true }
         ).joinToString("  ·  ")
-        val badges = lighting
+        val badges = listOfNotNull(
+            status.parkGear?.let { if (it) "Ручник поднят" else "Ручник отпущен" },
+            status.seatbeltAlert?.let { if (it) "Ремень не пристёгнут" else "Ремень пристёгнут" },
+            status.driverDoorOpen?.let { if (it) "Дверь водителя открыта" else "Дверь водителя закрыта" },
+            lighting.takeIf { it.isNotBlank() }
+        ).joinToString("  ·  ")
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
         tvVehicleBadges.visibility = if (tvVehicleBadges.text.isBlank()) View.GONE else View.VISIBLE
