@@ -348,12 +348,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvNightDriveSpeed: TextView
     private lateinit var seekQuickBrightness: SeekBar
     private lateinit var tvQuickBrightnessVal: TextView
-    private lateinit var tvMetricCoolant: TextView
     private lateinit var tvOutsideUnderTitle: TextView
-    private var vehicleMetricLayoutKey = emptyList<Int>()
-    private lateinit var tvMetricVoltage: TextView
-    private lateinit var tvMetricFuel: TextView
-    private lateinit var tvMetricRange: TextView
     private lateinit var tvVehicleBadges: TextView
     private lateinit var vehiclePillRow: LinearLayout
     private lateinit var vehicleHeroCar: CarRenderView
@@ -1082,11 +1077,7 @@ class MainActivity : AppCompatActivity() {
         tvNightDriveSpeed = findViewById(R.id.tvNightDriveSpeed)
         seekQuickBrightness = findViewById(R.id.seekQuickBrightness)
         tvQuickBrightnessVal = findViewById(R.id.tvQuickBrightnessVal)
-        tvMetricCoolant = findViewById(R.id.tvMetricCoolant)
         tvOutsideUnderTitle = findViewById(R.id.tvOutsideUnderTitle)
-        tvMetricVoltage = findViewById(R.id.tvMetricVoltage)
-        tvMetricFuel = findViewById(R.id.tvMetricFuel)
-        tvMetricRange = findViewById(R.id.tvMetricRange)
         tvVehicleBadges = findViewById(R.id.tvVehicleBadges)
         vehiclePillRow = findViewById(R.id.vehiclePillRow)
         vehicleHeroCar = findViewById(R.id.vehicleHeroCar)
@@ -3986,7 +3977,8 @@ class MainActivity : AppCompatActivity() {
         seekQuickBrightness.thumbTintList = accentTint
         seekZoneRatio.progressTintList = accentTint
         seekZoneRatio.thumbTintList = accentTint
-        sportCockpitGauge.motionEnabled = settings.motionMode != MotionMode.OFF
+        sportCockpitGauge.motionMode = settings.motionMode
+        carTelemetryOverlay.motionMode = settings.motionMode
         pbClimateFan.progressTintList = accentTint
         pbZone3ClimFan.progressTintList = accentTint
         val isLight = settings.cockpitAppearance == CockpitAppearance.DAY
@@ -3995,6 +3987,11 @@ class MainActivity : AppCompatActivity() {
             accent = color,
             primary = if (isLight) 0xFF14181F.toInt() else 0xFFFFFFFF.toInt(),
             secondary = if (isLight) 0x9914181F.toInt() else 0xAAFFFFFF.toInt()
+        )
+        carTelemetryOverlay.setPalette(
+            accent = color,
+            primary = if (isLight) 0xFF14181F.toInt() else 0xFFF1EEE8.toInt(),
+            secondary = if (isLight) 0x9914181F.toInt() else 0xFFB5B0A6.toInt()
         )
         mediaPresentation.applyTheme(settings.cockpitTheme == CockpitTheme.MODERN, color)
         mediaPresentation.updateDuration(renderedNativeMedia?.durationMs ?: 0L)
@@ -4263,7 +4260,6 @@ class MainActivity : AppCompatActivity() {
         val status = VehicleStatus.from(state, android.os.SystemClock.elapsedRealtime())
         val shownSpeed = status.displaySpeed
         val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
-        val voltStr = status.batteryVoltage?.let { "%.1f В".format(it) }
         // The selector rests in P when no gear frame has arrived yet.
         val gearTxtShort = status.gearLabel ?: "P"
         val verifiedClim = status.climate?.takeIf { it.hasVerifiedReading() }
@@ -4362,11 +4358,12 @@ class MainActivity : AppCompatActivity() {
         val badges = statusSlots.joinToString("  ·  ") { it.first }
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
-        val pillKey = statusSlots.joinToString("|") { "${it.first}:${it.second}" }
+        val heroStatusSlots = statusSlots.filterNot { it.first.startsWith("Руль ") || it.first.startsWith("Газ ") }
+        val pillKey = heroStatusSlots.joinToString("|") { "${it.first}:${it.second}" }
         if (pillKey != lastVehiclePillKey) {
             lastVehiclePillKey = pillKey
             vehiclePillRow.removeAllViews()
-            for ((idx, slot) in statusSlots.withIndex()) {
+            for ((idx, slot) in heroStatusSlots.withIndex()) {
                 val (label, level) = slot
                 val (bgRes, textColor) = when (level) {
                     3 -> R.drawable.bg_ecoupe_status_danger to getColor(R.color.ecoupe_status_danger)
@@ -4395,47 +4392,10 @@ class MainActivity : AppCompatActivity() {
         vehicleArtworkRenderer.update(status, settings.showSteeringArtwork)
         carTelemetryOverlay.update(status)
 
-        val metricViews = listOf(tvMetricCoolant, tvMetricVoltage, tvMetricFuel, tvMetricRange)
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
-        val nextMetricKey = metricViews.zip(listOf(status.coolantTempC != null, voltStr != null,
-            status.fuelPercent != null, status.rangeKm != null)).filter { it.second }.map { it.first.id }
-        val metricBefore = if (metricMode != MotionMode.OFF && nextMetricKey != vehicleMetricLayoutKey)
-            metricViews.associateWith { motion.layoutMotion.bounds(it.parent as View) } else emptyMap()
-        fun metric(view: TextView, label: String?) {
-            val row = view.parent as View
-            val visibility = if (label == null) View.GONE else View.VISIBLE
-            if (row.visibility != visibility) row.visibility = visibility
-            if (label != null && view.text != label) view.text = label
-        }
-        metric(tvMetricCoolant, status.coolantTempC?.let { "$it °C" })
+        motion.toggleNative(carTelemetryOverlay, status.steeringAngleDeg != null, metricMode, 180L)
         tvOutsideUnderTitle.text = "За бортом ${outsideStr ?: "—"}"
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
-        metric(tvMetricVoltage, voltStr)
-        tvMetricVoltage.setTextColor(
-            if (status.batteryVoltage != null && status.batteryVoltage < 12.0f) getColor(R.color.ecoupe_status_warning)
-            else getColor(R.color.ecoupe_text_primary)
-        )
-        metric(tvMetricFuel, status.fuelPercent?.let { "$it %" })
-        tvMetricFuel.setTextColor(
-            if (status.fuelPercent != null && status.fuelPercent <= 15) getColor(R.color.ecoupe_status_warning)
-            else getColor(R.color.ecoupe_text_primary)
-        )
-        metric(tvMetricRange, status.rangeKm?.let { "$it км" })
-        val visibleMetrics = metricViews.filter { (it.parent as View).visibility == View.VISIBLE }
-        val metricKey = visibleMetrics.map { it.id }
-        if (metricKey != vehicleMetricLayoutKey) {
-            vehicleMetricLayoutKey = metricKey
-            metricViews.forEach { field ->
-                val position = visibleMetrics.indexOf(field).coerceAtLeast(0)
-                val row = field.parent as View
-                val params = row.layoutParams as android.widget.GridLayout.LayoutParams
-                params.rowSpec = android.widget.GridLayout.spec(0)
-                params.columnSpec = android.widget.GridLayout.spec(position, 1f)
-                row.layoutParams = params
-                if (row.visibility == View.VISIBLE) motion.layoutMotion.move(row, metricBefore[field], metricMode, 180L, resize = false)
-                else motion.layoutMotion.cancel(row)
-            }
-        }
 
         val clim = verifiedClim
         val ignLabel = when (status.ignitionState) {
@@ -4473,7 +4433,13 @@ class MainActivity : AppCompatActivity() {
             pbClimateFan.progress = clim.fanLevel ?: 0
         }
 
-        sportCockpitGauge.updateMetrics(status.speed ?: shownSpeed?.takeIf { it == 0 && !status.speedFromGps }, shownRpm, status.gearLabel ?: "P", status.speedMuted, status.rpmMuted)
+        sportCockpitGauge.updateMetrics(
+            speed = status.speed ?: shownSpeed?.takeIf { it == 0 && !status.speedFromGps },
+            rpm = shownRpm, gear = status.gearLabel,
+            speedStale = status.speedMuted, rpmStale = status.rpmMuted,
+            gas = status.gasPedalPercent, coolant = status.coolantTempC,
+            voltage = status.batteryVoltage, fuel = status.fuelPercent, range = status.rangeKm
+        )
         tvNightDriveSpeed.text = if (status.speedStale) "— км/ч" else status.speed?.let { "$it км/ч" } ?: "— км/ч"
         if (settings.clockShowsSpeed) updateTopClockAndConn()
     }

@@ -385,6 +385,7 @@ class CockpitThemeEngine(root: View) {
             else CockpitMaterial(surfaceAtlas, 24f, p.border, CockpitMaterial.Band.BOTTOM, shade = 0x42000000)
         "vehicle" -> if (lastDay) CockpitBackdrop(p.canvas, p.raised, accent, p.border)
             else CockpitMaterial(graphiteTexture, 24f, p.border)
+        "vehicleClimate" -> if (lastDay) metal(p, 22f, p.border) else ControlGlass(controlMaterial, accent, 22f, 0.52f)
         "vehicleDivider" -> LayerDrawable(arrayOf(GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.TRANSPARENT, ColorUtils.setAlphaComponent(accent, 120), Color.TRANSPARENT)

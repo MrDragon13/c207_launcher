@@ -8,9 +8,9 @@
     android:background="@drawable/bg_panel_oem"
     android:clickable="true"
     android:orientation="vertical"
-    android:paddingHorizontal="44px"
-    android:paddingTop="22px"
-    android:paddingBottom="24px"
+    android:paddingHorizontal="36px"
+    android:paddingTop="20px"
+    android:paddingBottom="22px"
     android:visibility="gone">
 
     <!-- Compact editorial header -->
@@ -79,36 +79,32 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="59"
+            android:layout_weight="58"
             android:orientation="vertical"
-            android:paddingEnd="16px">
+            android:paddingEnd="8px">
 
-            <FrameLayout
+            <com.c207.drive.CarRenderView
+                android:id="@+id/vehicleHeroCar"
+                android:tag="cockpit:car|"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter"
+                android:src="@drawable/navigation_e_coupe" />
 
-                <com.c207.drive.CarRenderView
-                    android:id="@+id/vehicleHeroCar"
-                    android:tag="cockpit:car|"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:importantForAccessibility="no"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/navigation_e_coupe" />
-
-                <com.c207.drive.ui.CarTelemetryOverlayView
-                    android:id="@+id/carTelemetryOverlay"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:importantForAccessibility="no" />
-            </FrameLayout>
+            <com.c207.drive.ui.CarTelemetryOverlayView
+                android:id="@+id/carTelemetryOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="84px"
+                android:layout_marginTop="2px"
+                android:visibility="gone" />
 
             <!-- Compact sculpted semantic status pills centered under the car -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8px"
+                android:layout_marginTop="6px"
                 android:overScrollMode="never"
                 android:scrollbars="none">
 
@@ -132,10 +128,10 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="41"
+            android:layout_weight="42"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:paddingStart="24px">
+            android:paddingStart="10px">
 
             <com.c207.drive.ui.SportCockpitView
                 android:id="@+id/sportCockpitGauge"
@@ -143,133 +139,13 @@
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <!-- Pure typographic 3-column (or 4-column) metric strip -->
-            <GridLayout
-                android:id="@+id/vehicleMetrics"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10px"
-                android:layout_marginBottom="14px"
-                android:columnCount="4">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_columnWeight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvMetricCoolant"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:text="—"
-                        android:textColor="@color/ecoupe_text_primary"
-                        android:textSize="36px" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4px"
-                        android:letterSpacing="0.09"
-                        android:text="ОЖ"
-                        android:textColor="@color/ecoupe_text_muted"
-                        android:textSize="17px" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_columnWeight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvMetricVoltage"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:text="—"
-                        android:textColor="@color/ecoupe_text_primary"
-                        android:textSize="36px" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4px"
-                        android:letterSpacing="0.09"
-                        android:text="АКБ"
-                        android:textColor="@color/ecoupe_text_muted"
-                        android:textSize="17px" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_columnWeight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvMetricFuel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:text="—"
-                        android:textColor="@color/ecoupe_text_primary"
-                        android:textSize="36px" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4px"
-                        android:letterSpacing="0.09"
-                        android:text="ТОПЛИВО"
-                        android:textColor="@color/ecoupe_text_muted"
-                        android:textSize="17px" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_columnWeight="1"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvMetricRange"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:text="—"
-                        android:textColor="@color/ecoupe_text_primary"
-                        android:textSize="36px" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4px"
-                        android:letterSpacing="0.09"
-                        android:text="ЗАПАС"
-                        android:textColor="@color/ecoupe_text_muted"
-                        android:textSize="17px" />
-                </LinearLayout>
-            </GridLayout>
-
             <!-- Sleek frosted climate console tucked neatly under the right column -->
             <LinearLayout
                 android:id="@+id/vehicleClimate"
+                android:tag="cockpit:vehicleClimate|"
                 android:layout_width="match_parent"
                 android:layout_height="84px"
+                android:layout_marginTop="10px"
                 android:background="@drawable/bg_ecoupe_climate"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
