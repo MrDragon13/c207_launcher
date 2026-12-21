@@ -2286,6 +2286,16 @@ class MainActivity : AppCompatActivity() {
             settingsStore.save(settings)
             applyThemeAndLabels()
         }
+        btnToggleWheelArtwork.setOnLongClickListener {
+            val steps = listOf(10, 15, 20, 25, 30, 45)
+            val cur = steps.indexOf(settings.steeringThresholdDeg)
+            val next = steps[(cur + 1) % steps.size]
+            settings = settings.copy(steeringThresholdDeg = next)
+            settingsStore.save(settings)
+            applyThemeAndLabels()
+            android.widget.Toast.makeText(this, "Порог поворота колёс: ${next}°", android.widget.Toast.LENGTH_SHORT).show()
+            true
+        }
         settingsV3Panel.findViewById<Button>(R.id.btnChooseHomeApp).setOnClickListener {
             try {
                 startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
@@ -4028,8 +4038,8 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.GPS_ONLY -> "Скорость: GPS"
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
-        btnToggleWheelArtwork.text = if (settings.showSteeringArtwork) "Поворот колёс: вкл" else "Поворот колёс: выкл"
-        if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.update(VehicleStatus.from(latestVehicleState), settings.showSteeringArtwork)
+        btnToggleWheelArtwork.text = if (settings.showSteeringArtwork) "Поворот колёс: вкл (${settings.steeringThresholdDeg}°)" else "Поворот колёс: выкл"
+        if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.update(VehicleStatus.from(latestVehicleState), settings.showSteeringArtwork, settings.steeringThresholdDeg)
         updateTopBarHeightLabel()
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
         updateMediaArtworkPresentation()
@@ -4514,7 +4524,7 @@ class MainActivity : AppCompatActivity() {
                 vehiclePillRow.addView(chip, lp)
             }
         }
-        vehicleArtworkRenderer.update(status, settings.showSteeringArtwork)
+        vehicleArtworkRenderer.update(status, settings.showSteeringArtwork, settings.steeringThresholdDeg)
         carTelemetryOverlay.update(status)
 
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF

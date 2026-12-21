@@ -39,10 +39,8 @@ internal data class VehicleAppearance(
         if (driver) add("driver")
         if (mirrorsFolded && !driver && !passenger) add("mirrors_folded")
         if (front) when (steering) {
-            -2 -> add("steer_right_large")
-            -1 -> add("steer_right_small")
-            1 -> add("steer_left_small")
-            2 -> add("steer_left_large")
+            -1 -> add("steer_right_large")
+            1 -> add("steer_left_large")
         }
         if (position) {
             add("position")
@@ -80,7 +78,12 @@ internal data class VehicleAppearance(
         copy(left = previous.left, right = previous.right, steering = previous.steering) != previous
 
     companion object {
-        fun from(status: VehicleStatus, previousSteering: Int = 0, showSteering: Boolean = true): VehicleAppearance = VehicleAppearance(
+        fun from(
+            status: VehicleStatus,
+            previousSteering: Int = 0,
+            showSteering: Boolean = true,
+            steeringThresholdDeg: Int = 15
+        ): VehicleAppearance = VehicleAppearance(
             position = status.smallLight == true,
             low = status.lowBeam == true,
             high = status.highBeam == true,
@@ -92,22 +95,20 @@ internal data class VehicleAppearance(
             hood = status.hoodOpen == true,
             reverse = status.gearLabel == "R" && status.ignitionState != "OFF",
             rearFog = status.rearFogOn == true,
-            steering = if (showSteering) steeringStep(status.steeringAngleDeg, previousSteering) else 0
+            steering = if (showSteering) steeringStep(status.steeringAngleDeg, previousSteering, steeringThresholdDeg) else 0
         )
 
-        /** Approximate road-wheel lock, not a direct degree-for-degree mapping.
-         * Hysteresis prevents a wheel image from flickering near a threshold.
+        /** 3 discrete road-wheel states: full left (-1), straight (0), full right (+1).
+         * Uses a small hysteresis band to prevent flickering near the configured threshold.
          */
-        internal fun steeringStep(angle: Float?, previous: Int): Int {
+        internal fun steeringStep(angle: Float?, previous: Int, thresholdDeg: Int = 15): Int {
             if (angle == null || !angle.isFinite()) return 0
+            val enter = thresholdDeg.coerceIn(5, 60).toFloat()
+            val exit = (enter - 3f).coerceAtLeast(2f)
             val direction = if (angle < 0) -1 else 1
             val magnitude = abs(angle)
-            val previousMagnitude = if (previous * direction > 0) abs(previous) else 0
-            return direction * when {
-                magnitude >= 290f || previousMagnitude == 2 && magnitude >= 250f -> 2
-                magnitude >= 90f || previousMagnitude >= 1 && magnitude >= 65f -> 1
-                else -> 0
-            }
+            val sameDirActive = previous * direction > 0
+            return if (magnitude >= enter || (sameDirActive && magnitude >= exit)) direction else 0
         }
     }
 }
@@ -134,10 +135,10 @@ internal class VehicleArtworkRenderer(
     private val front by lazy { Artwork(app, "front", R.drawable.modern_atlas_front_base) }
     private val side by lazy { Artwork(app, "side", R.drawable.modern_atlas_side_base) }
 
-    fun update(status: VehicleStatus, showSteering: Boolean) {
+    fun update(status: VehicleStatus, showSteering: Boolean, steeringThresholdDeg: Int = 15) {
         synchronized(guard) {
             if (closed) return
-            val next = VehicleAppearance.from(status, requested.steering, showSteering)
+            val next = VehicleAppearance.from(status, requested.steering, showSteering, steeringThresholdDeg)
             if (next == requested && generation > 0) return
             requested = next
             generation++

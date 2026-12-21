@@ -58,9 +58,13 @@ class VehicleStateRepository(
             reading.outsideTempC?.takeIf { !raw || state.outsideTempC.source != "zxw_8902_dashboard" || !state.outsideTempC.isUsable() }?.let {
                 state = state.copy(outsideTempC = VehicleSignal.valid(it, reading.source, now, "factory_25"))
             }
-            if (reading.rangeProvided) state = state.copy(rangeKm = reading.rangeKm?.let {
-                VehicleSignal.valid(it, "zxw_8902_range", now, "factory_25")
-            } ?: VehicleSignal.unavailable("zxw_8902_range"))
+            if (reading.rangeProvided) {
+                if (reading.rangeKm != null) {
+                    state = state.copy(rangeKm = VehicleSignal.valid(reading.rangeKm, "zxw_8902_range", now, "factory_25"))
+                } else if (state.rangeKm.source != "c207_trip_calc") {
+                    state = state.copy(rangeKm = VehicleSignal.unavailable("zxw_8902_range"))
+                }
+            }
             reading.rawFuel?.let { state = state.copy(rawFuel = VehicleSignal.unverified(it, reading.source + "_fuel", now)) }
             reading.rawConsumption?.let { state = state.copy(rawConsumption = VehicleSignal.unverified(it, reading.source + "_consumption", now)) }
             recomputeSpeed()
