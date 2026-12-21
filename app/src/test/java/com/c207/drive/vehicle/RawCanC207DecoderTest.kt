@@ -53,7 +53,7 @@ class RawCanC207DecoderTest {
 
         val steer = RawCanC207Decoder.decode(0x003, bytes(0x10, 0x18, 0x10, 0x11, 0x04, 0xff, 0x50, 0x62))
             as RawCanC207Decoder.Reading.Steering
-        assertEquals(-12.0f, steer.angleDeg, 0.01f)
+        assertEquals(12.0f, steer.angleDeg, 0.01f)
         assertEquals(8.5f, steer.rateDegPerSec, 0.01f)
 
         val ctrl = RawCanC207Decoder.decode(0x045, bytes(0x40, 0xff, 0x08, 0x00, 0x00, 0x00, 0xd0, 0x25))
@@ -68,6 +68,13 @@ class RawCanC207DecoderTest {
         assertTrue(lights.mainLightsOn)
         assertFalse(lights.frontFogOn)
         assertFalse(lights.rearFogOn)
+
+        val hoodOpen = RawCanC207Decoder.decode(0x41e, bytes(0xfd, 0x1f, 0x04, 0x0f, 0xf0, 0x09, 0x00, 0x06))
+            as RawCanC207Decoder.Reading.Hood
+        assertTrue(hoodOpen.open)
+        val hoodClosed = RawCanC207Decoder.decode(0x41e, bytes(0xfd, 0x1f, 0x04, 0x0f, 0x70, 0x09, 0x00, 0x06))
+            as RawCanC207Decoder.Reading.Hood
+        assertFalse(hoodClosed.open)
     }
 
     @Test

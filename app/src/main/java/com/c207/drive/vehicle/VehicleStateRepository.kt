@@ -180,7 +180,7 @@ class VehicleStateRepository(
             state = state.copy(
                 doorDriver = VehicleSignal.valid(openings.driver, "zxw_mcu_door_12", now, "live_c207"),
                 doorPassenger = VehicleSignal.valid(openings.passenger, "zxw_mcu_door_12", now, "live_c207"),
-                hood = VehicleSignal.provisional(openings.hood, "zxw_mcu_door_12", now, "factory_openings"),
+                hood = if (!openings.hood && state.hood.source == RawCanC207Decoder.DECODER_VERSION) state.hood else VehicleSignal.provisional(openings.hood, "zxw_mcu_door_12", now, "factory_openings"),
                 trunk = VehicleSignal.provisional(openings.trunk, "zxw_mcu_door_12", now, "factory_openings")
             )
         }
@@ -225,6 +225,9 @@ class VehicleStateRepository(
             )
             is RawCanC207Decoder.Reading.PassengerDoor -> state.copy(
                 doorPassenger = applyIfNotValid(state.doorPassenger, reading.open)
+            )
+            is RawCanC207Decoder.Reading.Hood -> state.copy(
+                hood = applyIfNotValid(state.hood, reading.open)
             )
             is RawCanC207Decoder.Reading.DriverControls -> state.copy(
                 leftTurn = applyIfNotValid(state.leftTurn, reading.leftBlinker),

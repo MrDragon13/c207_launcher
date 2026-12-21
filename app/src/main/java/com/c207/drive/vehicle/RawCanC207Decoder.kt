@@ -35,6 +35,9 @@ object RawCanC207Decoder {
         /** 0x02f (CAN1): b5 bit 1 (0x02) = cleanest 2-state passenger-door toggle on C207. */
         data class PassengerDoor(val open: Boolean) : Reading
 
+        /** 0x41e (CAN1): b4 bit 7 (0x80) = confirmed hood open/closed on C207 (`0x70` closed, `0xf0` open). */
+        data class Hood(val open: Boolean) : Reading
+
         /** 0x045 (CAN1, DRIVER_CONTROLS): blinkers, high beam, and steering-wheel buttons (b4..b5). */
         data class DriverControls(
             val leftBlinker: Boolean,
@@ -122,7 +125,7 @@ object RawCanC207Decoder {
 
             0x003 -> if (data.size >= 4) {
                 Reading.Steering(
-                    angleDeg = s12(0, 1) * -0.5f,
+                    angleDeg = s12(0, 1) * 0.5f,
                     rateDegPerSec = s12(2, 3) * 0.5f
                 )
             } else null
@@ -136,6 +139,10 @@ object RawCanC207Decoder {
 
             0x02f -> if (data.size >= 7) {
                 Reading.PassengerDoor(open = (b(5) and 0x02) != 0)
+            } else null
+
+            0x41e -> if (data.size >= 5) {
+                Reading.Hood(open = (b(4) and 0x80) != 0)
             } else null
 
             0x045 -> if (data.size >= 6) {

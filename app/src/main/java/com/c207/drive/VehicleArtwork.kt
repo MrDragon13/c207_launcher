@@ -39,10 +39,10 @@ internal data class VehicleAppearance(
         if (driver) add("driver")
         if (mirrorsFolded && !driver && !passenger) add("mirrors_folded")
         if (front) when (steering) {
-            -2 -> add("steer_left_large")
-            -1 -> add("steer_left_small")
-            1 -> add("steer_right_small")
-            2 -> add("steer_right_large")
+            -2 -> add("steer_right_large")
+            -1 -> add("steer_right_small")
+            1 -> add("steer_left_small")
+            2 -> add("steer_left_large")
         }
         if (position) {
             add("position")

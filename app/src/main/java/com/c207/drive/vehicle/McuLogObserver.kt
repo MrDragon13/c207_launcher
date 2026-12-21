@@ -113,7 +113,7 @@ internal class McuLogObserver(
         }
         private val SUPPORTED_CAN_IDS = setOf(
             0x001, 0x002, 0x003, 0x006, 0x02f, 0x045,
-            0x069, 0x105, 0x10c, 0x19f, 0x203, 0x205, 0x375
+            0x069, 0x105, 0x10c, 0x19f, 0x203, 0x205, 0x375, 0x41e
         )
         fun isSupportedFrame(frame: ByteArray): Boolean =
             FactoryMcuFrame.driverDoor(frame) != null ||

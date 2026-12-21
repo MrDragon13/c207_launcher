@@ -9,7 +9,7 @@ class VehicleArtworkTest {
         val appearance = VehicleAppearance(position = true, low = true, left = true, right = true,
             driver = true, passenger = true, trunk = true, hood = true, steering = -2)
         val layers = appearance.layers(true)
-        assertTrue(layers.containsAll(listOf("trunk", "passenger", "driver", "hood", "steer_left_large",
+        assertTrue(layers.containsAll(listOf("trunk", "passenger", "driver", "hood", "steer_right_large",
             "position", "low", "turn_left", "turn_right", "turn_mirror_open")))
         assertFalse(layers.contains("turn_rear"))
         assertFalse(layers.contains("rear_position"))
