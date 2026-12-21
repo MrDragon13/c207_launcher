@@ -110,10 +110,10 @@
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:includeFontPadding="false"
-            android:lineSpacingExtra="6px"
-            android:text="Ж\nУ\nР\nН\nА\nЛ"
+            android:lineSpacingExtra="2px"
+            android:text="Б\nО\nР\nТ\nЖ\nУ\nР\nН\nА\nЛ"
             android:textColor="@color/ecoupe_accent_secondary"
-            android:textSize="17px" />
+            android:textSize="15px" />
 
         <!-- Left Hero Stage -->
         <LinearLayout

@@ -352,8 +352,11 @@ class BoardJournalOverlay(
             row1.addView(kpiCard("МАКС. СКОРОСТЬ", t.maxSpeedKmh?.let { String.format(Locale.US, "%.0f км/ч", it) } ?: "—", t.avgSpeedKmh?.let { String.format(Locale.US, "Средняя %.0f км/ч", it) } ?: "", last = true))
             contentContainer.addView(row1)
 
-            val detail = sectionCard("Профиль и стиль поездки")
-            detail.addView(bodyText("Профиль скорости: ${t.speedBins.formatSummary()}"))
+            val detail = sectionCard("Профиль скорости и стиль")
+            detail.addView(SpeedProfileBarView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 72)
+                setBins(t.speedBins)
+            })
             detail.addView(hairlineDivider())
             detail.addView(bodyText(
                 String.format(
@@ -460,6 +463,26 @@ class BoardJournalOverlay(
     }
 
     private fun renderRefuels(s: JournalSummarySnapshot) {
+        val fuelPts = s.recentRefuels.reversed().mapNotNull { r ->
+            r.tankL100?.let { l ->
+                ChartPoint(
+                    value = l,
+                    label = dateFmt.format(Date(r.timestampMs)),
+                    sub = String.format(Locale.US, "%.1f км · +%d л", r.odometerKm, r.litersAdded)
+                )
+            }
+        }
+        val trendCard = sectionCard("Динамика расхода по заправкам (л/100) · тап для просмотра")
+        trendCard.addView(SparklineView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 130)
+            setPoints(fuelPts, " л/100", accent)
+            isClickable = true
+            setOnClickListener {
+                showInteractiveChartDialog("Расход от бака до бака (л/100)", fuelPts, " л/100", accent)
+            }
+        })
+        contentContainer.addView(trendCard)
+
         val card = sectionCard("Автозаправки (${s.recentRefuels.size})")
         if (s.recentRefuels.isEmpty()) {
             card.addView(bodyText("Заправки определяются автоматически при скачке уровня топлива Δ ≥ +3 л (0x010c).", textSecondary))
@@ -489,36 +512,73 @@ class BoardJournalOverlay(
     }
 
     private fun renderDiagnostics(s: JournalSummarySnapshot) {
+        val crankPts = s.recentCranks.reversed().mapNotNull { c ->
+            c.minCrankVoltageV?.let { v ->
+                ChartPoint(
+                    value = v,
+                    label = dateFmt.format(Date(c.timestampMs)),
+                    sub = c.outsideTempC?.let { String.format(Locale.US, "%+.1f °C", it) } ?: ""
+                )
+            }
+        }
+        val warmPts = s.recentWarmups.reversed().mapNotNull { w ->
+            w.secTo85c?.let { sec ->
+                ChartPoint(
+                    value = sec.toFloat(),
+                    label = dateFmt.format(Date(w.timestampMs)),
+                    sub = w.outsideTempC?.let { String.format(Locale.US, "старт %d °C · улица %+.0f °C", w.startCoolantC, it) } ?: "старт ${w.startCoolantC} °C"
+                )
+            }
+        }
+        val drainPts = s.recentParking.reversed().mapNotNull { p ->
+            p.drainMvPerHour?.let { d ->
+                ChartPoint(
+                    value = d,
+                    label = dateFmt.format(Date(p.parkedAtMs)),
+                    sub = p.durationHours?.let { String.format(Locale.US, "стоянка %.1f ч", it) } ?: ""
+                )
+            }
+        }
+
         val charts = hRow()
-        val crankCard = sectionCard("АКБ · min просадка при пуске (В)").apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 12 }
+        val crankCard = sectionCard("АКБ · min пуск (В) · тап").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 10 }
         }
         crankCard.addView(SparklineView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 154)
-            setData(s.recentCranks.reversed().mapNotNull { it.minCrankVoltageV }, " В", accent)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 140)
+            setPoints(crankPts, " В", accent)
+            isClickable = true
+            setOnClickListener { showInteractiveChartDialog("АКБ · min просадка при пуске", crankPts, " В", accent) }
         })
         crankCard.addView(hairlineDivider())
-        crankCard.addView(bodyText(
-            "Прогноз 0 °C: ${s.battery.projected0cCrankV?.let { String.format(Locale.US, "%.2f В", it) } ?: "—"}   ·   " +
-                "Саморазряд: ${s.battery.lastDrainMvPerHour?.let { String.format(Locale.US, "%.0f мВ/ч", it) } ?: "—"}",
-            textSecondary
-        ))
+        crankCard.addView(bodyText("Прогноз 0 °C: ${s.battery.projected0cCrankV?.let { String.format(Locale.US, "%.2f В", it) } ?: "—"}", textSecondary))
         charts.addView(crankCard)
 
-        val thermCard = sectionCard("Термостат · прогрев до 85 °C (с)").apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        val thermCard = sectionCard("Термостат · до 85 °C (с) · тап").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 10 }
         }
         thermCard.addView(SparklineView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 154)
-            setData(s.recentWarmups.reversed().mapNotNull { it.secTo85c?.toFloat() }, " с", statusOk)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 140)
+            setPoints(warmPts, " с", statusOk)
+            isClickable = true
+            setOnClickListener { showInteractiveChartDialog("Прогрев двигателя до 85 °C", warmPts, " с", statusOk) }
         })
         thermCard.addView(hairlineDivider())
-        thermCard.addView(bodyText(
-            "Медиана на трассе: ${s.thermal.steadyCoolantMedianC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—"}   ·   " +
-                (s.thermal.warning ?: "В норме"),
-            if (s.thermal.warning != null) statusWarn else textSecondary
-        ))
+        thermCard.addView(bodyText("Медиана: ${s.thermal.steadyCoolantMedianC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—"}", if (s.thermal.warning != null) statusWarn else textSecondary))
         charts.addView(thermCard)
+
+        val drainCard = sectionCard("Саморазряд (мВ/ч) · тап").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        drainCard.addView(SparklineView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 140)
+            setPoints(drainPts, " мВ/ч", statusWarn)
+            isClickable = true
+            setOnClickListener { showInteractiveChartDialog("Саморазряд АКБ на стоянке", drainPts, " мВ/ч", statusWarn) }
+        })
+        drainCard.addView(hairlineDivider())
+        drainCard.addView(bodyText("Последний: ${s.battery.lastDrainMvPerHour?.let { String.format(Locale.US, "%.0f мВ/ч", it) } ?: "—"}", textSecondary))
+        charts.addView(drainCard)
         contentContainer.addView(charts)
 
         val tireCard = sectionCard("Косвенный TPMS · по датчикам 0x203")
@@ -579,12 +639,15 @@ class BoardJournalOverlay(
                 ).joinToString(" · ")
                 hist.addView(bodyText(String.format(
                     Locale.US,
-                    "%s · %s · %.2f с · peak %.2f g · %s · %s",
+                    "%s · %s · %.2f с · peak %.2f g · %s · %s   ▸ график",
                     dateFmt.format(Date(a.timestampMs)),
                     a.runType, a.durationMs / 1000f, a.peakG ?: 0f,
                     splits.ifEmpty { "—" },
                     if (a.isValid) "OK" else "invalid"
-                )))
+                )).apply {
+                    isClickable = true
+                    setOnClickListener { showAccelCurveDialog(a) }
+                })
             }
         }
         contentContainer.addView(hist)
@@ -627,6 +690,74 @@ class BoardJournalOverlay(
     }
 
     // ---- Dialogs ----
+
+    private fun showInteractiveChartDialog(title: String, pts: List<ChartPoint>, unit: String, colorHex: Int) {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cockpitBackdrop()
+            setPadding(36, 26, 36, 24)
+        }
+        val readout = TextView(context).apply {
+            text = if (pts.isEmpty()) "Недостаточно данных с CAN1" else "Проведите пальцем по графику для просмотра точки"
+            setTextColor(accent)
+            textSize = 16f
+            fontFeatureSettings = "tnum"
+            setPadding(0, 6, 0, 14)
+        }
+        val chart = SparklineView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 340)
+            setPoints(pts, unit, colorHex, enableScrub = true) { pt ->
+                if (pt != null) {
+                    readout.text = String.format(Locale.US, "%s   ·   %.2f%s   %s", pt.label, pt.value, unit, pt.sub)
+                }
+            }
+        }
+        box.addView(TextView(context).apply {
+            text = title.uppercase(Locale.getDefault())
+            setTextColor(textPrimary)
+            textSize = 17f
+            letterSpacing = 0.08f
+        })
+        box.addView(readout)
+        box.addView(chart)
+        val dlg = AlertDialog.Builder(context)
+            .setView(box)
+            .setPositiveButton("Закрыть", null)
+            .create()
+        dlg.show()
+        dlg.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.86f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun showAccelCurveDialog(run: AccelRun) {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cockpitBackdrop()
+            setPadding(36, 26, 36, 24)
+        }
+        box.addView(TextView(context).apply {
+            text = String.format(Locale.US, "ЗАМЕР %s   ·   %.2f с   ·   PEAK %.2f g", run.runType, run.durationMs / 1000f, run.peakG ?: 0f)
+            setTextColor(accent)
+            textSize = 18f
+            letterSpacing = 0.08f
+            fontFeatureSettings = "tnum"
+        })
+        box.addView(TextView(context).apply {
+            text = "${dateFmt.format(Date(run.timestampMs))} · ${if (run.wheelSlip) "Обнаружена пробуксовка RWD" else "Чистый старт"} · ${if (run.isValid) "Валидный" else "Пропуск CAN"}"
+            setTextColor(textSecondary)
+            textSize = 13f
+            setPadding(0, 4, 0, 12)
+        })
+        box.addView(AccelCurveView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 340)
+            setRun(run)
+        })
+        val dlg = AlertDialog.Builder(context)
+            .setView(box)
+            .setPositiveButton("Закрыть", null)
+            .create()
+        dlg.show()
+        dlg.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.84f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
 
     private fun promptRefuelPrice(r: RefuelRecord) {
         val input = EditText(context).apply {
