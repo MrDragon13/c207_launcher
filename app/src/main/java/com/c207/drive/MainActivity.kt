@@ -3268,6 +3268,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (keyboardOpener != null && current.transactionGeneration == state.transactionGeneration) {
                         claimDockKeyboard(keyboardOpener, fromTouch = true)
+                    } else {
+                        window.decorView.findFocus()?.clearFocus()
+                        dockFocusRoot.clearFocus()
+                        panelOpener = null
                     }
                 }
             }
