@@ -11,13 +11,13 @@ class TripFuelTrackerTest {
         val s1 = tracker.update(odometerKm = 120700.0f, fuelLiters = 66)
         assertEquals(0.0f, s1.tripDistanceKm!!, 0.01f)
         assertNull(s1.avgLitersPer100Km)
-        assertNull(s1.estimatedRangeKm)
+        assertEquals(528, s1.estimatedRangeKm) // 66 L / 12.5 L/100km baseline
 
         // Short 5 km drive, no drop yet.
         val s2 = tracker.update(odometerKm = 120705.0f, fuelLiters = 66)
         assertEquals(5.0f, s2.tripDistanceKm!!, 0.01f)
         assertNull(s2.avgLitersPer100Km)
-        assertNull(s2.estimatedRangeKm)
+        assertEquals(528, s2.estimatedRangeKm)
     }
 
     @Test
@@ -48,9 +48,9 @@ class TripFuelTrackerTest {
     fun ignoresOutOfRangeImplausibleConsumption() {
         val tracker = TripFuelTracker()
         tracker.update(odometerKm = 120700.0f, fuelLiters = 66)
-        // 10 km with 10 L drop = 100 L/100 km (implausible -> null).
+        // 10 km with 10 L drop = 100 L/100 km (implausible avg -> null; range falls back to 12.5 L/100 km).
         val s = tracker.update(odometerKm = 120710.0f, fuelLiters = 56)
         assertNull(s.avgLitersPer100Km)
-        assertNull(s.estimatedRangeKm)
+        assertEquals(448, s.estimatedRangeKm)
     }
 }

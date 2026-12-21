@@ -113,8 +113,9 @@ class TripFuelTracker(
             if (raw in MIN_VALID_L100..MAX_VALID_L100) raw else null
         } else null
 
-        val range = if (avg != null && currentFuelLiters != null && currentFuelLiters >= 0) {
-            ((currentFuelLiters * 100f) / avg).roundToInt().coerceIn(0, 1500)
+        val effectiveAvg = avg ?: DEFAULT_L100
+        val range = if (currentFuelLiters != null && currentFuelLiters >= 0) {
+            ((currentFuelLiters * 100f) / effectiveAvg).roundToInt().coerceIn(0, 1500)
         } else null
 
         return Snapshot(
@@ -160,5 +161,6 @@ class TripFuelTracker(
         private const val MIN_FUEL_LITERS = 1.0
         private const val MIN_VALID_L100 = 3.0f
         private const val MAX_VALID_L100 = 35.0f
+        const val DEFAULT_L100 = 12.5f
     }
 }
