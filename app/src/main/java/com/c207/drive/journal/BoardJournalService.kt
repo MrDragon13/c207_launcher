@@ -126,6 +126,8 @@ class BoardJournalService(
     private var candidateFuel: Int? = null
     private var candidateFuelSamples = 0
     private var firstLiveSampleMs = 0L
+    private var sawPreStartState = false
+    private var startedAfterBootDelay = false
 
     // Accumulated counters persisted in kv_state
     private var engineHours: Double = 0.0
@@ -217,6 +219,8 @@ class BoardJournalService(
             gpsLat = null; gpsLon = null; gpsAltM = null; gpsAccM = null; gpsSpeedKmh = null; gpsAtMs = 0L
             lastSampleMs = 0L; idleSinceMs = 0L
             firstLiveSampleMs = 0L
+            sawPreStartState = false
+            startedAfterBootDelay = false
             markerHistory.clear(); lastMarkerSampleMs = 0L
             wheelDiagnostics.resetAccumulators()
             refreshSnapshotLocked(force = true)
@@ -359,7 +363,15 @@ class BoardJournalService(
     }
 
     private fun processSampleLocked(now: Long, wheelUpdated: Boolean, wheelTimestamp: Long?) {
-        if (firstLiveSampleMs == 0L) firstLiveSampleMs = now
+        if (firstLiveSampleMs == 0L) {
+            firstLiveSampleMs = now
+            if ((rpm ?: 0) > 150 && !sawPreStartState) {
+                startedAfterBootDelay = true
+            }
+        }
+        if (ignition == "OFF" || ignition == "ACC" || ignition == "CRANK") {
+            sawPreStartState = true
+        }
         val dtSec = if (lastSampleMs > 0L) ((now - lastSampleMs) / 1000.0).coerceIn(0.0, 5.0) else 0.0
         lastSampleMs = now
 
@@ -852,6 +864,7 @@ class BoardJournalService(
             avgL100 = avgL,
             costPerKm = costPerKm,
             winterAlertActive = winterAlert,
+            startedAfterBootDelay = startedAfterBootDelay,
             currentTrip = tripAggregator.snapshot(),
             smartJourney = smartJourney.snapshot(),
             battery = BatteryHealthSummary(

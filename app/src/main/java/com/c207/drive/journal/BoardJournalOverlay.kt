@@ -444,6 +444,12 @@ class BoardJournalOverlay(
                 ),
                 textSecondary
             ).apply { tag = "trip.details" })
+            if (s.startedAfterBootDelay) {
+                detail.addView(bodyText(
+                    "Старт зафиксирован после загрузки ГУ (~10–15 с): первые метры и момент прокрутки пропущены.",
+                    textMuted
+                ))
+            }
             contentContainer.addView(detail)
         } else {
             val j = s.smartJourney
@@ -711,6 +717,11 @@ class BoardJournalOverlay(
         drainCard.addView(bodyText("Последний: ${s.battery.lastDrainMvPerHour?.let { String.format(Locale.US, "%.0f мВ/ч", it) } ?: "—"}", textSecondary))
         charts.addView(drainCard)
         contentContainer.addView(charts)
+
+        contentContainer.addView(bodyText(
+            "Примечание: просадка пуска и саморазряд (мВ/ч) измеряются при пробуждении ГУ из сна или при включении ACC до стартера; при холодном старте ГУ загружается через 10–15 с.",
+            textMuted
+        ).apply { setPadding(6, 0, 6, 8) })
 
         val tireCard = sectionCard("Косвенный TPMS · по датчикам 0x203")
         val t = s.tires

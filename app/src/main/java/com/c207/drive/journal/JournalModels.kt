@@ -319,6 +319,7 @@ data class JournalSummarySnapshot(
     val avgL100: Float? = null,
     val costPerKm: Float? = null,
     val winterAlertActive: Boolean = false,
+    val startedAfterBootDelay: Boolean = false,
     val currentTrip: TripRecord? = null,
     val smartJourney: SmartJourneySummary = SmartJourneySummary(),
     val battery: BatteryHealthSummary = BatteryHealthSummary(),
