@@ -317,6 +317,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var diagnosticsPanel: View
     private lateinit var tvVehicleStatus: TextView
     private lateinit var tvZone3CanStatus: TextView
+    private lateinit var miniCockpitWidget: com.c207.drive.ui.MiniCockpitWidgetView
+    private lateinit var tvZone3TripFooter: TextView
     private lateinit var tvZone3Gear: TextView
     private lateinit var tvZone3Speed: TextView
     private lateinit var tvZone3Rpm: TextView
@@ -1056,6 +1058,13 @@ class MainActivity : AppCompatActivity() {
         diagnosticsPanel = findViewById(R.id.diagnosticsPanel)
         tvVehicleStatus = findViewById(R.id.tvVehicleStatus)
         tvZone3CanStatus = findViewById(R.id.tvZone3CanStatus)
+        miniCockpitWidget = findViewById(R.id.miniCockpitWidget)
+        tvZone3TripFooter = findViewById(R.id.tvZone3TripFooter)
+        tvZone3TripFooter.setOnClickListener {
+            if (::boardJournalOverlay.isInitialized) {
+                boardJournalOverlay.show(com.c207.drive.journal.BoardJournalOverlay.Tab.CURRENT)
+            }
+        }
         tvZone3Gear = findViewById(R.id.tvZone3Gear)
         tvZone3Speed = findViewById(R.id.tvZone3Speed)
         tvZone3Rpm = findViewById(R.id.tvZone3Rpm)
@@ -4307,9 +4316,9 @@ class MainActivity : AppCompatActivity() {
         val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
         // Zone 3 (50/25/25): show clean empty state when no real telemetry exists; zero fake "--" clutter.
-        zone3GearContainer.visibility = View.VISIBLE
+        zone3GearContainer.visibility = View.GONE
         tvZone3Gear.text = gearTxtShort
-        zone3TelemetryContainer.visibility = if (hasTelemetry) View.VISIBLE else View.GONE
+        zone3TelemetryContainer.visibility = View.GONE
         motion.toggleNative(tvZone3EmptyStatus, !hasAnyCarData, cockpitStore.state.motionMode, 150L)
         // Grey only after the 2-minute hold expires: a stable idle reading stays
         // white, a value unconfirmed for minutes dims without disappearing.
@@ -4403,6 +4412,44 @@ class MainActivity : AppCompatActivity() {
         val badges = statusSlots.joinToString("  ·  ") { it.first }
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
+
+        // Feed the new Mini Performance Cockpit + Context-Adaptive Home Widget
+        if (::miniCockpitWidget.isInitialized) {
+            val topAlert = when {
+                status.driverDoorOpen == true -> "ВОД. ДВЕРЬ" to 3
+                status.passengerDoorOpen == true -> "ПАСС. ДВЕРЬ" to 3
+                status.trunkOpen == true -> "БАГАЖНИК" to 3
+                status.hoodOpen == true -> "КАПОТ" to 3
+                status.seatbeltAlert == true -> "РЕМЕНЬ" to 2
+                (status.coolantTempC ?: 0) >= 103 -> "ПЕРЕГРЕВ ОЖ" to 3
+                status.outsideTempC != null && status.outsideTempC <= 3f -> "ГОЛОЛЁД" to 2
+                status.parkGear == true -> "РУЧНИК" to 1
+                else -> null
+            }
+            miniCockpitWidget.updateState(
+                com.c207.drive.ui.MiniCockpitWidgetView.State(
+                    speedKmh = shownSpeed,
+                    rpm = shownRpm,
+                    gear = gearTxtShort,
+                    coolantC = status.coolantTempC,
+                    outsideTempC = status.outsideTempC,
+                    batteryV = status.batteryVoltage,
+                    fuelPct = status.fuelPercent,
+                    rangeKm = status.rangeKm,
+                    isParked = gearTxtShort == "P" || status.parkGear == true || (shownSpeed ?: 0) == 0,
+                    isFrost = status.outsideTempC != null && status.outsideTempC <= 3f,
+                    alertText = topAlert?.first,
+                    alertLevel = topAlert?.second ?: 0
+                )
+            )
+        }
+        if (::tvZone3TripFooter.isInitialized) {
+            val odoStr = status.odometerKm?.let { "%,.0f км".format(java.util.Locale.US, it).replace(',', ' ') }
+            val tripStr = status.tripDistanceKm?.let { "%.1f км".format(java.util.Locale.US, it) }
+            val l100Str = status.avgConsumptionL100?.let { "%.1f л/100".format(java.util.Locale.US, it) }
+            val parts = listOfNotNull(odoStr, tripStr?.let { "Поездка $it" }, l100Str)
+            tvZone3TripFooter.text = if (parts.isNotEmpty()) "${parts.joinToString("  ·  ")}   ▸" else "БОРТЖУРНАЛ   ▸"
+        }
         val heroStatusSlots = statusSlots.filterNot { it.first.startsWith("Руль ") || it.first.startsWith("Газ ") }
         val pillKey = heroStatusSlots.joinToString("|") { "${it.first}:${it.second}" }
         if (pillKey != lastVehiclePillKey) {

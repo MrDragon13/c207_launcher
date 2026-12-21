@@ -61,10 +61,17 @@
                 android:visibility="gone">
 
                 <!-- Header: E Coupé + Labeled Gear Pill -->
+                <com.c207.drive.ui.MiniCockpitWidgetView
+                    android:id="@+id/miniCockpitWidget"
+                    android:layout_width="match_parent"
+                    android:layout_height="340px"
+                    android:layout_marginTop="2px" />
+
+                <!-- Legacy header kept hidden so existing bindings remain valid -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
+                    android:visibility="gone"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -146,10 +153,17 @@
                     android:visibility="gone">
 
                 <!-- Primary Telemetry Row (strictly centered 50/50 split) -->
+                <com.c207.drive.ui.MiniCockpitWidgetView
+                    android:id="@+id/miniCockpitWidget"
+                    android:layout_width="match_parent"
+                    android:layout_height="340px"
+                    android:layout_marginTop="2px" />
+
+                <!-- Legacy header kept hidden so existing bindings remain valid -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
+                    android:visibility="gone"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -221,10 +235,17 @@
                     android:background="@color/stroke_hairline" />
 
                 <!-- Secondary Telemetry Row (strictly aligned under primary columns) -->
+                <com.c207.drive.ui.MiniCockpitWidgetView
+                    android:id="@+id/miniCockpitWidget"
+                    android:layout_width="match_parent"
+                    android:layout_height="340px"
+                    android:layout_marginTop="2px" />
+
+                <!-- Legacy header kept hidden so existing bindings remain valid -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
+                    android:visibility="gone"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -293,18 +314,18 @@
                     android:layout_height="0dp"
                     android:layout_weight="0.7" />
 
-                <!-- Signature Glass Climate Console (matching Media Widget control deck) -->
+                <!-- Signature Glass Climate Console (exact match to E Coupe bg_ecoupe_climate) -->
                 <LinearLayout android:tag="cockpit:mediaConsole|"
                     android:id="@+id/zone3ClimateContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_capsule_action"
+                    android:background="@drawable/bg_ecoupe_climate"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="24px"
-                    android:paddingTop="16px"
+                    android:paddingTop="12px"
                     android:paddingEnd="24px"
-                    android:paddingBottom="16px"
+                    android:paddingBottom="12px"
                     android:visibility="gone">
 
                     <TextView
@@ -363,8 +384,8 @@
                 <!-- Car positioned cleanly on the carStage light pool without clipping -->
                 <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="280px"
-                    android:layout_marginTop="16px">
+                    android:layout_height="268px"
+                    android:layout_marginTop="6px">
 
                     <com.c207.drive.CarRenderView android:tag="cockpit:carWidget|"
                         android:id="@+id/ivZone3Car"
@@ -376,21 +397,32 @@
 
                 </FrameLayout>
 
-                <!-- Subtle bottom status line with clean dark shadow for contrast over floor glow -->
+                <!-- Sleek 1-line clickable trip footer -> opens Бортжурнал (Текущая) -->
+                <TextView
+                    android:id="@+id/tvZone3TripFooter"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2px"
+                    android:clickable="true"
+                    android:ellipsize="end"
+                    android:focusable="true"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:paddingTop="4px"
+                    android:paddingBottom="2px"
+                    android:text="БОРТЖУРНАЛ  ▸"
+                    android:textColor="@color/ecoupe_accent_primary"
+                    android:textSize="10.5sp" />
+
+                <!-- Legacy status string kept hidden to prevent 2-line wrapping clutter -->
                 <TextView android:tag="cockpit:|secondary"
                     android:id="@+id/tvZone3CanStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2px"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:maxLines="2"
-                    android:shadowColor="#CC000000"
-                    android:shadowDy="1"
-                    android:shadowRadius="4"
-                    android:text=""
-                    android:textColor="@color/text_secondary"
-                    android:textSize="9.5sp" />
+                    android:visibility="gone"
+                    android:text="" />
             </LinearLayout>
         </FrameLayout>
 
