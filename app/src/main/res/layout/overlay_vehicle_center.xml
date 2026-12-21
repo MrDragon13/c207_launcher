@@ -59,6 +59,9 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="28px"
             android:layout_weight="1"
+            android:defaultFocusHighlightEnabled="false"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
             android:overScrollMode="never"
             android:scrollbars="none">
 
@@ -216,7 +219,7 @@
                 android:layout_width="420px"
                 android:layout_height="5px"
                 android:layout_marginTop="9px"
-                android:max="12"
+                android:max="5"
                 android:progressBackgroundTint="#22FFFFFF"
                 android:progressTint="@color/ecoupe_accent_primary" />
         </LinearLayout>

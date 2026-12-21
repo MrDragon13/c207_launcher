@@ -188,7 +188,8 @@ class BoardJournalOverlay(
             background = cockpitBackdrop()
             setPadding(40, 22, 40, 22)
             isClickable = true
-            isFocusable = true
+            isFocusable = false
+            defaultFocusHighlightEnabled = false
             visibility = View.GONE
         }
 
@@ -289,6 +290,8 @@ class BoardJournalOverlay(
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             isVerticalScrollBarEnabled = false
+            isFocusable = false
+            defaultFocusHighlightEnabled = false
         }
         contentContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

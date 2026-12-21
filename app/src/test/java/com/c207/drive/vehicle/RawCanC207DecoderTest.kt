@@ -82,12 +82,50 @@ class RawCanC207DecoderTest {
         assertFalse(lights.frontFogOn)
         assertFalse(lights.rearFogOn)
 
-        val hoodOpen = RawCanC207Decoder.decode(0x41e, bytes(0xfd, 0x1f, 0x04, 0x0f, 0xf0, 0x09, 0x00, 0x06))
-            as RawCanC207Decoder.Reading.Hood
-        assertTrue(hoodOpen.open)
-        val hoodClosed = RawCanC207Decoder.decode(0x41e, bytes(0xfd, 0x1f, 0x04, 0x0f, 0x70, 0x09, 0x00, 0x06))
-            as RawCanC207Decoder.Reading.Hood
-        assertFalse(hoodClosed.open)
+        val bodyOpen = RawCanC207Decoder.decode(0x007, bytes(0xf0, 0x09, 0x38, 0x00, 0x3a, 0xd4, 0xaf, 0x7f))
+            as RawCanC207Decoder.Reading.BodyStatus
+        assertEquals(true, bodyOpen.hoodOpen)
+        assertFalse(bodyOpen.rearDefrost)
+        assertFalse(bodyOpen.brakeLightsOn)
+        val bodyRearBrake = RawCanC207Decoder.decode(0x007, bytes(0xf0, 0x05, 0x7a, 0x00, 0x3a, 0xd4, 0xaf, 0x7f))
+            as RawCanC207Decoder.Reading.BodyStatus
+        assertEquals(false, bodyRearBrake.hoodOpen)
+        assertTrue(bodyRearBrake.rearDefrost)
+        assertTrue(bodyRearBrake.brakeLightsOn)
+        assertNull(RawCanC207Decoder.decode(0x007, bytes(0xf0, 0x0f, 0x38, 0x00, 0x3f, 0xfc, 0xff, 0x7f)))
+
+        // Seat comfort 0x369 (driver & passenger heat/vent 0..3)
+        val seatOff = RawCanC207Decoder.decode(0x369, bytes(0x03, 0xc0)) as RawCanC207Decoder.Reading.SeatComfort
+        assertEquals(0, seatOff.driverHeat); assertEquals(0, seatOff.driverVent)
+        assertEquals(0, seatOff.passengerHeat); assertEquals(0, seatOff.passengerVent)
+        val seatDrvHeat3 = RawCanC207Decoder.decode(0x369, bytes(0x1b, 0xc0)) as RawCanC207Decoder.Reading.SeatComfort
+        assertEquals(3, seatDrvHeat3.driverHeat); assertEquals(0, seatDrvHeat3.driverVent)
+        val seatDrvVent3 = RawCanC207Decoder.decode(0x369, bytes(0x63, 0xc0)) as RawCanC207Decoder.Reading.SeatComfort
+        assertEquals(0, seatDrvVent3.driverHeat); assertEquals(3, seatDrvVent3.driverVent)
+        val seatPassHeat3 = RawCanC207Decoder.decode(0x369, bytes(0x03, 0xc3)) as RawCanC207Decoder.Reading.SeatComfort
+        assertEquals(3, seatPassHeat3.passengerHeat); assertEquals(0, seatPassHeat3.passengerVent)
+        val seatPassVent3 = RawCanC207Decoder.decode(0x369, bytes(0x03, 0xcc)) as RawCanC207Decoder.Reading.SeatComfort
+        assertEquals(0, seatPassVent3.passengerHeat); assertEquals(3, seatPassVent3.passengerVent)
+
+        // Climate airflow 0x0bb (7 directions + AUTO + MAX Defrost)
+        val airGlassAutoMax = RawCanC207Decoder.decode(0x0bb, bytes(0xcc, 0x8c, 0x6f, 0x57, 0x00)) as RawCanC207Decoder.Reading.ClimateAirflow
+        assertEquals(0xC, airGlassAutoMax.dirCode); assertTrue(airGlassAutoMax.autoOn); assertTrue(airGlassAutoMax.maxDefrost)
+        val airFaceFeet = RawCanC207Decoder.decode(0x0bb, bytes(0x88, 0x80, 0x6d, 0x27, 0x00)) as RawCanC207Decoder.Reading.ClimateAirflow
+        assertEquals(0x8, airFaceFeet.dirCode); assertFalse(airFaceFeet.autoOn); assertFalse(airFaceFeet.maxDefrost)
+        val airAll3 = RawCanC207Decoder.decode(0x0bb, bytes(0x33, 0x80, 0x6d, 0x27, 0x00)) as RawCanC207Decoder.Reading.ClimateAirflow
+        assertEquals(0x3, airAll3.dirCode)
+
+        // Climate ZONE 0x0bc
+        assertTrue((RawCanC207Decoder.decode(0x0bc, bytes(0xff, 0xff, 0xff, 0x11, 0x1f, 0x02, 0x2d)) as RawCanC207Decoder.Reading.ClimateZone).zoneSplit)
+        assertFalse((RawCanC207Decoder.decode(0x0bc, bytes(0xff, 0xff, 0xff, 0x11, 0x1f, 0x06, 0x2d)) as RawCanC207Decoder.Reading.ClimateZone).zoneSplit)
+
+        // Drive dynamics 0x388 (E vs S/M/A, brake pedal, HOLD)
+        val dynE = RawCanC207Decoder.decode(0x388, bytes(0x08, 0xff, 0x07, 0x30, 0x00, 0x8f, 0x07, 0xff)) as RawCanC207Decoder.Reading.DriveDynamics
+        assertFalse(dynE.brakePedal); assertTrue(dynE.economyMode); assertFalse(dynE.holdActive)
+        val dynSBrake = RawCanC207Decoder.decode(0x388, bytes(0x18, 0xff, 0x03, 0x33, 0xfa, 0x8f, 0x07, 0xff)) as RawCanC207Decoder.Reading.DriveDynamics
+        assertTrue(dynSBrake.brakePedal); assertFalse(dynSBrake.economyMode); assertFalse(dynSBrake.holdActive)
+        val dynHold = RawCanC207Decoder.decode(0x388, bytes(0x05, 0xff, 0x07, 0x32, 0x7f, 0x8f, 0x17, 0xff)) as RawCanC207Decoder.Reading.DriveDynamics
+        assertFalse(dynHold.brakePedal); assertTrue(dynHold.economyMode); assertTrue(dynHold.holdActive)
     }
 
     @Test
@@ -113,8 +151,9 @@ class RawCanC207DecoderTest {
         // 0x321 is disproved as fuel % (0x55 earlier vs 0x0a on a full 66 L tank).
         assertNull(RawCanC207Decoder.decode(0x321, bytes(0x55, 0x00, 0x0a, 0x00)))
         assertNull(RawCanC207Decoder.decode(0x321, bytes(0x0a, 0x00, 0x0a, 0x00)))
-        // 0x388 is disproved as battery voltage (dropped to 0x0f when engine stopped).
-        assertNull(RawCanC207Decoder.decode(0x388, bytes(0x08, 0xff, 0x07, 0x30, 0x00, 0x8f, 0x07, 0xff)))
+        // 0x388 is NOT battery voltage; it is confirmed as DriveDynamics (E vs S/M/A, brake pedal, HOLD).
+        val dynCheck = RawCanC207Decoder.decode(0x388, bytes(0x08, 0xff, 0x07, 0x30, 0x00, 0x8f, 0x07, 0xff))
+        assertTrue(dynCheck is RawCanC207Decoder.Reading.DriveDynamics)
         // 0x205.b1 * 0.1 V is confirmed from 19:01:55 crank capture (0x94 = 14.8 V idle, 0x6f = 11.1 V crank).
         val crankV = RawCanC207Decoder.decode(0x205, bytes(0x00, 0x6f, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00))
             as RawCanC207Decoder.Reading.BatteryVoltage
@@ -175,5 +214,110 @@ class RawCanC207DecoderTest {
 
         val decoded = RawCanC207Decoder.decode(parsed.first, parsed.second) as RawCanC207Decoder.Reading.BatteryVoltage
         assertEquals(14.8f, decoded.volts, 0.01f)
+    }
+
+    @Test
+    fun decodesWindowsMirrorsWipersInteriorLightPdcAndSunroof() {
+        // Passenger front window 0x004: b2 & 0x40 = closed (c0) vs open (80)
+        assertFalse((RawCanC207Decoder.decode(0x004, bytes(0x01, 0x00, 0xc0, 0x00, 0x0f))
+            as RawCanC207Decoder.Reading.PassengerFrontWindow).open)
+        assertTrue((RawCanC207Decoder.decode(0x004, bytes(0x01, 0x00, 0x80, 0x76, 0x0f))
+            as RawCanC207Decoder.Reading.PassengerFrontWindow).open)
+        // Passenger rear window 0x010e: b1 & 0x20 = open (a1/a2 vs 80/8f)
+        assertFalse((RawCanC207Decoder.decode(0x010e, bytes(0x00, 0x80, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.PassengerRearWindow).open)
+        assertTrue((RawCanC207Decoder.decode(0x010e, bytes(0x00, 0xa1, 0x54, 0x00))
+            as RawCanC207Decoder.Reading.PassengerRearWindow).open)
+        assertTrue((RawCanC207Decoder.decode(0x010e, bytes(0x00, 0xa2, 0x0e, 0x00))
+            as RawCanC207Decoder.Reading.PassengerRearWindow).open)
+        // Driver-side aggregate 0x010d: b1 & 0x20 = open (a0/a1 vs c0/80)
+        assertFalse((RawCanC207Decoder.decode(0x010d, bytes(0x00, 0xc0, 0x00, 0x02))
+            as RawCanC207Decoder.Reading.DriverSideWindowAggregate).open)
+        assertTrue((RawCanC207Decoder.decode(0x010d, bytes(0x00, 0xa0, 0xe1, 0x00))
+            as RawCanC207Decoder.Reading.DriverSideWindowAggregate).open)
+        // Driver front + mirrors 0x03d1
+        val drvClosed = RawCanC207Decoder.decode(0x03d1, bytes(0xc9, 0x08, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.DriverWindowAndMirrors
+        assertFalse(drvClosed.driverFrontOpen); assertFalse(drvClosed.mirrorsFolded)
+        val drvFolded = RawCanC207Decoder.decode(0x03d1, bytes(0xc9, 0x04, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.DriverWindowAndMirrors
+        assertTrue(drvFolded.mirrorsFolded)
+        val drvOpen = RawCanC207Decoder.decode(0x03d1, bytes(0xc1, 0x0b, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.DriverWindowAndMirrors
+        assertTrue(drvOpen.driverFrontOpen)
+        // 0x002 driver front position (b3 > 1 = open/partial)
+        assertTrue((RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x80, 0x77, 0x0f))
+            as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowOpen == true)
+        assertFalse((RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x80, 0x01, 0x0f))
+            as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowOpen == true)
+        // Interior light 0x031f: b7 != 0 = on
+        assertTrue((RawCanC207Decoder.decode(0x031f, bytes(0x2e, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x0e))
+            as RawCanC207Decoder.Reading.InteriorLight).on)
+        assertFalse((RawCanC207Decoder.decode(0x031f, bytes(0x30, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x00))
+            as RawCanC207Decoder.Reading.InteriorLight).on)
+        // PDC 0x02ee levels (nibble - 2), R baseline and extremes
+        val pdcR = RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x78, 0x05, 0x22, 0x00, 0x04, 0x22, 0x00))
+            as RawCanC207Decoder.Reading.ParkingSensors
+        assertFalse(pdcR.pdcOff); assertEquals(0, pdcR.rearRight); assertEquals(0, pdcR.rearLeft)
+        assertEquals(0, pdcR.frontRight); assertEquals(0, pdcR.frontLeft)
+        val pdcMax = RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x79, 0x05, 0x22, 0x00, 0x04, 0x69, 0x0f))
+            as RawCanC207Decoder.Reading.ParkingSensors
+        assertEquals(4, pdcMax.rearRight); assertEquals(7, pdcMax.rearLeft)
+        val pdcFront3 = RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x79, 0x05, 0x55, 0x0b, 0x04, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.ParkingSensors
+        assertEquals(3, pdcFront3.frontRight); assertEquals(3, pdcFront3.frontLeft)
+        assertNull(pdcFront3.rearRight)
+        val pdcOff = RawCanC207Decoder.decode(0x02ee, bytes(0x8c, 0x7a, 0x05, 0x00, 0x00, 0x04, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.ParkingSensors
+        assertTrue(pdcOff.pdcOff); assertNull(pdcOff.frontLeft)
+        // Sunroof 0x034d: 0 closed, 1 open, 2 vent
+        assertEquals(1, (RawCanC207Decoder.decode(0x034d, bytes(0x01, 0x00)) as RawCanC207Decoder.Reading.Sunroof).state)
+        assertEquals(2, (RawCanC207Decoder.decode(0x034d, bytes(0x02, 0x00)) as RawCanC207Decoder.Reading.Sunroof).state)
+        assertEquals(0, (RawCanC207Decoder.decode(0x034d, bytes(0x00, 0x00)) as RawCanC207Decoder.Reading.Sunroof).state)
+        // Wipers + LIM in 0x045 (b6 low nibble codes 0,1,2,5,6 -> stages 0..4)
+        val ctrlWiperLim = RawCanC207Decoder.decode(0x045, bytes(0x40, 0xff, 0x00, 0x00, 0x00, 0x00, 0x35, 0x00))
+            as RawCanC207Decoder.Reading.DriverControls
+        assertTrue(ctrlWiperLim.limActive); assertEquals(3, ctrlWiperLim.wiperStage)
+        val ctrlOff = RawCanC207Decoder.decode(0x045, bytes(0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x70, 0x00))
+            as RawCanC207Decoder.Reading.DriverControls
+        assertFalse(ctrlOff.limActive); assertEquals(0, ctrlOff.wiperStage)
+        // ECO Start/Stop in 0x388.b3 & 0x40; auto high beam in 0x069.b1 & 0x08
+        val dynEco = RawCanC207Decoder.decode(0x388, bytes(0x08, 0xff, 0x07, 0x70, 0x00, 0x8f, 0x07, 0xff))
+            as RawCanC207Decoder.Reading.DriveDynamics
+        assertTrue(dynEco.ecoStartStop)
+        val lightsAhb = RawCanC207Decoder.decode(0x069, bytes(0x4c, 0x4c, 0x00, 0x00, 0x00, 0x00, 0xe0, 0x88))
+            as RawCanC207Decoder.Reading.Lights
+        assertTrue(lightsAhb.autoHighBeam)
+    }
+
+    @Test
+    fun driverRearWindowDerivedFromAggregateAndFront() {
+        val repo = VehicleStateRepository(clockMs = { 7000L })
+        // Front closed, aggregate open -> rear open
+        repo.onRawCanFrame(0x03d1, bytes(0xc9, 0x08, 0x00, 0x00))
+        var state = repo.onRawCanFrame(0x010d, bytes(0x00, 0xa0, 0xe1, 0x00))
+        assertEquals(false, state.windowDriverFront.value)
+        assertEquals(true, state.windowDriverRear.value)
+        // Front opens (aggregate still open) -> rear closed, front open
+        state = repo.onRawCanFrame(0x03d1, bytes(0xc1, 0x0b, 0x00, 0x00))
+        assertEquals(true, state.windowDriverFront.value)
+        assertEquals(false, state.windowDriverRear.value)
+        // Aggregate closes -> both closed
+        state = repo.onRawCanFrame(0x010d, bytes(0x00, 0xc0, 0x00, 0x02))
+        assertEquals(true, state.windowDriverFront.value)
+        assertEquals(false, state.windowDriverRear.value)
+        // Passenger windows + mirrors + status mapping
+        repo.onRawCanFrame(0x004, bytes(0x01, 0x00, 0x80, 0x76, 0x0f))
+        repo.onRawCanFrame(0x010e, bytes(0x00, 0xa2, 0x0e, 0x00))
+        repo.onRawCanFrame(0x03d1, bytes(0xc9, 0x04, 0x00, 0x00))
+        state = repo.onRawCanFrame(0x031f, bytes(0x2e, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x0e))
+        assertEquals(true, state.windowPassengerFront.value)
+        assertEquals(true, state.windowPassengerRear.value)
+        assertEquals(true, state.mirrorsFolded.value)
+        assertEquals(true, state.interiorLightOn.value)
+        val status = VehicleStatus.from(state, 7000L)
+        assertEquals(true, status.windowPassengerFrontOpen)
+        assertEquals(true, status.mirrorsFolded)
+        assertEquals(true, status.interiorLightOn)
     }
 }

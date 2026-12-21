@@ -59,6 +59,22 @@ class VehicleTripCache(context: Context) {
             add("range", status.rangeKm)
             add("park", status.parkGear)
             add("beltAlert", status.seatbeltAlert)
+            add("beltPassAlert", status.passengerSeatbeltAlert)
+            add("winDrvFront", status.windowDriverFrontOpen)
+            add("winDrvRear", status.windowDriverRearOpen)
+            add("winPassFront", status.windowPassengerFrontOpen)
+            add("winPassRear", status.windowPassengerRearOpen)
+            add("mirrorsFolded", status.mirrorsFolded)
+            add("interiorLight", status.interiorLightOn)
+            add("wiperStage", status.wiperStage)
+            add("ecoStartStop", status.ecoStartStop)
+            add("lim", status.limActive)
+            add("pdcOff", status.pdcOff)
+            add("pdcFL", status.pdcFrontLeft)
+            add("pdcFR", status.pdcFrontRight)
+            add("pdcRL", status.pdcRearLeft)
+            add("pdcRR", status.pdcRearRight)
+            add("sunroof", status.sunroofState)
             add("doorDriver", status.driverDoorOpen)
             add("doorPass", status.passengerDoorOpen)
             add("hood", status.hoodOpen)
@@ -122,6 +138,13 @@ class VehicleTripCache(context: Context) {
                 speed = int("speed"), speedFromGps = false, rpm = int("rpm"), gearLabel = map["gear"],
                 outsideTempC = float("outside"), odometerKm = float("odo"), coolantTempC = int("coolant"), batteryVoltage = float("voltage"),
                 fuelPercent = int("fuel"), rangeKm = int("range"), parkGear = bool("park"), seatbeltAlert = bool("beltAlert"),
+                passengerSeatbeltAlert = bool("beltPassAlert"),
+                windowDriverFrontOpen = bool("winDrvFront"), windowDriverRearOpen = bool("winDrvRear"),
+                windowPassengerFrontOpen = bool("winPassFront"), windowPassengerRearOpen = bool("winPassRear"),
+                mirrorsFolded = bool("mirrorsFolded"), interiorLightOn = bool("interiorLight"),
+                wiperStage = int("wiperStage"), ecoStartStop = bool("ecoStartStop"), limActive = bool("lim"),
+                pdcOff = bool("pdcOff"), pdcFrontLeft = int("pdcFL"), pdcFrontRight = int("pdcFR"),
+                pdcRearLeft = int("pdcRL"), pdcRearRight = int("pdcRR"), sunroofState = int("sunroof"),
                 driverDoorOpen = bool("doorDriver"), passengerDoorOpen = bool("doorPass"), hoodOpen = bool("hood"), trunkOpen = bool("trunk"),
                 smallLight = bool("lights"), lowBeam = bool("lowBeam"), highBeam = bool("highBeam"),
                 autoHighBeam = bool("autoHighBeam"), leftTurn = bool("leftTurn"), rightTurn = bool("rightTurn"),

@@ -14,17 +14,47 @@ import kotlin.math.roundToInt
  * MUST NOT overwrite `SignalQuality.VALID` signals from verified OEM paths.
  */
 object RawCanC207Decoder {
-    const val DECODER_VERSION = "c207_can_provisional_v2"
+    const val DECODER_VERSION = "c207_can_provisional_v3"
     const val C207_TANK_LITERS = 66f
 
     enum class IgnitionState { OFF, ACC, ON, CRANK }
 
     sealed interface Reading {
-        /** 0x001 (CAN1/CAN2): b0 = 0xCF off, 0xC2 acc, 0xCC ignition on, 0x07/0xC4/0xC5 crank. */
-        data class Ignition(val state: IgnitionState) : Reading
+        /** 0x001 (CAN1/CAN2): b0 = 0xCF off, 0xC2 acc, 0xCC ignition on, 0x07/0xC4/0xC5 crank; b1 bit 1 (0x02) = brake pedal pressed. */
+        data class Ignition(val state: IgnitionState, val brakePedalPressed: Boolean? = null) : Reading
 
-        /** 0x002 (CAN1): b0 = 0x01 closed, 0x02 open (W204 cluster). */
-        data class DoorSummary(val anyOpen: Boolean) : Reading
+        /** 0x002 (CAN1): b0 = 0x01 closed, 0x02 open; b3 = driver front window position (0x00/0x01 closed, >0x01 open/partial). */
+        data class DoorSummary(val anyOpen: Boolean, val driverFrontWindowOpen: Boolean? = null) : Reading
+
+        /** 0x004 (CAN1): b2 bit 6 (0x40) set = passenger front window closed; clear = open (`80 76` vs `c0 00`). */
+        data class PassengerFrontWindow(val open: Boolean) : Reading
+
+        /** 0x03d1 (CAN1): b0 bit 3 (0x08) set = driver front closed; b1 low nibble `0x04` folded / `0x08` unfolded mirrors. */
+        data class DriverWindowAndMirrors(val driverFrontOpen: Boolean, val mirrorsFolded: Boolean) : Reading
+
+        /** 0x010d (CAN1): b1 bit 5 (0x20) set = a driver-side window (front or rear) is open (`0xa0`/`0xa1`). */
+        data class DriverSideWindowAggregate(val open: Boolean) : Reading
+
+        /** 0x010e (CAN1): b1 bit 5 (0x20) set = passenger rear window open (`a1`/`a2` vs `80`/`8f`). */
+        data class PassengerRearWindow(val open: Boolean) : Reading
+
+        /** 0x031f (CAN1, ~2 Hz): b7 != 0x00 = front main interior dome light on (`0x0e` settled, `0x13..0x15` fade-in). */
+        data class InteriorLight(val on: Boolean) : Reading
+
+        /**
+         * 0x02ee (CAN1): b0 bit 7 (0x80) = PDC OFF; b6/b3 nibbles = per-sensor proximity
+         * levels 0..7 (nibble − 2) in R/D respectively (`0x00` byte = unavailable in P).
+         */
+        data class ParkingSensors(
+            val pdcOff: Boolean,
+            val frontLeft: Int? = null,
+            val frontRight: Int? = null,
+            val rearLeft: Int? = null,
+            val rearRight: Int? = null
+        ) : Reading
+
+        /** 0x034d (CAN1, 2 Hz): b0 & 0x03 = sunroof (`0` closed, `1` open, `2` vent). */
+        data class Sunroof(val state: Int) : Reading
 
         /** 0x003 (CAN1, STEER_SENSOR): 12-bit signed Motorola steering angle (-0.5 deg/bit) & rate (+0.5 deg/s). */
         data class Steering(val angleDeg: Float, val rateDegPerSec: Float) : Reading
@@ -35,25 +65,58 @@ object RawCanC207Decoder {
         /** 0x02f (CAN1): b5 bit 1 (0x02) = cleanest 2-state passenger-door toggle on C207. */
         data class PassengerDoor(val open: Boolean) : Reading
 
-        /** 0x41e (CAN1): b4 bit 7 (0x80) = confirmed hood open/closed on C207 (`0x70` closed, `0xf0` open). */
-        data class Hood(val open: Boolean) : Reading
+        /** 0x007 (CAN1): b1 & 0x0c (`0x04` closed, `0x08` open, `0x0c` glitch) = hood; b2 & 0x40 = rear defrost; b2 & 0x02 = brake lights/active. */
+        data class BodyStatus(
+            val hoodOpen: Boolean?,
+            val rearDefrost: Boolean,
+            val brakeLightsOn: Boolean
+        ) : Reading
 
-        /** 0x045 (CAN1, DRIVER_CONTROLS): blinkers, high beam, and steering-wheel buttons (b4..b5). */
+        /** 0x0369 (CAN1, 1 Hz): driver & passenger seat heat/ventilation (0..3 each). */
+        data class SeatComfort(
+            val driverHeat: Int,
+            val driverVent: Int,
+            val passengerHeat: Int,
+            val passengerVent: Int
+        ) : Reading
+
+        /** 0x00bb (CAN1): climate airflow direction (7 modes, symmetric nibbles), AUTO & MAX defrost. */
+        data class ClimateAirflow(
+            val dirCode: Int,
+            val autoOn: Boolean,
+            val maxDefrost: Boolean
+        ) : Reading
+
+        /** 0x00bc (CAN1): b5 bit 2 (0x04) active-low = dual-zone split (`0x02` ZONE ON, `0x06` SYNC). */
+        data class ClimateZone(val zoneSplit: Boolean) : Reading
+
+        /** 0x0388 (CAN1, 10 Hz): b0 & 0x10 = brake pedal, b2 & 0x04 = Economy mode (E vs S/M/A), b3 & 0x40 = ECO Start/Stop, b6 & 0x10 = HOLD. */
+        data class DriveDynamics(
+            val brakePedal: Boolean,
+            val economyMode: Boolean,
+            val holdActive: Boolean,
+            val ecoStartStop: Boolean = false
+        ) : Reading
+
+        /** 0x045 (CAN1, DRIVER_CONTROLS): b0 & 0x40 = LIM/SPEEDTRONIC, b2 = blinkers/high-beam, b4..b5 buttons, b6 & 0x0F = wiper auto stage 0..4 (codes 0,1,2,5,6). */
         data class DriverControls(
             val leftBlinker: Boolean,
             val rightBlinker: Boolean,
             val highBeamToggle: Boolean,
             val highBeamMomentary: Boolean,
             val wheelButtonB4: Int,
-            val wheelButtonB5: Int
+            val wheelButtonB5: Int,
+            val limActive: Boolean = false,
+            val wiperStage: Int? = null
         ) : Reading
 
-        /** 0x069 (CAN1, IC204 LIGHTS): backlight, low/main beam, front/rear fog. */
+        /** 0x069 (CAN1, IC204 LIGHTS): backlight, low/main beam, front/rear fog, auto high beam (b1 & 0x08). */
         data class Lights(
             val backlightOn: Boolean,
             val mainLightsOn: Boolean,
             val frontFogOn: Boolean,
-            val rearFogOn: Boolean
+            val rearFogOn: Boolean,
+            val autoHighBeam: Boolean = false
         ) : Reading
 
         /**
@@ -114,14 +177,65 @@ object RawCanC207Decoder {
                     0x07, 0xC4, 0xC5 -> IgnitionState.CRANK
                     else -> return null
                 }
-                Reading.Ignition(state)
+                Reading.Ignition(
+                    state = state,
+                    brakePedalPressed = if (data.size >= 2) (b(1) and 0x02) != 0 else null
+                )
             }
 
             0x002 -> when (b(0)) {
-                0x01 -> Reading.DoorSummary(anyOpen = false)
-                0x02 -> Reading.DoorSummary(anyOpen = true)
+                0x01 -> Reading.DoorSummary(
+                    anyOpen = false,
+                    driverFrontWindowOpen = if (data.size >= 4) b(3) > 1 else null
+                )
+                0x02 -> Reading.DoorSummary(
+                    anyOpen = true,
+                    driverFrontWindowOpen = if (data.size >= 4) b(3) > 1 else null
+                )
                 else -> null
             }
+
+            0x004 -> if (data.size >= 3) {
+                Reading.PassengerFrontWindow(open = (b(2) and 0x40) == 0)
+            } else null
+
+            0x010d -> if (data.size >= 2) {
+                Reading.DriverSideWindowAggregate(open = (b(1) and 0x20) != 0)
+            } else null
+
+            0x010e -> if (data.size >= 2) {
+                Reading.PassengerRearWindow(open = (b(1) and 0x20) != 0)
+            } else null
+
+            0x03d1 -> if (data.size >= 2) {
+                Reading.DriverWindowAndMirrors(
+                    driverFrontOpen = (b(0) and 0x08) == 0,
+                    mirrorsFolded = (b(1) and 0x0C) == 0x04
+                )
+            } else null
+
+            0x031f -> if (data.size >= 8) {
+                Reading.InteriorLight(on = b(7) != 0)
+            } else null
+
+            0x02ee -> if (data.size >= 7) {
+                fun level(byte: Int, high: Boolean): Int? {
+                    val nibble = if (high) (byte shr 4) and 0x0F else byte and 0x0F
+                    return if (nibble >= 2) (nibble - 2).coerceIn(0, 7) else null
+                }
+                Reading.ParkingSensors(
+                    pdcOff = (b(0) and 0x80) != 0,
+                    frontRight = level(b(3), high = true),
+                    frontLeft = level(b(3), high = false),
+                    rearRight = level(b(6), high = true),
+                    rearLeft = level(b(6), high = false)
+                )
+            } else null
+
+            0x034d -> if (data.size >= 1) {
+                val raw = b(0) and 0x03
+                if (raw <= 2) Reading.Sunroof(raw) else null
+            } else null
 
             0x003 -> if (data.size >= 4) {
                 Reading.Steering(
@@ -141,19 +255,71 @@ object RawCanC207Decoder {
                 Reading.PassengerDoor(open = (b(5) and 0x02) != 0)
             } else null
 
-            0x41e -> if (data.size >= 5) {
-                Reading.Hood(open = (b(4) and 0x80) != 0)
+            0x007 -> if (data.size >= 3) {
+                val hood = when (b(1) and 0x0c) {
+                    0x08 -> true
+                    0x04 -> false
+                    else -> null
+                }
+                if (hood == null && (b(1) and 0x0c) == 0x0c) null
+                else Reading.BodyStatus(
+                    hoodOpen = hood,
+                    rearDefrost = (b(2) and 0x40) != 0,
+                    brakeLightsOn = (b(2) and 0x02) != 0
+                )
+            } else null
+
+            0x0bb -> if (data.size >= 3) {
+                Reading.ClimateAirflow(
+                    dirCode = (b(0) shr 4) and 0x0F,
+                    autoOn = (b(1) and 0x0c) != 0,
+                    maxDefrost = (b(2) and 0x02) != 0
+                )
+            } else null
+
+            0x0bc -> if (data.size >= 6) {
+                Reading.ClimateZone(zoneSplit = (b(5) and 0x04) == 0)
+            } else null
+
+            0x369 -> if (data.size >= 2) {
+                Reading.SeatComfort(
+                    driverHeat = (b(0) shr 3) and 0x03,
+                    driverVent = (b(0) shr 5) and 0x03,
+                    passengerHeat = b(1) and 0x03,
+                    passengerVent = (b(1) shr 2) and 0x03
+                )
+            } else null
+
+            0x388 -> if (data.size >= 7) {
+                Reading.DriveDynamics(
+                    brakePedal = (b(0) and 0x10) != 0,
+                    economyMode = (b(2) and 0x04) != 0,
+                    holdActive = (b(6) and 0x10) != 0,
+                    ecoStartStop = (b(3) and 0x40) != 0
+                )
             } else null
 
             0x045 -> if (data.size >= 6) {
                 val flags = b(2)
+                val wiperStage = if (data.size >= 7) {
+                    when (b(6) and 0x0F) {
+                        0x0 -> 0
+                        0x1 -> 1
+                        0x2 -> 2
+                        0x5 -> 3
+                        0x6 -> 4
+                        else -> null
+                    }
+                } else null
                 Reading.DriverControls(
                     leftBlinker = (flags and 0x01) != 0,
                     rightBlinker = (flags and 0x02) != 0,
                     highBeamToggle = (flags and 0x04) != 0,
                     highBeamMomentary = (flags and 0x08) != 0,
                     wheelButtonB4 = b(4),
-                    wheelButtonB5 = b(5)
+                    wheelButtonB5 = b(5),
+                    limActive = (b(0) and 0x40) != 0,
+                    wiperStage = wiperStage
                 )
             } else null
 
@@ -163,7 +329,8 @@ object RawCanC207Decoder {
                     backlightOn = (b(0) and 0x04) != 0,
                     mainLightsOn = (flags and 0x04) != 0,
                     frontFogOn = (flags and 0x02) != 0,
-                    rearFogOn = (flags and 0x20) != 0
+                    rearFogOn = (flags and 0x20) != 0,
+                    autoHighBeam = (flags and 0x08) != 0
                 )
             } else null
 

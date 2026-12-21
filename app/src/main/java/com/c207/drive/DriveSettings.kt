@@ -50,7 +50,8 @@ data class DriveSettings(
     val thirdPartyMediaBroadcast: Boolean = true,
     val artworkTransitionMs: Int = 1400,
     val showSteeringArtwork: Boolean = true,
-    val steeringThresholdDeg: Int = 15
+    val steeringThresholdDeg: Int = 15,
+    val blinkerHalfPeriodMs: Int = 333
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
     val showCenteredMusicArtwork: Boolean get() = musicArtworkCenter ?: false
@@ -124,6 +125,7 @@ object DriveSettingsCodec {
         append(",\"artworkTransitionMs\":").append(s.artworkTransitionMs.coerceIn(500, 5000))
         append(",\"showSteeringArtwork\":").append(s.showSteeringArtwork)
         append(",\"steeringThresholdDeg\":").append(s.steeringThresholdDeg.coerceIn(5, 60))
+        append(",\"blinkerHalfPeriodMs\":").append(s.blinkerHalfPeriodMs.coerceIn(150, 1000))
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
                 .append(escape(content.navPackage)).append('"')
@@ -210,7 +212,8 @@ object DriveSettingsCodec {
             thirdPartyMediaBroadcast = map["thirdPartyMediaBroadcast"]?.toBooleanStrictOrNull() ?: fallback.thirdPartyMediaBroadcast,
             artworkTransitionMs = map["artworkTransitionMs"]?.toIntOrNull()?.coerceIn(500, 5000) ?: fallback.artworkTransitionMs,
             showSteeringArtwork = map["showSteeringArtwork"]?.toBooleanStrictOrNull() ?: fallback.showSteeringArtwork,
-            steeringThresholdDeg = map["steeringThresholdDeg"]?.toIntOrNull()?.coerceIn(5, 60) ?: fallback.steeringThresholdDeg
+            steeringThresholdDeg = map["steeringThresholdDeg"]?.toIntOrNull()?.coerceIn(5, 60) ?: fallback.steeringThresholdDeg,
+            blinkerHalfPeriodMs = map["blinkerHalfPeriodMs"]?.toIntOrNull()?.coerceIn(150, 1000) ?: fallback.blinkerHalfPeriodMs
         )
     }
 

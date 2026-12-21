@@ -367,6 +367,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleAccent: Button
     private lateinit var btnToggleSpeedSource: Button
     private lateinit var btnToggleWheelArtwork: Button
+    private lateinit var btnBlinkerSpeed: Button
     private lateinit var btnToggleWindowHost: Button
     private lateinit var btnToggleVdDpi: Button
     private lateinit var btnToggleWifiAdbAuto: Button
@@ -400,7 +401,7 @@ class MainActivity : AppCompatActivity() {
                 rightTurn = lastRenderedStatus.rightTurn == true && blinkerPhaseOn
             )
             vehicleArtworkRenderer.update(visual, settings.showSteeringArtwork, settings.steeringThresholdDeg)
-            snapBackHandler.postDelayed(this, 500L)
+            snapBackHandler.postDelayed(this, settings.blinkerHalfPeriodMs.toLong())
         }
     }
     private lateinit var tvClimateTempLeft: TextView
@@ -1124,6 +1125,7 @@ class MainActivity : AppCompatActivity() {
         btnToggleAccent = findViewById(R.id.btnToggleAccent)
         btnToggleSpeedSource = findViewById(R.id.btnToggleSpeedSource)
         btnToggleWheelArtwork = findViewById(R.id.btnToggleWheelArtwork)
+        btnBlinkerSpeed = findViewById(R.id.btnBlinkerSpeed)
         btnToggleWindowHost = findViewById(R.id.btnToggleWindowHost)
         btnToggleVdDpi = findViewById(R.id.btnToggleVdDpi)
         btnToggleWifiAdbAuto = findViewById(R.id.btnToggleWifiAdbAuto)
@@ -1520,7 +1522,14 @@ class MainActivity : AppCompatActivity() {
             android.util.Log.d("C207Knob", "claimDock FAILED guards=$guards dockKeys=${overlayHost.dockKeysActive}")
             return false
         }
-        val focused = if (fromTouch) dockFocusRoot.requestFocusFromTouch() else anchor.requestFocus()
+        val focused = if (fromTouch) {
+            dockFocusRoot.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            val ok = dockFocusRoot.requestFocusFromTouch()
+            dockFocusRoot.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            ok
+        } else {
+            anchor.requestFocus()
+        }
         android.util.Log.d("C207Knob", "claimDock focused=$focused dockKeys=${overlayHost.dockKeysActive}")
         if (!focused) overlayHost.setDockKeyFocus(false)
         return focused
@@ -2310,6 +2319,14 @@ class MainActivity : AppCompatActivity() {
             applyThemeAndLabels()
             android.widget.Toast.makeText(this, "Порог поворота колёс: ${next}°", android.widget.Toast.LENGTH_SHORT).show()
             true
+        }
+        btnBlinkerSpeed.setOnClickListener {
+            val steps = listOf(500, 333, 250, 200, 700)
+            val cur = steps.indexOf(settings.blinkerHalfPeriodMs)
+            val next = steps[(cur + 1) % steps.size]
+            settings = settings.copy(blinkerHalfPeriodMs = next)
+            settingsStore.save(settings)
+            applyThemeAndLabels()
         }
         settingsV3Panel.findViewById<Button>(R.id.btnChooseHomeApp).setOnClickListener {
             try {
@@ -4058,6 +4075,10 @@ class MainActivity : AppCompatActivity() {
             SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
         btnToggleWheelArtwork.text = if (settings.showSteeringArtwork) "Поворот колёс: вкл (${settings.steeringThresholdDeg}°)" else "Поворот колёс: выкл"
+        if (::btnBlinkerSpeed.isInitialized) {
+            val hz = 500f / settings.blinkerHalfPeriodMs.coerceAtLeast(1)
+            btnBlinkerSpeed.text = "Поворотники: %.1f Гц (%d мс)".format(hz, settings.blinkerHalfPeriodMs)
+        }
         if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.update(VehicleStatus.from(latestVehicleState), settings.showSteeringArtwork, settings.steeringThresholdDeg)
         updateTopBarHeightLabel()
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
@@ -4456,7 +4477,32 @@ class MainActivity : AppCompatActivity() {
         val statusSlots = listOfNotNull(
             enginePill,
             ("Ручник" to 1).takeIf { status.parkGear == true },
+            ("HOLD" to 2).takeIf { status.holdActive == true },
+            ("Тормоз" to 1).takeIf { status.brakeActive == true && status.holdActive != true },
+            ("E" to 1).takeIf { status.economyMode == true },
+            ("S/M" to 1).takeIf { status.economyMode == false },
+            ("Обогр. задн." to 1).takeIf { status.rearDefrost == true },
+            ("MAX Обдув" to 1).takeIf { status.frontDefrost == true },
+            status.driverSeatHeat?.takeIf { it > 0 }?.let { "Подогр. вод. $it" to 2 },
+            status.driverSeatVent?.takeIf { it > 0 }?.let { "Обдув вод. $it" to 1 },
+            status.passengerSeatHeat?.takeIf { it > 0 }?.let { "Подогр. пасс. $it" to 2 },
+            status.passengerSeatVent?.takeIf { it > 0 }?.let { "Обдув пасс. $it" to 1 },
             ("Ремень" to 2).takeIf { status.seatbeltAlert == true },
+            ("Ремень пасс." to 2).takeIf { status.passengerSeatbeltAlert == true },
+            ("Окно вод." to 1).takeIf { status.windowDriverFrontOpen == true },
+            ("Окно вод. задн." to 1).takeIf { status.windowDriverRearOpen == true },
+            ("Окно пасс." to 1).takeIf { status.windowPassengerFrontOpen == true },
+            ("Окно пасс. задн." to 1).takeIf { status.windowPassengerRearOpen == true },
+            ("Зеркала слож." to 1).takeIf { status.mirrorsFolded == true },
+            status.wiperStage?.takeIf { it > 0 }?.let { "Дворники $it" to 1 },
+            ("Свет салона" to 1).takeIf { status.interiorLightOn == true },
+            ("ECO Stop" to 1).takeIf { status.ecoStartStop == true },
+            ("LIM" to 1).takeIf { status.limActive == true },
+            ("PDC выкл" to 1).takeIf { status.pdcOff == true },
+            ("Люк откр" to 1).takeIf { status.sunroofState == 1 },
+            ("Люк проветр" to 1).takeIf { status.sunroofState == 2 },
+            listOfNotNull(status.pdcFrontLeft, status.pdcFrontRight, status.pdcRearLeft, status.pdcRearRight)
+                .maxOrNull()?.takeIf { it >= 4 }?.let { "Парктр. $it" to 2 },
             ("Вод. дверь" to 3).takeIf { status.driverDoorOpen == true },
             ("Пасс. дверь" to 3).takeIf { status.passengerDoorOpen == true },
             ("Багажник" to 3).takeIf { status.trunkOpen == true },
@@ -4483,6 +4529,8 @@ class MainActivity : AppCompatActivity() {
                 status.trunkOpen == true -> "БАГАЖНИК" to 3
                 status.hoodOpen == true -> "КАПОТ" to 3
                 status.seatbeltAlert == true -> "РЕМЕНЬ" to 2
+                status.passengerSeatbeltAlert == true -> "РЕМЕНЬ ПАСС." to 2
+                status.holdActive == true -> "HOLD" to 2
                 status.outsideTempC != null && status.outsideTempC <= 3f -> "РИСК ЛЬДА" to 2
                 status.parkGear == true -> "РУЧНИК" to 1
                 else -> null
@@ -4549,7 +4597,7 @@ class MainActivity : AppCompatActivity() {
             blinkerActive = true
             blinkerPhaseOn = true
             snapBackHandler.removeCallbacks(blinkerTick)
-            snapBackHandler.postDelayed(blinkerTick, 500L)
+            snapBackHandler.postDelayed(blinkerTick, settings.blinkerHalfPeriodMs.toLong())
         } else if (!wantsBlink && blinkerActive) {
             blinkerActive = false
             blinkerPhaseOn = true
@@ -4599,11 +4647,25 @@ class MainActivity : AppCompatActivity() {
                 "SYNC".takeIf { clim.sync == true }, "DUAL".takeIf { clim.dualOn == true },
                 "Рециркуляция".takeIf { clim.recircOn == true }
             ).joinToString("  ·  ")
+            val canDirLabel = when (status.climateDirCode) {
+                0x1 -> "Стекло · Лицо"
+                0x3 -> "Стекло · Лицо · Ноги"
+                0x5 -> "Стекло · Ноги"
+                0x6 -> "Ноги"
+                0x8 -> "Лицо · Ноги"
+                0x9 -> "Лицо"
+                0xC -> "Стекло"
+                else -> null
+            }
             tvClimateStatus.text = listOfNotNull(
-                "Стекло".takeIf { clim.frontDefrost == true || ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 4 != 0 },
-                "Лицо".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 2 != 0 },
-                "Ноги".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 1 != 0 },
-                "Обогрев".takeIf { clim.rearDefrost == true },
+                canDirLabel ?: listOfNotNull(
+                    "Стекло".takeIf { clim.frontDefrost == true || ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 4 != 0 },
+                    "Лицо".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 2 != 0 },
+                    "Ноги".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 1 != 0 }
+                ).joinToString(" · ").takeIf { it.isNotEmpty() },
+                "MAX".takeIf { status.frontDefrost == true },
+                "Обогрев".takeIf { status.rearDefrost == true || clim.rearDefrost == true },
+                "ZONE".takeIf { status.climateZoneSplit == true },
                 ("Вент. " + (clim.fanLevel ?: "—") + "/" + clim.rightFanLevel).takeIf { clim.rightFanLevel != null && clim.rightFanLevel != clim.fanLevel }
             ).joinToString(" · ")
             pbClimateFan.visibility = if (clim.fanLevel != null && clim.powerOn != false) View.VISIBLE else View.GONE

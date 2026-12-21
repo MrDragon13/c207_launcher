@@ -13,7 +13,7 @@ android {
         targetSdk = 34
         // versionCode stays 2 so this release can still roll back over Pass 4.
         versionCode = 2
-        versionName = "5.6"
+        versionName = "5.23"
     }
 
     buildTypes {

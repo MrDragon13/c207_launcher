@@ -523,6 +523,25 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14px"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnBlinkerSpeed"
+                    android:layout_width="0dp"
+                    android:layout_height="82px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="Поворотники: 1.5 Гц (333 мс)"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <TextView android:tag="cockpit:|secondary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
