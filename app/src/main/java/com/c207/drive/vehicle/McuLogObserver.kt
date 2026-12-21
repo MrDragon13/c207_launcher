@@ -74,12 +74,27 @@ internal class McuLogObserver(
     }
 
     private fun enqueue(current: Session, id: Int, reading: RawCanC207Decoder.Reading, timestampMs: Long?) {
+        val urgentBlinker = id == 0x045 && synchronized(current) {
+            val prev = current.delivered[id] as? RawCanC207Decoder.Reading.DriverControls
+            val next = reading as? RawCanC207Decoder.Reading.DriverControls
+            next != null && (prev?.leftBlinker != next.leftBlinker || prev?.rightBlinker != next.rightBlinker)
+        }
         synchronized(current) {
             if (!current.active) return
             current.pending[id] = reading
             if (id == 0x203) current.wheelTimestampMs = timestampMs
-            if (current.flushScheduled) return
-            current.flushScheduled = true
+            if (urgentBlinker) {
+                current.delivered[id] = reading
+            } else {
+                if (current.flushScheduled) return
+                current.flushScheduled = true
+            }
+        }
+        if (urgentBlinker) {
+            main.post {
+                if (current.active) onRawCanBatch(mapOf(id to reading))
+            }
+            return
         }
         main.postDelayed({
             val (observations, batch, wheelTimestamp) = synchronized(current) {

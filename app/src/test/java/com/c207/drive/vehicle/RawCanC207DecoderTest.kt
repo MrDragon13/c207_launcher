@@ -12,12 +12,25 @@ class RawCanC207DecoderTest {
 
     @Test
     fun decodesSeatbeltsAndHighBeamParkFromW204Refs() {
-        val baseSeat = RawCanC207Decoder.decode(0x375, bytes(0x03, 0x17, 0x35, 0x3f, 0x3f, 0x07, 0x00, 0x00))
+        // Empty passenger seat (b1=0x17, bit 0x10 set) -> no false passenger alert
+        val emptyPass = RawCanC207Decoder.decode(0x375, bytes(0x03, 0x17, 0x35, 0x3f, 0x3f, 0x07, 0x00, 0x00))
             as RawCanC207Decoder.Reading.Seatbelts
-        assertTrue(baseSeat.driverAlert)
-        assertTrue(baseSeat.passengerAlert)
+        assertTrue(emptyPass.driverAlert)
+        assertFalse(emptyPass.passengerAlert)
 
-        val driverBuckled = RawCanC207Decoder.decode(0x375, bytes(0x03, 0x17, 0x34, 0x3f, 0x3f, 0x07, 0x00, 0x00))
+        // Passenger seated, unbuckled (b1=0x07, b2=0x35) -> passenger alert ON
+        val passUnbuckled = RawCanC207Decoder.decode(0x375, bytes(0x03, 0x07, 0x35, 0x3f, 0x3f, 0x07, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.Seatbelts
+        assertTrue(passUnbuckled.driverAlert)
+        assertTrue(passUnbuckled.passengerAlert)
+
+        // Passenger seated, buckled (b1=0x07, b2=0x31) -> passenger alert OFF
+        val passBuckled = RawCanC207Decoder.decode(0x375, bytes(0x03, 0x07, 0x31, 0x3f, 0x3f, 0x07, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.Seatbelts
+        assertTrue(passBuckled.driverAlert)
+        assertFalse(passBuckled.passengerAlert)
+
+        val driverBuckled = RawCanC207Decoder.decode(0x375, bytes(0x03, 0x07, 0x34, 0x3f, 0x3f, 0x07, 0x00, 0x00))
             as RawCanC207Decoder.Reading.Seatbelts
         assertFalse(driverBuckled.driverAlert)
         assertTrue(driverBuckled.passengerAlert)

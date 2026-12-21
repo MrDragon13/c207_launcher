@@ -218,9 +218,10 @@ object RawCanC207Decoder {
 
             0x375 -> if (data.size >= 3) {
                 val flags = b(2)
+                val passengerOccupied = (b(1) and 0x10) == 0
                 Reading.Seatbelts(
                     driverAlert = (flags and 0x01) != 0,
-                    passengerAlert = (flags and 0x04) != 0
+                    passengerAlert = passengerOccupied && (flags and 0x04) != 0
                 )
             } else null
 

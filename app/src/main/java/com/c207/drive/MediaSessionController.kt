@@ -29,7 +29,7 @@ data class MediaUiState(
 )
 
 class MediaSessionController(
-    context: Context,
+    private val context: Context,
     private val onStateChanged: (MediaUiState) -> Unit
 ) {
     private val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
@@ -85,7 +85,9 @@ class MediaSessionController(
     fun activePackage(): String? = activeController?.packageName
 
     fun play() {
-        activeController?.transportControls?.play()
+        val c = activeController
+        if (c != null) c.transportControls.play()
+        else wakeMusicInBackground()
     }
 
     fun pause() {
@@ -93,9 +95,35 @@ class MediaSessionController(
     }
 
     fun togglePlayPause() {
-        val c = activeController ?: return
+        val c = activeController
+        if (c == null) {
+            wakeMusicInBackground()
+            return
+        }
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
         else c.transportControls.play()
+    }
+
+    private fun wakeMusicInBackground(targetPackage: String = "ru.yandex.music") {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+        val up = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+        runCatching {
+            val intentDown = android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON).apply {
+                setPackage(targetPackage)
+                putExtra(android.content.Intent.EXTRA_KEY_EVENT, down)
+            }
+            val intentUp = android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON).apply {
+                setPackage(targetPackage)
+                putExtra(android.content.Intent.EXTRA_KEY_EVENT, up)
+            }
+            context.sendBroadcast(intentDown)
+            context.sendBroadcast(intentUp)
+        }
+        runCatching {
+            am?.dispatchMediaKeyEvent(down)
+            am?.dispatchMediaKeyEvent(up)
+        }
     }
 
     fun next() { skip(true) }

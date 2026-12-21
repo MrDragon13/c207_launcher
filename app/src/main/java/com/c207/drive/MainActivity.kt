@@ -388,6 +388,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vehicleArtworkRenderer: VehicleArtworkRenderer
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
     private var lastVehiclePillKey = ""
+    private var blinkerActive = false
+    private var blinkerPhaseOn = true
+    private var lastRenderedStatus: VehicleStatus = VehicleStatus(null, false, null)
+    private val blinkerTick = object : Runnable {
+        override fun run() {
+            if (!blinkerActive || isDestroyed || !::vehicleArtworkRenderer.isInitialized) return
+            blinkerPhaseOn = !blinkerPhaseOn
+            val visual = lastRenderedStatus.copy(
+                leftTurn = lastRenderedStatus.leftTurn == true && blinkerPhaseOn,
+                rightTurn = lastRenderedStatus.rightTurn == true && blinkerPhaseOn
+            )
+            vehicleArtworkRenderer.update(visual, settings.showSteeringArtwork, settings.steeringThresholdDeg)
+            snapBackHandler.postDelayed(this, 500L)
+        }
+    }
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
     private lateinit var tvClimateModes: TextView
@@ -4238,7 +4253,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (previous == null || previous.activePackage != state.activePackage) {
             val enabled = state.activePackage != null
-            btnPlayPause.isEnabled = enabled
+            btnPlayPause.isEnabled = true
             for (id in listOf(R.id.btnPrev, R.id.btnNext)) {
                 findViewById<View>(id).apply {
                     isEnabled = enabled
@@ -4528,7 +4543,22 @@ class MainActivity : AppCompatActivity() {
                 vehiclePillRow.addView(chip, lp)
             }
         }
-        vehicleArtworkRenderer.update(status, settings.showSteeringArtwork, settings.steeringThresholdDeg)
+        lastRenderedStatus = status
+        val wantsBlink = status.leftTurn == true || status.rightTurn == true
+        if (wantsBlink && !blinkerActive) {
+            blinkerActive = true
+            blinkerPhaseOn = true
+            snapBackHandler.removeCallbacks(blinkerTick)
+            snapBackHandler.postDelayed(blinkerTick, 500L)
+        } else if (!wantsBlink && blinkerActive) {
+            blinkerActive = false
+            blinkerPhaseOn = true
+            snapBackHandler.removeCallbacks(blinkerTick)
+        }
+        val visualStatus = if (wantsBlink && !blinkerPhaseOn) {
+            status.copy(leftTurn = false, rightTurn = false)
+        } else status
+        vehicleArtworkRenderer.update(visualStatus, settings.showSteeringArtwork, settings.steeringThresholdDeg)
         carTelemetryOverlay.update(status)
 
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
