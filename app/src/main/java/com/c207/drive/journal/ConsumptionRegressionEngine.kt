@@ -18,30 +18,37 @@ object ConsumptionRegressionEngine {
         trips: List<TripRecord>,
         currentFuelL: Int?,
         currentOutsideTempC: Float? = null,
-        avgDailyKm: Float = 32f
+        avgDailyKm: Float = 0f
     ): RegressionSummary {
         val valid = trips.filter {
             val l = it.avgL100
-            l != null && l.isFinite() && l in 4f..35f && it.distanceKm >= 2f && it.durationSec >= 120
+            l != null && l.isFinite() && l in 4f..35f && it.distanceKm >= 10f && it.durationSec >= 120 && it.calculationVersion >= 2
         }
-        val fuel = (currentFuelL ?: 40).coerceIn(0, 66).toFloat()
+        val fuel = currentFuelL?.takeIf { it in 0..72 }?.toFloat()
 
-        if (valid.size < 10) {
+        if (valid.isEmpty()) return RegressionSummary(factorNote = "Накопление данных о расходе")
+
+        val complete = valid.filter { it.outsideTempAvgC != null && it.avgSpeedKmh != null && it.acObserved && it.gasObserved }
+        if (complete.size < 10 || currentOutsideTempC == null) {
             val meanL = if (valid.isNotEmpty()) {
                 val wSum = valid.sumOf { it.distanceKm.toDouble() }
                 if (wSum > 0.0) (valid.sumOf { (it.avgL100!! * it.distanceKm).toDouble() } / wSum).toFloat() else DEFAULT_L100
             } else DEFAULT_L100
-            val cityL = (meanL * 1.12f).coerceIn(6f, 28f)
-            val hwyL = (meanL * 0.78f).coerceIn(5.5f, 18f)
-            val days = if (avgDailyKm > 1f) ((fuel / (meanL / 100f)) / avgDailyKm).coerceIn(0f, 60f) else null
+            fun measuredAverage(group: List<TripRecord>): Float? {
+                val distance = group.sumOf { it.distanceKm.toDouble() }
+                return if (group.size >= 2 && distance >= 20.0) (group.sumOf { it.avgL100!!.toDouble() * it.distanceKm } / distance).toFloat() else null
+            }
+            val cityL = measuredAverage(valid.filter { it.avgSpeedKmh?.let { speed -> speed <= 40f } == true })
+            val hwyL = measuredAverage(valid.filter { it.avgSpeedKmh?.let { speed -> speed >= 65f } == true })
+            val days = if (fuel != null && avgDailyKm > 1f) ((fuel / (meanL / 100f)) / avgDailyKm).coerceIn(0f, 60f) else null
             return RegressionSummary(
                 sampleCount = valid.size,
                 cityL100 = cityL,
                 highwayL100 = hwyL,
-                cityRangeKm = ((fuel / cityL) * 100f).roundToInt(),
-                highwayRangeKm = ((fuel / hwyL) * 100f).roundToInt(),
+                cityRangeKm = if (fuel != null && cityL != null) ((fuel / cityL) * 100f).roundToInt() else null,
+                highwayRangeKm = if (fuel != null && hwyL != null) ((fuel / hwyL) * 100f).roundToInt() else null,
                 daysUntilRefuel = days,
-                factorNote = "Накопление поездок (${valid.size}/10) для точной модели расхода"
+                factorNote = "Накопление сопоставимых поездок (${complete.size}/10) для модели расхода"
             )
         }
 
@@ -49,12 +56,12 @@ object ConsumptionRegressionEngine {
         val p = 6
         val xtx = Array(p) { DoubleArray(p) }
         val xty = DoubleArray(p)
-        for (t in valid) {
+        for (t in complete) {
             val x = doubleArrayOf(
                 1.0,
                 t.idleShare.toDouble(),
-                (t.outsideTempAvgC ?: 10f).toDouble(),
-                (t.avgSpeedKmh ?: 35f).toDouble(),
+                t.outsideTempAvgC!!.toDouble(),
+                t.avgSpeedKmh!!.toDouble(),
                 t.acShare.toDouble(),
                 t.meanGasPct.toDouble()
             )
@@ -75,7 +82,7 @@ object ConsumptionRegressionEngine {
             factorNote = "Недостаточный разброс условий для регрессии"
         )
 
-        val temp = (currentOutsideTempC ?: 10f).toDouble()
+        val temp = currentOutsideTempC.toDouble()
         fun predict(idle: Double, avgSpeed: Double, ac: Double, gas: Double): Float {
             val raw = beta[0] + beta[1] * idle + beta[2] * temp + beta[3] * avgSpeed + beta[4] * ac + beta[5] * gas
             return if (raw.isFinite()) raw.toFloat().coerceIn(5.5f, 30f) else DEFAULT_L100
@@ -84,7 +91,7 @@ object ConsumptionRegressionEngine {
         val cityL = predict(idle = 0.35, avgSpeed = 24.0, ac = 0.4, gas = 22.0)
         val hwyL = predict(idle = 0.03, avgSpeed = 95.0, ac = 0.4, gas = 16.0)
         val mixedL = (cityL * 0.65f + hwyL * 0.35f)
-        val days = if (avgDailyKm > 1f) ((fuel / (mixedL / 100f)) / avgDailyKm).coerceIn(0f, 60f) else null
+        val days = if (fuel != null && avgDailyKm > 1f) ((fuel / (mixedL / 100f)) / avgDailyKm).coerceIn(0f, 60f) else null
 
         val note = buildString {
             val bTemp = beta[2]
@@ -96,15 +103,16 @@ object ConsumptionRegressionEngine {
                 if (isNotEmpty()) append(" · ")
                 append(String.format(java.util.Locale.US, "простой +10%%: %+.2f л", 0.1 * bIdle))
             }
-            if (isEmpty()) append("Модель построена по ${valid.size} поездкам")
+            if (isEmpty()) append("Модель построена по ${complete.size} поездкам")
+            else append(" · оценочная связь")
         }
 
         return RegressionSummary(
             sampleCount = valid.size,
             cityL100 = cityL,
             highwayL100 = hwyL,
-            cityRangeKm = ((fuel / cityL) * 100f).roundToInt().coerceAtMost(999),
-            highwayRangeKm = ((fuel / hwyL) * 100f).roundToInt().coerceAtMost(999),
+            cityRangeKm = fuel?.let { ((it / cityL) * 100f).roundToInt().coerceAtMost(999) },
+            highwayRangeKm = fuel?.let { ((it / hwyL) * 100f).roundToInt().coerceAtMost(999) },
             daysUntilRefuel = days,
             factorNote = note
         )

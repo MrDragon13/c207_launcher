@@ -16,7 +16,8 @@ import kotlin.math.roundToInt
 data class ChartPoint(
     val value: Float,
     val label: String,
-    val sub: String = ""
+    val sub: String = "",
+    val timestampMs: Long? = null
 )
 
 /**
@@ -107,7 +108,7 @@ class SparklineView @JvmOverloads constructor(
                 val padL = 18f; val padR = 18f
                 val plotW = (width - padL - padR).coerceAtLeast(1f)
                 val frac = ((event.x - padL) / plotW).coerceIn(0f, 1f)
-                val idx = (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+                val idx = points.indices.minByOrNull { kotlin.math.abs(pointFraction(it) - frac) } ?: 0
                 if (idx != selectedIndex) {
                     selectedIndex = idx
                     onSelectPoint?.invoke(points[idx])
@@ -117,6 +118,15 @@ class SparklineView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun pointFraction(index: Int): Float {
+        val first = points.firstOrNull()?.timestampMs
+        val last = points.lastOrNull()?.timestampMs
+        val time = points[index].timestampMs
+        return if (first != null && last != null && time != null && last > first) {
+            ((time - first).toDouble() / (last - first)).toFloat().coerceIn(0f, 1f)
+        } else index.toFloat() / (points.size - 1).coerceAtLeast(1)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -140,12 +150,11 @@ class SparklineView @JvmOverloads constructor(
         val minV = points.minOf { it.value }
         val maxV = points.maxOf { it.value }
         val span = (maxV - minV).coerceAtLeast(0.1f)
-        val stepX = plotW / (points.size - 1)
 
         val ptsX = FloatArray(points.size)
         val ptsY = FloatArray(points.size)
         points.forEachIndexed { idx, p ->
-            ptsX[idx] = padL + idx * stepX
+            ptsX[idx] = padL + pointFraction(idx) * plotW
             ptsY[idx] = padT + plotH - ((p.value - minV) / span) * plotH
         }
 
@@ -155,9 +164,8 @@ class SparklineView @JvmOverloads constructor(
             lineTo(ptsX[0], ptsY[0])
         }
         for (i in 0 until points.size - 1) {
-            val midX = (ptsX[i] + ptsX[i + 1]) * 0.5f
-            line.cubicTo(midX, ptsY[i], midX, ptsY[i + 1], ptsX[i + 1], ptsY[i + 1])
-            fill.cubicTo(midX, ptsY[i], midX, ptsY[i + 1], ptsX[i + 1], ptsY[i + 1])
+            line.lineTo(ptsX[i + 1], ptsY[i + 1])
+            fill.lineTo(ptsX[i + 1], ptsY[i + 1])
         }
         fill.lineTo(ptsX.last(), h - padB)
         fill.close()
@@ -309,7 +317,7 @@ class AccelCurveView @JvmOverloads constructor(
             "100_0" -> 100f
             else -> 0f
         }
-        val maxSpeed = maxOf(startSpeed, endSpeed, 100f)
+        val maxSpeed = maxOf(startSpeed, endSpeed, 100f, r.trace.maxOfOrNull { it.speedKmh } ?: 0f)
         val maxMs = r.durationMs.coerceAtLeast(1000).toFloat()
 
         // Horizontal speed grid
@@ -322,13 +330,17 @@ class AccelCurveView @JvmOverloads constructor(
 
         // Build points from real recorded splits
         val nodes = ArrayList<Pair<Float, Float>>()
-        nodes.add(0f to startSpeed)
-        if (r.runType == "0_100" || r.runType == "0_60") {
-            r.split30Ms?.let { nodes.add(it.toFloat() to 30f) }
-            r.split60Ms?.let { nodes.add(it.toFloat() to 60f) }
-            r.split80Ms?.let { nodes.add(it.toFloat() to 80f) }
+        if (r.trace.isNotEmpty()) {
+            r.trace.forEach { nodes.add(it.elapsedMs.toFloat() to it.speedKmh) }
+        } else {
+            nodes.add(0f to startSpeed)
+            if (r.runType == "0_100" || r.runType == "0_60") {
+                r.split30Ms?.let { nodes.add(it.toFloat() to 30f) }
+                r.split60Ms?.let { nodes.add(it.toFloat() to 60f) }
+                r.split80Ms?.let { nodes.add(it.toFloat() to 80f) }
+            }
+            nodes.add(maxMs to endSpeed)
         }
-        nodes.add(maxMs to endSpeed)
 
         val line = Path()
         val fill = Path()
@@ -340,12 +352,8 @@ class AccelCurveView @JvmOverloads constructor(
                 fill.moveTo(x, h - padB)
                 fill.lineTo(x, y)
             } else {
-                val prev = nodes[idx - 1]
-                val px = padL + (prev.first / maxMs) * plotW
-                val py = padT + plotH - (prev.second / maxSpeed) * plotH
-                val mx = (px + x) * 0.5f
-                line.cubicTo(mx, py, mx, y, x, y)
-                fill.cubicTo(mx, py, mx, y, x, y)
+                line.lineTo(x, y)
+                fill.lineTo(x, y)
             }
         }
         fill.lineTo(padL + plotW, h - padB)
@@ -362,6 +370,7 @@ class AccelCurveView @JvmOverloads constructor(
 
         // Milestone pins
         nodes.forEachIndexed { idx, (ms, spd) ->
+            if (r.trace.isNotEmpty() && idx != 0 && idx != nodes.lastIndex) return@forEachIndexed
             val x = padL + (ms / maxMs) * plotW
             val y = padT + plotH - (spd / maxSpeed) * plotH
             canvas.drawCircle(x, y, 6f, pinPaint)

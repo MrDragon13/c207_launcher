@@ -22,4 +22,11 @@ object AssystOilEstimator {
         val effectiveDriven = if (item.useAssyst) driven * factor else driven
         return interval - effectiveDriven
     }
+
+    fun extraWearKm(trips: List<TripRecord>): Float = trips.sumOf { (it.distanceKm * (wearFactor(listOf(it)) - 1f)).toDouble() }.toFloat()
+
+    fun remainingWithRecordedWear(item: ServiceItem, currentOdoKm: Float?, extraWearKm: Float): Float? {
+        val basic = remainingEffectiveKm(item, currentOdoKm, 1f) ?: return null
+        return basic - if (item.useAssyst) extraWearKm.coerceAtLeast(0f) else 0f
+    }
 }

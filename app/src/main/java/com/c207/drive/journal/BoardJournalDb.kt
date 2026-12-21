@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONArray
+import org.json.JSONObject
 
 class BoardJournalDb(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
@@ -49,7 +51,10 @@ class BoardJournalDb(context: Context) :
                 elev_loss_m REAL,
                 start_lat REAL, start_lon REAL,
                 end_lat REAL, end_lon REAL,
-                route_cluster_id INTEGER
+                route_cluster_id INTEGER,
+                calc_version INTEGER NOT NULL DEFAULT 2,
+                ac_observed INTEGER NOT NULL DEFAULT 0,
+                gas_observed INTEGER NOT NULL DEFAULT 0
             )"""
         )
         db.execSQL(
@@ -64,7 +69,8 @@ class BoardJournalDb(context: Context) :
                 tank_l100 REAL,
                 price_per_liter REAL,
                 total_cost REAL,
-                note TEXT
+                note TEXT,
+                calc_version INTEGER NOT NULL DEFAULT 2
             )"""
         )
         db.execSQL(
@@ -124,7 +130,8 @@ class BoardJournalDb(context: Context) :
                 ac_on INTEGER,
                 slope_pct REAL,
                 wheel_slip INTEGER DEFAULT 0,
-                is_valid INTEGER DEFAULT 1
+                is_valid INTEGER DEFAULT 1,
+                trace TEXT
             )"""
         )
         db.execSQL(
@@ -207,7 +214,15 @@ class BoardJournalDb(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v1 initial schema
+        if (oldVersion < 2) db.execSQL("ALTER TABLE accel_runs ADD COLUMN trace TEXT")
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN calc_version INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE refuels ADD COLUMN calc_version INTEGER NOT NULL DEFAULT 1")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN ac_observed INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE trips ADD COLUMN gas_observed INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     private fun seedDefaultServiceItems(db: SQLiteDatabase) {
@@ -227,6 +242,49 @@ class BoardJournalDb(context: Context) :
             if (c.moveToFirst()) c.getString(0) else null
         }
 
+    /**
+     * One-time idempotent seed of the owner's constant historical service log
+     * (`OwnerHistorySeed`). Never overwrites existing user data or updates.
+     */
+    fun seedOwnerHistoryIfEmpty() {
+        if (getKv(OwnerHistorySeed.SEED_KV_KEY) == "1") return
+        val existingCount = readableDatabase.rawQuery("SELECT COUNT(*) FROM journal_entries", null).use { c ->
+            if (c.moveToFirst()) c.getLong(0) else 0L
+        }
+        if (existingCount > 0L) {
+            putKv(OwnerHistorySeed.SEED_KV_KEY, "1")
+            return
+        }
+        transaction {
+            OwnerHistorySeed.toJournalEntries().forEach { entry ->
+                writableDatabase.insert("journal_entries", null, entry.toValues())
+            }
+            val currentItems = queryServiceItems()
+            OwnerHistorySeed.serviceUpdates.forEach { upd ->
+                val match = currentItems.firstOrNull { it.name.contains(upd.matchNameContains) } ?: return@forEach
+                val updated = match.copy(
+                    lastDateMs = upd.dateIso?.let { OwnerHistorySeed.parseDateMs(it) },
+                    lastOdoKm = upd.odometerKm
+                )
+                writableDatabase.update("service_items", updated.toValues(), "id = ?", arrayOf(updated.id.toString()))
+            }
+            val existingNames = currentItems.map { it.name }.toSet()
+            OwnerHistorySeed.extraServices.forEach { extra ->
+                if (extra.name !in existingNames) {
+                    writableDatabase.insert("service_items", null, extra.toValues())
+                }
+            }
+            writableDatabase.insertWithOnConflict(
+                "kv_state", null,
+                ContentValues().apply {
+                    put("key", OwnerHistorySeed.SEED_KV_KEY)
+                    put("value", "1")
+                },
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        }
+    }
+
     fun putKv(key: String, value: String) {
         val cv = ContentValues().apply {
             put("key", key)
@@ -235,13 +293,95 @@ class BoardJournalDb(context: Context) :
         writableDatabase.insertWithOnConflict("kv_state", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun <T> transaction(block: () -> T): T {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            val result = block()
+            database.setTransactionSuccessful()
+            return result
+        } finally {
+            database.endTransaction()
+        }
+    }
+
+    private val backupTables = listOf("trips", "refuels", "crank_events", "parking_sessions", "warmup_events",
+        "accel_runs", "service_items", "journal_entries", "route_clusters", "wheel_ratio_history", "contour_events", "kv_state")
+
+    fun exportBackup(): JSONObject = transaction {
+        val tables = JSONObject()
+        for (table in backupTables) {
+            val rows = JSONArray()
+            readableDatabase.query(table, null, null, null, null, null, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val row = JSONObject()
+                    cursor.columnNames.forEachIndexed { index, name ->
+                        val value: Any = when (cursor.getType(index)) {
+                            Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
+                            Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
+                            Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
+                            Cursor.FIELD_TYPE_STRING -> cursor.getString(index)
+                            else -> error("Unsupported backup column $name")
+                        }
+                        row.put(name, value)
+                    }
+                    rows.put(row)
+                }
+            }
+            tables.put(table, rows)
+        }
+        JSONObject().put("format", "c207-journal-backup").put("version", DB_VERSION).put("tables", tables)
+    }
+
+    fun restoreBackup(backup: JSONObject) {
+        val version = backup.optInt("version")
+        require(backup.optString("format") == "c207-journal-backup" && version in 1..DB_VERSION) {
+            "Несовместимый формат резервной копии"
+        }
+        val tables = backup.getJSONObject("tables")
+        transaction {
+            // Validate every incoming column against the actual schema before writing.
+            for (table in backupTables) {
+                val rows = tables.getJSONArray(table)
+                val columns = readableDatabase.query(table, null, "0", null, null, null, null).use { it.columnNames.toSet() }
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    if (version < 2 && table == "accel_runs" && !row.has("trace")) row.put("trace", JSONObject.NULL)
+                    if (version < 3 && table in listOf("trips", "refuels") && !row.has("calc_version")) row.put("calc_version", 1)
+                    if (version < 4 && table == "trips") {
+                        if (!row.has("ac_observed")) row.put("ac_observed", 0)
+                        if (!row.has("gas_observed")) row.put("gas_observed", 0)
+                    }
+                    require(row.keys().asSequence().toSet() == columns) { "Неверная структура таблицы $table" }
+                }
+            }
+            for (table in backupTables.asReversed()) writableDatabase.delete(table, null, null)
+            for (table in backupTables) {
+                val rows = tables.getJSONArray(table)
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    val values = ContentValues()
+                    for (key in row.keys()) {
+                        when (val value = row.get(key)) {
+                            JSONObject.NULL -> values.putNull(key)
+                            is Number -> if (value is Int || value is Long) values.put(key, value.toLong()) else values.put(key, value.toDouble())
+                            is String -> values.put(key, value)
+                            else -> error("Unsupported backup value")
+                        }
+                    }
+                    writableDatabase.insertOrThrow(table, null, values)
+                }
+            }
+        }
+    }
+
     fun upsertTrip(trip: TripRecord): Long {
         val cv = trip.toValues()
         return if (trip.id > 0L) {
             writableDatabase.update("trips", cv, "id = ?", arrayOf(trip.id.toString()))
             trip.id
         } else {
-            writableDatabase.insert("trips", null, cv)
+            writableDatabase.insertOrThrow("trips", null, cv)
         }
     }
 
@@ -251,11 +391,62 @@ class BoardJournalDb(context: Context) :
             arrayOf(limit.toString())
         ).use { c -> buildList { while (c.moveToNext()) add(c.toTrip()) } }
 
+    fun queryTrip(id: Long): TripRecord? = readableDatabase.query("trips", null, "id = ?", arrayOf(id.toString()), null, null, null).use { c ->
+        if (c.moveToFirst()) c.toTrip() else null
+    }
+
+    fun queryTripsSince(sinceMs: Long): List<TripRecord> = readableDatabase.query("trips", null, "started_at_ms >= ?", arrayOf(sinceMs.toString()), null, null, null).use { c ->
+        buildList { while (c.moveToNext()) add(c.toTrip()) }
+    }
+
+    fun queryRouteTrips(clusterId: Long): List<TripRecord> = readableDatabase.query("trips", null, "route_cluster_id = ?", arrayOf(clusterId.toString()), null, null, "started_at_ms DESC", "200").use { c ->
+        buildList { while (c.moveToNext()) add(c.toTrip()) }
+    }
+
     fun queryTripsForRegression(limit: Int = 200): List<TripRecord> =
         readableDatabase.rawQuery(
-            "SELECT * FROM trips WHERE avg_l100 IS NOT NULL AND distance_km >= 10 ORDER BY started_at_ms DESC LIMIT ?",
+            "SELECT * FROM trips WHERE calc_version >= 2 AND avg_l100 IS NOT NULL AND distance_km >= 10 ORDER BY started_at_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c -> buildList { while (c.moveToNext()) add(c.toTrip()) } }
+
+    fun periodStats(sinceMs: Long, excludedTripId: Long): JournalPeriodStats {
+        val args = arrayOf(sinceMs.toString(), excludedTripId.toString())
+        val base = readableDatabase.rawQuery("""
+            SELECT COUNT(*), COALESCE(SUM(distance_km),0), COALESCE(SUM(duration_sec),0),
+              SUM(CASE WHEN calc_version >= 2 AND avg_l100 IS NOT NULL AND distance_km > 0 THEN avg_l100 * distance_km END) /
+                NULLIF(SUM(CASE WHEN calc_version >= 2 AND avg_l100 IS NOT NULL THEN distance_km END),0), MIN(started_at_ms)
+            FROM trips WHERE started_at_ms >= ? AND id != ?
+        """.trimIndent(), args).use { c ->
+            c.moveToFirst()
+            JournalPeriodStats(c.getInt(0), c.getFloat(1), c.getLong(2), if (c.isNull(3)) null else c.getFloat(3),
+                firstTripMs = if (c.isNull(4)) null else c.getLong(4))
+        }
+        val fuelCost = readableDatabase.rawQuery("SELECT COALESCE(SUM(total_cost),0) FROM refuels WHERE timestamp_ms >= ?", arrayOf(sinceMs.toString())).use { c -> c.moveToFirst(); c.getFloat(0) }
+        val costs = readableDatabase.rawQuery("SELECT COALESCE(SUM(CASE WHEN category='service' THEN cost END),0), COALESCE(SUM(CASE WHEN category!='service' THEN cost END),0) FROM journal_entries WHERE timestamp_ms >= ?", arrayOf(sinceMs.toString())).use { c -> c.moveToFirst(); c.getFloat(0) to c.getFloat(1) }
+        return base.copy(fuelCost = fuelCost, serviceCost = costs.first, otherCost = costs.second)
+    }
+
+    fun updateClusterStatistics(clusterId: Long) {
+        val cv = readableDatabase.rawQuery("""
+            SELECT COUNT(*), AVG(duration_sec), MIN(duration_sec),
+                SUM(CASE WHEN calc_version >= 2 THEN avg_l100 * distance_km END) /
+                    NULLIF(SUM(CASE WHEN calc_version >= 2 AND avg_l100 IS NOT NULL THEN distance_km END),0),
+                SUM(CASE WHEN calc_version >= 2 AND outside_temp_avg_c <= 5 THEN avg_l100 * distance_km END) /
+                    NULLIF(SUM(CASE WHEN calc_version >= 2 AND outside_temp_avg_c <= 5 AND avg_l100 IS NOT NULL THEN distance_km END),0),
+                SUM(CASE WHEN calc_version >= 2 AND outside_temp_avg_c >= 15 THEN avg_l100 * distance_km END) /
+                    NULLIF(SUM(CASE WHEN calc_version >= 2 AND outside_temp_avg_c >= 15 AND avg_l100 IS NOT NULL THEN distance_km END),0)
+            FROM trips WHERE route_cluster_id = ?
+        """.trimIndent(), arrayOf(clusterId.toString())).use { c ->
+            c.moveToFirst()
+            ContentValues().apply {
+                put("trip_count", c.getInt(0))
+                listOf("avg_duration_sec", "best_duration_sec", "avg_l100", "winter_l100", "summer_l100").forEachIndexed { index, name ->
+                    if (c.isNull(index + 1)) putNull(name) else put(name, c.getDouble(index + 1))
+                }
+            }
+        }
+        writableDatabase.update("route_clusters", cv, "id = ?", arrayOf(clusterId.toString()))
+    }
 
     fun insertRefuel(r: RefuelRecord): Long = writableDatabase.insert("refuels", null, r.toValues())
 
@@ -265,6 +456,23 @@ class BoardJournalDb(context: Context) :
             if (totalCost != null) put("total_cost", totalCost) else putNull("total_cost")
         }
         writableDatabase.update("refuels", cv, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun correctRefuel(id: Long, liters: Int) {
+        require(liters in 0..72)
+        transaction {
+            val record = readableDatabase.query("refuels", null, "id = ?", arrayOf(id.toString()), null, null, null).use { c ->
+                if (c.moveToFirst()) c.toRefuel() else error("Заправка не найдена")
+            }
+            writableDatabase.update("refuels", ContentValues().apply {
+                put("liters_added", liters)
+                putNull("tank_l100")
+                putOpt("total_cost", record.pricePerLiter?.times(liters))
+                put("note", listOfNotNull(record.note, "Ручная корректировка: ${record.litersAdded} → $liters л").joinToString("; "))
+            }, "id = ?", arrayOf(id.toString()))
+            insertEntry(JournalEntry(timestampMs = System.currentTimeMillis(), odometerKm = record.odometerKm,
+                category = "note", code = "REFUEL_CORRECTION", title = "Уточнение заправки ${record.litersAdded} → $liters л"))
+        }
     }
 
     fun queryRefuels(limit: Int = 50): List<RefuelRecord> =
@@ -307,7 +515,7 @@ class BoardJournalDb(context: Context) :
 
     fun bestAccelRunMs(runType: String): Int? =
         readableDatabase.rawQuery(
-            "SELECT MIN(duration_ms) FROM accel_runs WHERE run_type = ? AND is_valid = 1",
+            "SELECT MIN(duration_ms) FROM accel_runs WHERE run_type = ? AND is_valid = 1 AND trace IS NOT NULL AND trace != ''",
             arrayOf(runType)
         ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) else null }
 
@@ -341,12 +549,12 @@ class BoardJournalDb(context: Context) :
             writableDatabase.update("route_clusters", cv, "id = ?", arrayOf(cluster.id.toString()))
             cluster.id
         } else {
-            writableDatabase.insert("route_clusters", null, cv)
+            writableDatabase.insertOrThrow("route_clusters", null, cv)
         }
     }
 
     fun queryClusters(): List<RouteCluster> =
-        readableDatabase.rawQuery("SELECT * FROM route_clusters ORDER BY trip_count DESC LIMIT 20", null).use { c ->
+        readableDatabase.rawQuery("SELECT * FROM route_clusters ORDER BY trip_count DESC", null).use { c ->
             buildList { while (c.moveToNext()) add(c.toCluster()) }
         }
 
@@ -359,13 +567,21 @@ class BoardJournalDb(context: Context) :
             null
         ).use { c -> if (c.moveToFirst()) c.toWheelRatio() else null }
 
+    fun queryLatestWheelHistory(): WheelRatioSample? = readableDatabase.rawQuery(
+        "SELECT * FROM wheel_ratio_history WHERE is_calibration = 0 ORDER BY timestamp_ms DESC LIMIT 1", null
+    ).use { c -> if (c.moveToFirst()) c.toWheelRatio() else null }
+
+    fun queryWheelHistory(limit: Int = 30): List<WheelRatioSample> = readableDatabase.rawQuery(
+        "SELECT * FROM wheel_ratio_history WHERE is_calibration = 0 ORDER BY timestamp_ms DESC LIMIT ?", arrayOf(limit.toString())
+    ).use { c -> buildList { while (c.moveToNext()) add(c.toWheelRatio()) } }
+
     fun insertContourEvent(e: ContourEvent): Long =
         writableDatabase.insert("contour_events", null, e.toValues())
 
     fun queryLatestContours(): Map<String, ContourEvent> {
         val map = LinkedHashMap<String, ContourEvent>()
         readableDatabase.rawQuery(
-            "SELECT * FROM contour_events WHERE is_open = 1 ORDER BY timestamp_ms DESC LIMIT 100",
+            "SELECT * FROM contour_events WHERE id IN (SELECT MAX(id) FROM contour_events GROUP BY contour) ORDER BY timestamp_ms DESC",
             null
         ).use { c ->
             while (c.moveToNext()) {
@@ -422,6 +638,9 @@ class BoardJournalDb(context: Context) :
         putOpt("end_lat", endLat)
         putOpt("end_lon", endLon)
         putOpt("route_cluster_id", routeClusterId)
+        put("calc_version", calculationVersion)
+        put("ac_observed", if (acObserved) 1 else 0)
+        put("gas_observed", if (gasObserved) 1 else 0)
     }
 
     private fun RefuelRecord.toValues() = ContentValues().apply {
@@ -435,6 +654,7 @@ class BoardJournalDb(context: Context) :
         putOpt("price_per_liter", pricePerLiter)
         putOpt("total_cost", totalCost)
         put("note", note)
+        put("calc_version", calculationVersion)
     }
 
     private fun CrankEvent.toValues() = ContentValues().apply {
@@ -487,6 +707,7 @@ class BoardJournalDb(context: Context) :
         putOpt("slope_pct", slopePct)
         put("wheel_slip", if (wheelSlip) 1 else 0)
         put("is_valid", if (isValid) 1 else 0)
+        put("trace", trace.joinToString(";") { "${it.elapsedMs},${it.speedKmh},${it.accelerationG}" })
     }
 
     private fun ServiceItem.toValues() = ContentValues().apply {
@@ -591,7 +812,10 @@ class BoardJournalDb(context: Context) :
         startLon = optDouble("start_lon"),
         endLat = optDouble("end_lat"),
         endLon = optDouble("end_lon"),
-        routeClusterId = optLong("route_cluster_id")
+        routeClusterId = optLong("route_cluster_id"),
+        calculationVersion = optInt("calc_version") ?: 1,
+        acObserved = (optInt("ac_observed") ?: 0) != 0,
+        gasObserved = (optInt("gas_observed") ?: 0) != 0
     )
 
     private fun Cursor.toRefuel() = RefuelRecord(
@@ -605,7 +829,8 @@ class BoardJournalDb(context: Context) :
         tankL100 = optFloat("tank_l100"),
         pricePerLiter = optFloat("price_per_liter"),
         totalCost = optFloat("total_cost"),
-        note = optStr("note")
+        note = optStr("note"),
+        calculationVersion = optInt("calc_version") ?: 1
     )
 
     private fun Cursor.toCrank() = CrankEvent(
@@ -661,7 +886,14 @@ class BoardJournalDb(context: Context) :
         acOn = optInt("ac_on")?.let { it != 0 },
         slopePct = optFloat("slope_pct"),
         wheelSlip = (optInt("wheel_slip") ?: 0) != 0,
-        isValid = (optInt("is_valid") ?: 1) != 0
+        isValid = (optInt("is_valid") ?: 1) != 0,
+        trace = optStr("trace")?.split(';')?.mapNotNull { item ->
+            val fields = item.split(',')
+            if (fields.size != 3) null else {
+                val t = fields[0].toIntOrNull(); val speed = fields[1].toFloatOrNull(); val g = fields[2].toFloatOrNull()
+                if (t != null && t >= 0 && speed != null && speed.isFinite() && g != null && g.isFinite()) AccelPoint(t, speed, g) else null
+            }
+        }.orEmpty()
     )
 
     private fun Cursor.toServiceItem() = ServiceItem(
@@ -727,6 +959,6 @@ class BoardJournalDb(context: Context) :
 
     companion object {
         const val DB_NAME = "c207_journal.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 4
     }
 }

@@ -49,10 +49,10 @@ class TelemetryController(
         val accurate = !loc.hasAccuracy() || loc.accuracy <= 50f
         val speed = if (loc.hasSpeed() && accurate) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else null
         vehicleRepo.onGpsSpeed(speed)
-        boardJournalService?.onGpsFix(
+        if (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos in 0L..5_000_000_000L) boardJournalService?.onGpsFix(
             lat = loc.latitude,
             lon = loc.longitude,
-            altM = if (loc.hasAltitude()) loc.altitude else null,
+            altM = if (loc.hasAltitude() && loc.hasVerticalAccuracy() && loc.verticalAccuracyMeters <= 10f) loc.altitude else null,
             speedKmh = if (loc.hasSpeed() && accurate) loc.speed * 3.6f else null,
             accuracyM = if (loc.hasAccuracy()) loc.accuracy else null
         )
@@ -77,6 +77,7 @@ class TelemetryController(
     }
 
     fun stop() {
+        tripFuelTracker.flush()
         if (started && !suspended && tripSavePending) saveTripSnapshot.run()
         started = false
         mainHandler.removeCallbacksAndMessages(null)
@@ -92,6 +93,8 @@ class TelemetryController(
     fun setAccSleeping(sleeping: Boolean) {
         suspended = sleeping
         if (sleeping) {
+            lastObservedFuelLiters = null
+            tripFuelTracker.flush()
             mainHandler.removeCallbacks(saveTripSnapshot)
             tripSavePending = false
             tripCache.clear()
@@ -188,7 +191,6 @@ class TelemetryController(
             }
         }
         if (tripRelevant) syncTripFuelStats()
-        boardJournalService?.onRawCanBatch(frames)
         emitState()
     }
 
@@ -208,6 +210,27 @@ class TelemetryController(
         if (!started) return
         val state = vehicleRepo.currentState()
         if (force || state != publishedState) {
+            val previous = publishedState
+            if (!suspended) {
+                if (state.rpm.isUsable() && (state.rpm.value ?: 0) > 150 && previous?.rpm?.isUsable() == true && (previous.rpm.value ?: 0) <= 150) {
+                    tripFuelTracker.startNewTrip()
+                }
+                val contours = listOf(
+                    Triple("driver_door", previous?.doorDriver, state.doorDriver),
+                    Triple("passenger_door", previous?.doorPassenger, state.doorPassenger),
+                    Triple("hood", previous?.hood, state.hood),
+                    Triple("trunk", previous?.trunk, state.trunk)
+                )
+                contours.forEach { (name, old, signal) ->
+                    if (signal.isUsable() && (! (old?.isUsable() ?: false) || old?.value != signal.value)) {
+                        signal.value?.let { boardJournalService?.onContourChanged(name, it) }
+                    }
+                }
+                val ac = state.climate.value?.acOn
+                if (state.climate.isUsable() && ac != null && previous?.climate?.value?.acOn != ac) {
+                    boardJournalService?.onClimateChanged(ac)
+                }
+            }
             publishedState = state
             onVehicleStateChanged(state)
             if (!suspended && !tripSavePending) {

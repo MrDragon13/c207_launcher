@@ -10,6 +10,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
+import com.c207.drive.shell.v3.MotionMode
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -37,13 +38,22 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
         val batteryV: Float? = null,
         val fuelPct: Int? = null,
         val rangeKm: Int? = null,
-        val isParked: Boolean = true,
+        val isParked: Boolean = false,
         val isFrost: Boolean = false,
         val alertText: String? = null,
         val alertLevel: Int = 0 // 0=none, 1=bronze, 2=amber, 3=danger
     )
 
     private var state = State()
+    private val rpmMotion = InstrumentMotion(12f, 0.5f)
+    private var lastFrameNanos = 0L
+    var motionMode = MotionMode.FULL
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value == MotionMode.OFF) rpmMotion.snap()
+            invalidate()
+        }
 
     private val arcTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -141,11 +151,16 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
     fun updateState(next: State) {
         if (state == next) return
         state = next
+        rpmMotion.retarget(next.rpm?.toFloat(), isShown && motionMode != MotionMode.OFF)
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val now = System.nanoTime()
+        val dt = if (lastFrameNanos == 0L) 1f / 60f else (now - lastFrameNanos) / 1_000_000_000f
+        lastFrameNanos = now
+        if (motionMode != MotionMode.OFF && isShown && rpmMotion.advance(dt, if (motionMode == MotionMode.REDUCED) 1.65f else 1f)) postInvalidateOnAnimation()
         val w = width.toFloat()
         val h = height.toFloat()
         if (w < 80f || h < 120f) return
@@ -217,7 +232,7 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
             canvas.drawLine(x1, y1, x2, y2, tickPaint)
         }
 
-        val rpmFrac = ((state.rpm ?: 0) / 7000f).coerceIn(0f, 1f)
+        val rpmFrac = (rpmMotion.value / 7000f).coerceIn(0f, 1f)
         if (rpmFrac > 0.01f) {
             val sweep = sweepTotal * rpmFrac
             arcActivePaint.shader = LinearGradient(
@@ -251,7 +266,7 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
                 "ОЖ",
                 state.coolantC?.let { "$it°" } ?: "—",
                 ((state.coolantC ?: 0) / 120f).coerceIn(0f, 1f),
-                (state.coolantC ?: 0) >= 103
+                false
             ),
             Metric(
                 "АКБ",
@@ -271,9 +286,9 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
                 ((state.rangeKm ?: 0) / 700f).coerceIn(0f, 1f),
                 (state.rangeKm ?: 999) <= 80
             )
-        )
+        ).filter { it.value != "—" }
 
-        val colW = (w - padX * 2f) / metrics.size
+        val colW = (w - padX * 2f) / metrics.size.coerceAtLeast(1)
         metrics.forEachIndexed { i, m ->
             val mx = padX + colW * i + colW * 0.5f
             metricValPaint.color = if (m.warn) Color.parseColor("#E89B8F") else Color.parseColor("#F1EEE8")

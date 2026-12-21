@@ -66,7 +66,7 @@ object RawCanC207Decoder {
         ) : Reading
 
         /** 0x19f (CAN1/CAN2): b2 * 0.5 - 40.0 °C (exact +3.5 °C match); b5..b7 BE24 * 0.1 km odometer (120699.1 -> 120701.8 km). */
-        data class OutsideTemp(val tempC: Float, val odometerKm: Float? = null) : Reading
+        data class OutsideTemp(val tempC: Float?, val odometerKm: Float? = null) : Reading
 
         /** 0x203 (CAN1/CAN2, WHEEL_SPEEDS): 4-wheel speed in km/h (0.0375 mph/bit * 1.60934). */
         data class WheelSpeeds(
@@ -173,12 +173,12 @@ object RawCanC207Decoder {
             } else null
 
             0x19f -> if (data.size >= 3) {
-                val temp = Ntg45TelemetrySanitizer.sanitizeOutsideTempC(b(2) * 0.5f - 40.0f) ?: return null
+                val temp = Ntg45TelemetrySanitizer.sanitizeOutsideTempC(b(2) * 0.5f - 40.0f)
                 val odometerKm = if (data.size >= 8) {
                     val rawOdo = (b(5) shl 16) or (b(6) shl 8) or b(7)
-                    if (rawOdo in 0..0xFFFFFE) rawOdo * 0.1f else null
+                    if (rawOdo in 1..0xFFFFFE) rawOdo * 0.1f else null
                 } else null
-                Reading.OutsideTemp(tempC = temp, odometerKm = odometerKm)
+                if (temp == null && odometerKm == null) null else Reading.OutsideTemp(tempC = temp, odometerKm = odometerKm)
             } else null
 
             0x203 -> if (data.size >= 8) {

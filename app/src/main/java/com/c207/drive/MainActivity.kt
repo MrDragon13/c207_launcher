@@ -100,6 +100,19 @@ class MainActivity : AppCompatActivity() {
     private val updateFilePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) verifyAndInstallSelectedApk(uri)
     }
+    private val journalBackupPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && ::boardJournalService.isInitialized) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Восстановить бортжурнал?")
+                .setMessage("История из файла заменит текущую. Перед восстановлением будет сохранена резервная копия текущего журнала.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Восстановить") { _, _ ->
+                    boardJournalService.restoreBackup(uri) { result ->
+                        android.widget.Toast.makeText(this, result.fold({ "Журнал восстановлен" }, { "Ошибка: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }
+    }
     private lateinit var preferredWifi: com.c207.drive.system.PreferredWifiController
     private var preferredWifiStatus = "Открыть Wi-Fi"
     private var refreshQuickBrightness: (() -> Unit)? = null
@@ -120,8 +133,15 @@ class MainActivity : AppCompatActivity() {
                 true
             } else false
         },
+        onRawCanObservation = { frames, wheelTimestamp ->
+            if (!isDestroyed && ::boardJournalService.isInitialized) {
+                val owned = !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream()
+                boardJournalService.setCanStreamOwned(owned)
+                if (owned) boardJournalService.onRawCanBatch(frames, wheelTimestamp)
+            }
+        },
         onHighRateWheelSpeeds = { ws, ts ->
-            if (!isDestroyed && !cockpitStore.state.accSleeping && ::boardJournalService.isInitialized) {
+            if (!isDestroyed && !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream() && ::boardJournalService.isInitialized) {
                 boardJournalService.onHighRateWheelSpeeds(
                     ws.frontLeftKmh, ws.frontRightKmh, ws.rearLeftKmh, ws.rearRightKmh, ts
                 )
@@ -574,6 +594,7 @@ class MainActivity : AppCompatActivity() {
                 settings = settings.copy(motionMode = state.motionMode)
                 settingsStore.save(settings)
             }
+            if (modeChanged && ::miniCockpitWidget.isInitialized) miniCockpitWidget.motionMode = state.motionMode
             if (modeChanged && state.motionMode == MotionMode.OFF) {
                 motion.cancelAll()
                 veilOverlay.hideAllImmediate()
@@ -1062,7 +1083,9 @@ class MainActivity : AppCompatActivity() {
         tvZone3TripFooter = findViewById(R.id.tvZone3TripFooter)
         tvZone3TripFooter.setOnClickListener {
             if (::boardJournalOverlay.isInitialized) {
+                commandRouter.dispatch(CockpitCommand.OpenVehicleCenter)
                 boardJournalOverlay.show(com.c207.drive.journal.BoardJournalOverlay.Tab.CURRENT)
+                setPanelEntryFocus(cockpitStore.state, boardJournalOverlay.rootView as? ViewGroup)
             }
         }
         tvZone3Gear = findViewById(R.id.tvZone3Gear)
@@ -1207,7 +1230,8 @@ class MainActivity : AppCompatActivity() {
         boardJournalOverlay = com.c207.drive.journal.BoardJournalOverlay(
             context = this,
             service = boardJournalService,
-            onClose = {}
+            onRestoreBackup = { journalBackupPicker.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+            onClose = { syncOverlayViews() }
         )
         (vehicleCenterPanel.parent as? android.view.ViewGroup)?.addView(
             boardJournalOverlay.rootView,
@@ -1517,12 +1541,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleCockpitBack(): Boolean {
-        if (::boardJournalOverlay.isInitialized && boardJournalOverlay.isVisible()) {
-            boardJournalOverlay.hide()
-            return true
-        }
         val state = cockpitStore.state
         if (state.windowChangesSuspended || waitingForDisplayReturn) return false
+        if (::boardJournalOverlay.isInitialized && boardJournalOverlay.isVisible()) {
+            boardJournalOverlay.hide()
+            syncOverlayViews()
+            return true
+        }
         if (nightDriveVisible) {
             hideTransientFullscreenOverlays(animate = true)
             return true
@@ -1928,7 +1953,10 @@ class MainActivity : AppCompatActivity() {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
         findViewById<View>(R.id.btnOpenBoardJournal)?.setOnClickListener {
-            if (::boardJournalOverlay.isInitialized) boardJournalOverlay.show()
+            if (::boardJournalOverlay.isInitialized) {
+                boardJournalOverlay.show()
+                setPanelEntryFocus(cockpitStore.state, boardJournalOverlay.rootView as? ViewGroup)
+            }
         }
         nightDriveOverlay.setOnClickListener {
             hideTransientFullscreenOverlays(animate = true)
@@ -3123,7 +3151,7 @@ class MainActivity : AppCompatActivity() {
         ShellPanel.APPLICATIONS -> startMenuPanel
         ShellPanel.SCENE_PICKER -> scenePickerPanel
         ShellPanel.ZONE_ACTIONS -> zoneActionsPanel
-        ShellPanel.VEHICLE_CENTER -> vehicleCenterPanel
+        ShellPanel.VEHICLE_CENTER -> if (::boardJournalOverlay.isInitialized && boardJournalOverlay.isVisible()) boardJournalOverlay.rootView else vehicleCenterPanel
         ShellPanel.QUICK_CONTROLS -> quickControlsPanel
         ShellPanel.SETTINGS -> settingsV3Panel
         ShellPanel.DIAGNOSTICS -> diagnosticsPanel
@@ -3157,6 +3185,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncOverlayViews(state: ShellStateV3 = cockpitStore.state) {
         val p = state.activePanel
+        if (::boardJournalOverlay.isInitialized && boardJournalOverlay.isVisible() &&
+            (p != ShellPanel.VEHICLE_CENTER || state.windowChangesSuspended || state.accSleeping || waitingForDisplayReturn)) {
+            boardJournalOverlay.hide()
+        }
         val justClosedPanel = p == ShellPanel.NONE && renderedPanel != ShellPanel.NONE
         val justFinishedTransition = p == ShellPanel.NONE && renderedTransitionActive &&
             !state.isSceneTransitionActive
@@ -4415,14 +4447,14 @@ class MainActivity : AppCompatActivity() {
 
         // Feed the new Mini Performance Cockpit + Context-Adaptive Home Widget
         if (::miniCockpitWidget.isInitialized) {
+            miniCockpitWidget.motionMode = cockpitStore.state.motionMode
             val topAlert = when {
                 status.driverDoorOpen == true -> "ВОД. ДВЕРЬ" to 3
                 status.passengerDoorOpen == true -> "ПАСС. ДВЕРЬ" to 3
                 status.trunkOpen == true -> "БАГАЖНИК" to 3
                 status.hoodOpen == true -> "КАПОТ" to 3
                 status.seatbeltAlert == true -> "РЕМЕНЬ" to 2
-                (status.coolantTempC ?: 0) >= 103 -> "ПЕРЕГРЕВ ОЖ" to 3
-                status.outsideTempC != null && status.outsideTempC <= 3f -> "ГОЛОЛЁД" to 2
+                status.outsideTempC != null && status.outsideTempC <= 3f -> "РИСК ЛЬДА" to 2
                 status.parkGear == true -> "РУЧНИК" to 1
                 else -> null
             }
@@ -4430,13 +4462,13 @@ class MainActivity : AppCompatActivity() {
                 com.c207.drive.ui.MiniCockpitWidgetView.State(
                     speedKmh = shownSpeed,
                     rpm = shownRpm,
-                    gear = gearTxtShort,
+                    gear = status.gearLabel ?: "—",
                     coolantC = status.coolantTempC,
                     outsideTempC = status.outsideTempC,
                     batteryV = status.batteryVoltage,
                     fuelPct = status.fuelPercent,
                     rangeKm = status.rangeKm,
-                    isParked = gearTxtShort == "P" || status.parkGear == true || (shownSpeed ?: 0) == 0,
+                    isParked = status.gearLabel == "P",
                     isFrost = status.outsideTempC != null && status.outsideTempC <= 3f,
                     alertText = topAlert?.first,
                     alertLevel = topAlert?.second ?: 0
@@ -4445,8 +4477,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (::tvZone3TripFooter.isInitialized) {
             val odoStr = status.odometerKm?.let { "%,.0f км".format(java.util.Locale.US, it).replace(',', ' ') }
-            val tripStr = status.tripDistanceKm?.let { "%.1f км".format(java.util.Locale.US, it) }
-            val l100Str = status.avgConsumptionL100?.let { "%.1f л/100".format(java.util.Locale.US, it) }
+            val current = if (::boardJournalService.isInitialized) boardJournalService.currentSnapshot().currentTrip else null
+            val tripStr = current?.distanceKm?.let { "%.1f км".format(java.util.Locale.US, it) }
+            val l100Str = current?.avgL100?.let { "~%.1f л/100".format(java.util.Locale.US, it) }
             val parts = listOfNotNull(odoStr, tripStr?.let { "Поездка $it" }, l100Str)
             tvZone3TripFooter.text = if (parts.isNotEmpty()) "${parts.joinToString("  ·  ")}   ▸" else "БОРТЖУРНАЛ   ▸"
         }

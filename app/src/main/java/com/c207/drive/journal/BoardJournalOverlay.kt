@@ -27,6 +27,7 @@ import java.util.Locale
 class BoardJournalOverlay(
     private val context: Context,
     private val service: BoardJournalService,
+    private val onRestoreBackup: () -> Unit = {},
     private val onClose: () -> Unit
 ) {
     enum class Tab(val title: String) {
@@ -58,12 +59,34 @@ class BoardJournalOverlay(
     private val tabButtons = LinkedHashMap<Tab, TextView>()
     private lateinit var contentContainer: LinearLayout
     private lateinit var headerSubtitle: TextView
+    private var renderedSnapshot: JournalSummarySnapshot? = null
+    private var renderedTab: Tab? = null
 
     val rootView: View = buildRoot()
 
     private val snapshotListener: (JournalSummarySnapshot) -> Unit = { snap ->
         latestSnapshot = snap
-        if (rootView.visibility == View.VISIBLE) renderCurrentTab()
+        if (rootView.visibility == View.VISIBLE) {
+            if (needsRender(snap)) renderCurrentTab()
+            else {
+                updateHeader(snap)
+                if (currentTab == Tab.CURRENT) updateCurrentLive(snap)
+                if (currentTab == Tab.ACCEL) updateAccelLive(snap.accelLive)
+            }
+        }
+    }
+
+    private fun needsRender(s: JournalSummarySnapshot): Boolean {
+        val old = renderedSnapshot ?: return true
+        return when (currentTab) {
+            Tab.CURRENT -> (old.currentTrip == null) != (s.currentTrip == null) || old.smartJourney.active != s.smartJourney.active
+            Tab.ACCEL -> old.recentRuns != s.recentRuns || old.passiveAccelEnabled != s.passiveAccelEnabled
+            Tab.OVERVIEW -> old.tripCount != s.tripCount || old.regression != s.regression || old.battery != s.battery || old.thermal != s.thermal || old.entries != s.entries || old.allStats != s.allStats
+            Tab.TRIPS -> old.recentTrips != s.recentTrips || old.entries != s.entries
+            Tab.REFUELS -> old.recentRefuels != s.recentRefuels
+            Tab.DIAGNOSTICS -> old.recentCranks != s.recentCranks || old.recentWarmups != s.recentWarmups || old.recentParking != s.recentParking || old.tires != s.tires
+            Tab.SERVICE -> old.entries != s.entries || old.serviceItems != s.serviceItems
+        }
     }
 
     fun show(initialTab: Tab = currentTab) {
@@ -73,6 +96,7 @@ class BoardJournalOverlay(
         service.requestRefresh()
         updateTabStyles()
         renderCurrentTab()
+        rootView.requestFocus()
     }
 
     fun hide() {
@@ -88,9 +112,9 @@ class BoardJournalOverlay(
         val base = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(
-                Color.parseColor("#FA151412"),
-                Color.parseColor("#FA101113"),
-                Color.parseColor("#FC0D0E10")
+                Color.parseColor("#FF151412"),
+                Color.parseColor("#FF101113"),
+                Color.parseColor("#FF0D0E10")
             )
         )
         val glow = GradientDrawable().apply {
@@ -199,6 +223,17 @@ class BoardJournalOverlay(
         titleCol.addView(headerSubtitle)
         header.addView(titleCol)
 
+        header.addView(TextView(context).apply {
+            text = "Метка события"
+            setTextColor(accent)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            background = glassButtonBg()
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(200, 56).apply { marginEnd = 16 }
+            setOnClickListener { service.addEventMarker(); Toast.makeText(context, "Метка добавлена", Toast.LENGTH_SHORT).show() }
+        })
+
         val closeBtn = TextView(context).apply {
             text = "✕"
             setTextColor(textPrimary)
@@ -277,15 +312,11 @@ class BoardJournalOverlay(
 
     private fun renderCurrentTab() {
         val s = latestSnapshot
-        headerSubtitle.text = buildString {
-            append("Одометр ")
-            append(s.odometerKm?.let { String.format(Locale.US, "%.1f км", it) } ?: "—")
-            append("   ·   Бак ")
-            append(s.fuelLiters?.let { "$it / 66 л" } ?: "—")
-            append("   ·   Моточасы ")
-            append(String.format(Locale.US, "%.1f ч", s.engineHours))
-            if (s.winterAlertActive) append("   ·   ❄ Гололёд ≤ +3 °C")
-        }
+        renderedSnapshot = s
+        val scroll = contentContainer.parent as? ScrollView
+        val oldScroll = if (renderedTab == currentTab) scroll?.scrollY ?: 0 else 0
+        renderedTab = currentTab
+        updateHeader(s)
 
         contentContainer.removeAllViews()
         when (currentTab) {
@@ -296,6 +327,52 @@ class BoardJournalOverlay(
             Tab.DIAGNOSTICS -> renderDiagnostics(s)
             Tab.ACCEL -> renderAccel(s)
             Tab.SERVICE -> renderService(s)
+        }
+        scroll?.post { scroll.scrollTo(0, oldScroll) }
+    }
+
+    private fun updateHeader(s: JournalSummarySnapshot) {
+        val subtitle = buildString {
+            append("Одометр ")
+            append(s.odometerKm?.let { String.format(Locale.US, "%.1f км", it) } ?: "—")
+            append("   ·   Бак ")
+            append(s.fuelLiters?.let { "$it / 66 л" } ?: "—")
+            append("   ·   Моточасы ")
+            append(String.format(Locale.US, "%.1f ч", s.engineHours))
+            if (s.winterAlertActive) append("   ·   ❄ Возможен гололёд")
+        }
+        if (headerSubtitle.text.toString() != subtitle) headerSubtitle.text = subtitle
+    }
+
+    private fun updateKpi(label: String, value: String, sub: String) {
+        contentContainer.findViewWithTag<TextView>("$label.value")?.let { if (it.text.toString() != value) it.text = value }
+        contentContainer.findViewWithTag<TextView>("$label.sub")?.let { if (it.text.toString() != sub) it.text = sub }
+    }
+
+    private fun updateAccelLive(live: LiveAccelState) {
+        updateKpi("ФАЗА", live.phase.name, live.statusText)
+        updateKpi("СКОРОСТЬ", String.format(Locale.US, "%.1f км/ч", live.speedKmh), String.format(Locale.US, "Время %.2f с", live.elapsedMs / 1000f))
+        updateKpi("РЕКОРД 0–100", live.personalBest0To100Ms?.let { String.format(Locale.US, "%.2f с", it / 1000f) } ?: "—", if (live.wheelSlip) "Обнаружена пробуксовка" else "Без зафиксированной пробуксовки")
+        contentContainer.findViewWithTag<GMeterView>("accel.g")?.setG(live.currentG, live.peakG)
+    }
+
+    private fun updateCurrentLive(snapshot: JournalSummarySnapshot) {
+        if (currentMode == CurrentMode.FROM_START) {
+            val t = snapshot.currentTrip ?: snapshot.recentTrips.firstOrNull() ?: return
+            updateKpi("ДИСТАНЦИЯ", String.format(Locale.US, "%.2f км", t.distanceKm), if (snapshot.currentTrip != null) "От текущего пуска" else "Последняя поездка")
+            updateKpi("ВРЕМЯ", "${t.durationSec / 60} мин ${t.durationSec % 60} с", "В пути: ${t.movingSec / 60} мин · ХХ: ${t.idleSec / 60} мин")
+            updateKpi("РАСХОД", t.avgL100?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—", String.format(Locale.US, "Потрачено ~%.1f л", t.fuelUsedL))
+            updateKpi("МАКС. СКОРОСТЬ", t.maxSpeedKmh?.let { String.format(Locale.US, "%.0f км/ч", it) } ?: "—", t.avgSpeedKmh?.let { String.format(Locale.US, "Средняя %.0f км/ч", it) } ?: "")
+            contentContainer.findViewWithTag<SpeedProfileBarView>("trip.speed")?.setBins(t.speedBins)
+            contentContainer.findViewWithTag<TextView>("trip.details")?.text = String.format(Locale.US, "Резких ускорений: %d · Торможений: %d · Пробуксовок: %d · Холодный пробег: %.1f км", t.hardAccelCount, t.hardBrakeCount, t.wheelSlipCount, t.coldDriveKm)
+        } else {
+            val j = snapshot.smartJourney
+            if (!j.active) return
+            val minutes = j.drivingSec / 60
+            updateKpi("ОБЩАЯ ДИСТАНЦИЯ", String.format(Locale.US, "%.1f км", j.distanceKm), "Отрезков: ${j.segmentCount}")
+            updateKpi("ВРЕМЯ В ПУТИ", "${minutes / 60} ч ${minutes % 60} м", "Остановки: ${j.stopCount} (${j.stopSec / 60} мин)")
+            updateKpi("ОБЩИЙ РАСХОД", j.avgL100?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—", String.format(Locale.US, "Сожжено ~%.1f л", j.fuelUsedL))
+            updateKpi("МАКС. СКОРОСТЬ", j.maxSpeedKmh?.let { String.format(Locale.US, "%.0f км/ч", it) } ?: "—", j.startedAtMs?.let { "Старт: ${dateFmt.format(Date(it))}" } ?: "")
         }
     }
 
@@ -337,7 +414,7 @@ class BoardJournalOverlay(
         contentContainer.addView(switchRow)
 
         if (currentMode == CurrentMode.FROM_START) {
-            val t = s.currentTrip
+            val t = s.currentTrip ?: s.recentTrips.firstOrNull()
             if (t == null) {
                 val empty = sectionCard("С последнего запуска двигателя", strong = true)
                 empty.addView(bodyText("Двигатель не запущен или данные CAN1 ещё не поступили.", textSecondary))
@@ -346,7 +423,7 @@ class BoardJournalOverlay(
                 return
             }
             val row1 = hRow()
-            row1.addView(kpiCard("ДИСТАНЦИЯ", String.format(Locale.US, "%.2f км", t.distanceKm), "От текущего пуска", strong = true))
+            row1.addView(kpiCard("ДИСТАНЦИЯ", String.format(Locale.US, "%.2f км", t.distanceKm), if (s.currentTrip != null) "От текущего пуска" else "Последняя поездка", strong = true))
             row1.addView(kpiCard("ВРЕМЯ", "${t.durationSec / 60} мин ${t.durationSec % 60} с", "В пути: ${t.movingSec / 60} мин · ХХ: ${t.idleSec / 60} мин"))
             row1.addView(kpiCard("РАСХОД", t.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—", String.format(Locale.US, "Потрачено %.1f л", t.fuelUsedL)))
             row1.addView(kpiCard("МАКС. СКОРОСТЬ", t.maxSpeedKmh?.let { String.format(Locale.US, "%.0f км/ч", it) } ?: "—", t.avgSpeedKmh?.let { String.format(Locale.US, "Средняя %.0f км/ч", it) } ?: "", last = true))
@@ -354,6 +431,7 @@ class BoardJournalOverlay(
 
             val detail = sectionCard("Профиль скорости и стиль")
             detail.addView(SpeedProfileBarView(context).apply {
+                tag = "trip.speed"
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 72)
                 setBins(t.speedBins)
             })
@@ -365,7 +443,7 @@ class BoardJournalOverlay(
                     t.hardAccelCount, t.hardBrakeCount, t.wheelSlipCount, t.coldDriveKm
                 ),
                 textSecondary
-            ))
+            ).apply { tag = "trip.details" })
             contentContainer.addView(detail)
         } else {
             val j = s.smartJourney
@@ -398,9 +476,10 @@ class BoardJournalOverlay(
     private fun renderOverview(s: JournalSummarySnapshot) {
         val row1 = hRow()
         row1.addView(kpiCard("ПРОБЕГ В ЖУРНАЛЕ", String.format(Locale.US, "%.1f км", s.totalDistanceKm), "${s.tripCount} поездок · ср. ${String.format(Locale.US, "%.1f км", s.avgTripKm)}", strong = true))
-        row1.addView(kpiCard("СРЕДНИЙ РАСХОД", s.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—", s.costPerKm?.let { String.format(Locale.US, "%.1f ₽/км", it) } ?: "Укажите цену топлива"))
-        row1.addView(kpiCard("АКБ · ПРОГНОЗ 0 °C", s.battery.projected0cCrankV?.let { String.format(Locale.US, "%.2f В", it) } ?: "—", s.battery.warning ?: "Пуск в норме", valueColor = if (s.battery.warning != null) statusWarn else statusOk))
-        row1.addView(kpiCard("ASSYST · МАСЛО", String.format(Locale.US, "×%.2f", s.assystOilFactor), s.thermal.warning ?: "Коэффициент износа", last = true))
+        row1.addView(kpiCard("СРЕДНИЙ РАСХОД", s.avgL100?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—", s.costPerKm?.let { String.format(Locale.US, "Учтено %.1f ₽/км", it) } ?: "Накопление данных"))
+        row1.addView(kpiCard("АКБ · ПРОГНОЗ 0 °C", s.battery.projected0cCrankV?.let { String.format(Locale.US, "%.2f В", it) } ?: "—", s.battery.warning ?: "Накопление данных", valueColor = if (s.battery.warning != null) statusWarn else textPrimary))
+        val oilTracked = s.serviceItems.any { it.useAssyst && it.lastDateMs != null }
+        row1.addView(kpiCard("МАСЛО · ОЦЕНКА", if (oilTracked) String.format(Locale.US, "×%.2f", s.assystOilFactor) else "—", if (oilTracked) "Расчётный коэффициент износа" else "Укажите последнее ТО", last = true))
         contentContainer.addView(row1)
 
         val row2 = hRow()
@@ -416,10 +495,24 @@ class BoardJournalOverlay(
         if (s.clusters.isNotEmpty()) {
             s.clusters.take(4).forEach { c ->
                 regCard.addView(hairlineDivider())
-                regCard.addView(bodyText("• ${c.label}: ${c.tripCount} поездок · ср. ${c.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—"}"))
+                val duration = c.avgDurationSec?.let { "%.0f мин".format(Locale.US, it / 60f) } ?: "—"
+                val winter = c.winterL100?.let { "%.1f".format(Locale.US, it) } ?: "—"
+                val summer = c.summerL100?.let { "%.1f".format(Locale.US, it) } ?: "—"
+                regCard.addView(bodyText("${c.label} · ${c.tripCount} поездок · $duration · ср. ${c.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—"}\nРасход при ≤5 °C: $winter · при ≥15 °C: $summer").apply {
+                    isFocusable = true; setOnClickListener { showRouteHistory(c) }
+                })
             }
         }
         contentContainer.addView(regCard)
+
+        val costs = sectionCard("Учтённые расходы на автомобиль")
+        listOf("30 дней" to s.monthStats, "365 дней" to s.yearStats, "Вся история" to s.allStats).forEach { (period, stats) ->
+            costs.addView(bodyText(String.format(Locale.US,
+                "%s · %.0f км · топливо %.0f ₽ · ТО %.0f ₽ · прочее %.0f ₽ · всего %.0f ₽%s",
+                period, stats.distanceKm, stats.fuelCost, stats.serviceCost, stats.otherCost, stats.totalCost,
+                stats.costPerKm?.let { String.format(Locale.US, " · %.1f ₽/км", it) } ?: "")))
+        }
+        contentContainer.addView(costs)
 
         val exportRow = hRow(bottomMargin = 2)
         val formats = JournalExporter.Format.values()
@@ -427,7 +520,12 @@ class BoardJournalOverlay(
             exportRow.addView(actionButton("Экспорт ${fmt.name}", primary = fmt == JournalExporter.Format.PDF, last = idx == formats.lastIndex) {
                 service.exportDossier(fmt) { res ->
                     res.onSuccess {
-                        Toast.makeText(context, "Сохранено: ${it.name}", Toast.LENGTH_LONG).show()
+                        shareFile(it, when (fmt) {
+                            JournalExporter.Format.CSV -> "text/csv"
+                            JournalExporter.Format.JSON -> "application/json"
+                            JournalExporter.Format.HTML -> "text/html"
+                            JournalExporter.Format.PDF -> "application/pdf"
+                        })
                     }.onFailure {
                         Toast.makeText(context, "Ошибка экспорта: ${it.message}", Toast.LENGTH_LONG).show()
                     }
@@ -435,6 +533,23 @@ class BoardJournalOverlay(
             })
         }
         contentContainer.addView(exportRow)
+        val backupRow = hRow()
+        backupRow.addView(actionButton("Резервная копия") { service.exportBackup { result -> result.onSuccess { shareFile(it, "application/json") }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() } } })
+        backupRow.addView(actionButton("Восстановить журнал", last = true) { onRestoreBackup() })
+        contentContainer.addView(backupRow)
+    }
+
+    private fun shareFile(file: java.io.File, mimeType: String) {
+        val result = runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, "Сохранить или отправить файл"))
+        }
+        result.onFailure { Toast.makeText(context, "Сохранено: ${file.absolutePath}", Toast.LENGTH_LONG).show() }
     }
 
     private fun renderTrips(s: JournalSummarySnapshot) {
@@ -450,7 +565,7 @@ class BoardJournalOverlay(
                     dateFmt.format(Date(t.startedAtMs)),
                     t.distanceKm,
                     t.durationSec / 60,
-                    t.avgL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—",
+                    t.avgL100?.takeIf { t.calculationVersion >= 2 }?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—",
                     t.outsideTempAvgC?.let { String.format(Locale.US, "%+.0f°C", it) } ?: "—",
                     t.hardAccelCount,
                     t.hardBrakeCount,
@@ -460,15 +575,27 @@ class BoardJournalOverlay(
             }
         }
         contentContainer.addView(listCard)
+        if (s.clusters.isNotEmpty()) {
+            val routes = sectionCard("Повторяющиеся маршруты")
+            s.clusters.forEach { cluster -> routes.addView(actionButton("${cluster.label} · ${cluster.tripCount} поездок · сравнить", compact = true, last = true) { showRouteHistory(cluster) }) }
+            contentContainer.addView(routes)
+        }
+        val journeys = s.entries.filter { it.category == "journey" }
+        if (journeys.isNotEmpty()) {
+            val archive = sectionCard("Завершённые умные поездки")
+            journeys.forEach { archive.addView(bodyText("${dateFmt.format(Date(it.timestampMs))} · ${it.title}\n${it.details.orEmpty()}")) }
+            contentContainer.addView(archive)
+        }
     }
 
     private fun renderRefuels(s: JournalSummarySnapshot) {
         val fuelPts = s.recentRefuels.reversed().mapNotNull { r ->
-            r.tankL100?.let { l ->
+            r.tankL100?.takeIf { r.calculationVersion >= 2 }?.let { l ->
                 ChartPoint(
                     value = l,
                     label = dateFmt.format(Date(r.timestampMs)),
-                    sub = String.format(Locale.US, "%.1f км · +%d л", r.odometerKm, r.litersAdded)
+                    sub = String.format(Locale.US, "%.1f км · +%d л", r.odometerKm, r.litersAdded),
+                    timestampMs = r.timestampMs
                 )
             }
         }
@@ -496,7 +623,7 @@ class BoardJournalOverlay(
                         "%s · %.1f км · +%d л (%d→%d) · %s · %s",
                         dateFmt.format(Date(r.timestampMs)),
                         r.odometerKm, r.litersAdded, r.litersBefore, r.litersAfter,
-                        r.tankL100?.let { String.format(Locale.US, "%.1f л/100", it) } ?: "—",
+                        r.tankL100?.takeIf { r.calculationVersion >= 2 }?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—",
                         r.totalCost?.let { String.format(Locale.US, "%.0f ₽", it) } ?: "цена не задана"
                     )
                     setTextColor(textPrimary)
@@ -504,6 +631,7 @@ class BoardJournalOverlay(
                     fontFeatureSettings = "tnum"
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
+                row.addView(actionButton("Литры", compact = true) { promptRefuelCorrection(r) })
                 row.addView(actionButton("Цена ₽/л", compact = true, last = true) { promptRefuelPrice(r) })
                 card.addView(row)
             }
@@ -517,7 +645,8 @@ class BoardJournalOverlay(
                 ChartPoint(
                     value = v,
                     label = dateFmt.format(Date(c.timestampMs)),
-                    sub = c.outsideTempC?.let { String.format(Locale.US, "%+.1f °C", it) } ?: ""
+                    sub = c.outsideTempC?.let { String.format(Locale.US, "%+.1f °C", it) } ?: "",
+                    timestampMs = c.timestampMs
                 )
             }
         }
@@ -526,7 +655,8 @@ class BoardJournalOverlay(
                 ChartPoint(
                     value = sec.toFloat(),
                     label = dateFmt.format(Date(w.timestampMs)),
-                    sub = w.outsideTempC?.let { String.format(Locale.US, "старт %d °C · улица %+.0f °C", w.startCoolantC, it) } ?: "старт ${w.startCoolantC} °C"
+                    sub = w.outsideTempC?.let { String.format(Locale.US, "старт %d °C · улица %+.0f °C", w.startCoolantC, it) } ?: "старт ${w.startCoolantC} °C",
+                    timestampMs = w.timestampMs
                 )
             }
         }
@@ -535,7 +665,8 @@ class BoardJournalOverlay(
                 ChartPoint(
                     value = d,
                     label = dateFmt.format(Date(p.parkedAtMs)),
-                    sub = p.durationHours?.let { String.format(Locale.US, "стоянка %.1f ч", it) } ?: ""
+                    sub = p.durationHours?.let { String.format(Locale.US, "стоянка %.1f ч", it) } ?: "",
+                    timestampMs = p.parkedAtMs
                 )
             }
         }
@@ -567,14 +698,14 @@ class BoardJournalOverlay(
         thermCard.addView(bodyText("Медиана: ${s.thermal.steadyCoolantMedianC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—"}", if (s.thermal.warning != null) statusWarn else textSecondary))
         charts.addView(thermCard)
 
-        val drainCard = sectionCard("Саморазряд (мВ/ч) · тап").apply {
+        val drainCard = sectionCard("Изменение напряжения (мВ/ч) · тап").apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         drainCard.addView(SparklineView(context).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 140)
             setPoints(drainPts, " мВ/ч", statusWarn)
             isClickable = true
-            setOnClickListener { showInteractiveChartDialog("Саморазряд АКБ на стоянке", drainPts, " мВ/ч", statusWarn) }
+            setOnClickListener { showInteractiveChartDialog("Изменение напряжения на стоянке", drainPts, " мВ/ч", statusWarn) }
         })
         drainCard.addView(hairlineDivider())
         drainCard.addView(bodyText("Последний: ${s.battery.lastDrainMvPerHour?.let { String.format(Locale.US, "%.0f мВ/ч", it) } ?: "—"}", textSecondary))
@@ -584,26 +715,39 @@ class BoardJournalOverlay(
         val tireCard = sectionCard("Косвенный TPMS · по датчикам 0x203")
         val t = s.tires
         tireCard.addView(bodyText(
-            if (t.calibrated) {
+            if (t.calibrated && t.sampleCount >= 20) {
                 String.format(
                     Locale.US,
                     "FL %+.2f%% · FR %+.2f%% · RL %+.2f%% · RR %+.2f%% · GPS-корр.: %s",
                     t.driftFlPct, t.driftFrPct, t.driftRlPct, t.driftRrPct,
                     t.gpsSpeedRatio?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
                 )
+            } else if (t.calibrated) {
+                "Калибровка сохранена · накопление новых наблюдений (${t.sampleCount})"
             } else {
                 "Базовая калибровка не выполнена (накоплено ${t.sampleCount} выборок). Прокатитесь ровно >40 км/ч и нажмите «Калибровать»."
             },
             textSecondary
         ))
         if (t.alertWheel != null) {
-            tireCard.addView(bodyText("⚠ Подозрение на падение давления: ${t.alertWheel}", statusDanger))
+            tireCard.addView(bodyText("⚠ Изменение относительной скорости колеса: ${t.alertWheel}", statusWarn))
         }
         tireCard.addView(actionButton("Калибровать шины", compact = true, primary = true, last = true) {
-            service.calibrateTpms()
-            Toast.makeText(context, "Запрос калибровки шин отправлен", Toast.LENGTH_SHORT).show()
+            service.calibrateTpms { saved ->
+                Toast.makeText(context, if (saved) "Калибровка сохранена" else "Недостаточно данных. Нужно накопить 500 наблюдений на прямой", Toast.LENGTH_LONG).show()
+            }
         })
         contentContainer.addView(tireCard)
+        if (s.wheelHistory.isNotEmpty()) {
+            val wear = sectionCard("Отношение скоростей осей по пробегу")
+            val points = s.wheelHistory.reversed().map { ChartPoint(it.frontRearRatio, "${it.odometerKm.toInt()} км", "${it.sampleCount} наблюдений", it.timestampMs) }
+            wear.addView(SparklineView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 135)
+                setPoints(points, "", accent)
+                isClickable = true; setOnClickListener { showInteractiveChartDialog("Отношение скоростей передней и задней осей", points, "", accent) }
+            })
+            contentContainer.addView(wear)
+        }
     }
 
     private fun renderAccel(s: JournalSummarySnapshot) {
@@ -616,6 +760,7 @@ class BoardJournalOverlay(
         hero.addView(topRow)
 
         hero.addView(GMeterView(context).apply {
+            tag = "accel.g"
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 88).apply { topMargin = 4; bottomMargin = 10 }
             setG(live.currentG, live.peakG)
         })
@@ -624,6 +769,9 @@ class BoardJournalOverlay(
         btnRow.addView(actionButton("Подготовить замер 0–100", primary = true) { service.armAccelTimer() })
         btnRow.addView(actionButton("Отмена", last = true) { service.cancelAccelTimer() })
         hero.addView(btnRow)
+        hero.addView(actionButton("Автозамер: ${if (s.passiveAccelEnabled) "включён" else "выключен"}", compact = true, last = true) {
+            service.setPassiveAcceleration(!s.passiveAccelEnabled)
+        })
         contentContainer.addView(hero)
 
         val hist = sectionCard("История замеров (${s.recentRuns.size})")
@@ -643,7 +791,7 @@ class BoardJournalOverlay(
                     dateFmt.format(Date(a.timestampMs)),
                     a.runType, a.durationMs / 1000f, a.peakG ?: 0f,
                     splits.ifEmpty { "—" },
-                    if (a.isValid) "OK" else "invalid"
+                    if (a.trace.isEmpty()) "старая запись" else if (a.isValid) "OK" else "неполный"
                 )).apply {
                     isClickable = true
                     setOnClickListener { showAccelCurveDialog(a) }
@@ -654,17 +802,24 @@ class BoardJournalOverlay(
     }
 
     private fun renderService(s: JournalSummarySnapshot) {
-        val svcCard = sectionCard("Регламент ТО и ASSYST (${s.serviceItems.size})")
+        val svcCard = sectionCard("Регламент ТО · расчётный интервал (${s.serviceItems.size})")
         s.serviceItems.forEachIndexed { idx, item ->
             if (idx > 0) svcCard.addView(hairlineDivider())
-            val remKm = AssystOilEstimator.remainingEffectiveKm(item, s.odometerKm, s.assystOilFactor)
+            val remKm = AssystOilEstimator.remainingWithRecordedWear(item, s.odometerKm, s.oilExtraWearKm)
             val row = hRow(bottomMargin = 2)
             row.addView(TextView(context).apply {
                 text = buildString {
                     append(item.name)
                     if (remKm != null) append(String.format(Locale.US, "  ·  осталось %.0f км", remKm))
                     else if (item.intervalKm != null) append(String.format(Locale.US, "  ·  интервал %.0f км", item.intervalKm))
-                    if (item.useAssyst) append(String.format(Locale.US, " (ASSYST ×%.2f)", s.assystOilFactor))
+                    if (item.useAssyst) append(String.format(Locale.US, " (оценка ×%.2f)", s.assystOilFactor))
+                    if (item.lastDateMs != null && item.intervalDays != null) {
+                        val remaining = item.intervalDays - ((System.currentTimeMillis() - item.lastDateMs) / 86_400_000L).toInt()
+                        append(" · ${remaining.coerceAtLeast(0)} дн.")
+                    }
+                    if (item.lastEngineHours != null && item.intervalHours != null) {
+                        append(String.format(Locale.US, " · %.0f ч", (item.intervalHours - (s.engineHours - item.lastEngineHours)).coerceAtLeast(0f)))
+                    }
                 }
                 setTextColor(if ((remKm ?: 9999f) < 500f) statusWarn else textPrimary)
                 textSize = 14f
@@ -676,8 +831,15 @@ class BoardJournalOverlay(
         }
         contentContainer.addView(svcCard)
 
+        s.serviceComparison?.let {
+            val comparison = sectionCard("Наблюдения до и после обслуживания")
+            comparison.addView(bodyText(it, textSecondary))
+            contentContainer.addView(comparison)
+        }
+
         val notesCard = sectionCard("Журнал событий, аномалий и заметок (${s.entries.size})")
         notesCard.addView(actionButton("+ Добавить заметку / расход", compact = true, primary = true, last = true) { promptAddNote() })
+        notesCard.addView(actionButton("Метка текущего состояния автомобиля", compact = true, last = true) { service.addEventMarker() })
         s.entries.take(25).forEach { e ->
             notesCard.addView(hairlineDivider())
             notesCard.addView(bodyText(
@@ -728,6 +890,19 @@ class BoardJournalOverlay(
         dlg.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.86f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
+    private fun showRouteHistory(cluster: RouteCluster) {
+        service.loadRouteHistory(cluster.id) { trips ->
+            if (!isVisible()) return@loadRouteHistory
+            val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(30, 20, 30, 20); background = cockpitBackdrop() }
+            box.addView(bodyText("${cluster.label} · ${trips.size} поездок", accent))
+            val timePoints = trips.reversed().map { ChartPoint(it.durationSec / 60f, dateFmt.format(Date(it.startedAtMs)), "${it.distanceKm} км", it.startedAtMs) }
+            val fuelPoints = trips.reversed().mapNotNull { trip -> trip.avgL100?.takeIf { trip.calculationVersion >= 2 }?.let { ChartPoint(it, dateFmt.format(Date(trip.startedAtMs)), "${trip.outsideTempAvgC ?: "—"} °C", trip.startedAtMs) } }
+            box.addView(actionButton("Сравнить время поездки", last = true) { showInteractiveChartDialog("${cluster.label} · время", timePoints, " мин", accent) })
+            box.addView(actionButton("Сравнить расход", last = true) { showInteractiveChartDialog("${cluster.label} · расход", fuelPoints, " л/100", accent) })
+            AlertDialog.Builder(context).setView(box).setPositiveButton("Закрыть", null).show()
+        }
+    }
+
     private fun showAccelCurveDialog(run: AccelRun) {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -742,7 +917,7 @@ class BoardJournalOverlay(
             fontFeatureSettings = "tnum"
         })
         box.addView(TextView(context).apply {
-            text = "${dateFmt.format(Date(run.timestampMs))} · ${if (run.wheelSlip) "Обнаружена пробуксовка RWD" else "Чистый старт"} · ${if (run.isValid) "Валидный" else "Пропуск CAN"}"
+            text = "${dateFmt.format(Date(run.timestampMs))} · ${if (run.wheelSlip) "Обнаружена пробуксовка RWD" else "Без зафиксированной пробуксовки"} · ${if (run.isValid) "Валидный" else "Неполные данные"} · ${if (run.trace.isEmpty()) "Схема отсечек" else "Измеренная скорость"}"
             setTextColor(textSecondary)
             textSize = 13f
             setPadding(0, 4, 0, 12)
@@ -774,6 +949,27 @@ class BoardJournalOverlay(
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    private fun promptRefuelCorrection(r: RefuelRecord) {
+        val input = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(r.litersAdded.toString())
+            selectAll()
+        }
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("Уточнить количество топлива")
+            .setMessage("Укажите литры по чеку. 0 — ложное срабатывание. История изменения будет сохранена.")
+            .setView(input)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить", null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val liters = input.text.toString().toIntOrNull()
+            if (liters == null || liters !in 0..72) input.error = "От 0 до 72 л"
+            else { service.correctRefuel(r.id, liters); dialog.dismiss() }
+        }
     }
 
     private fun promptServiceDone(item: ServiceItem) {
@@ -858,6 +1054,7 @@ class BoardJournalOverlay(
             })
             addView(TextView(context).apply {
                 text = value
+                tag = "$label.value"
                 setTextColor(valueColor)
                 textSize = 24f
                 fontFeatureSettings = "tnum"
@@ -866,6 +1063,7 @@ class BoardJournalOverlay(
             })
             addView(TextView(context).apply {
                 text = sub
+                tag = "$label.sub"
                 setTextColor(textMuted)
                 textSize = 11f
                 maxLines = 2

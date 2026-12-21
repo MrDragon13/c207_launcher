@@ -27,6 +27,7 @@ class SmartJourneyTracker {
     private var lastFuelL: Int? = null
     private var lastTickMs: Long = 0L
     private var engineWasOff = true
+    private var completed: SmartJourneySummary? = null
 
     fun onSample(
         nowMs: Long,
@@ -35,6 +36,7 @@ class SmartJourneyTracker {
         rpm: Int?,
         fuelLiters: Int?
     ) {
+        if (rpm == null && (speedKmh ?: 0f) <= 1f) return
         val engineRunning = (rpm ?: 0) > 150 || (speedKmh ?: 0f) > 1f
         if (!active) {
             if (!engineRunning) {
@@ -43,11 +45,13 @@ class SmartJourneyTracker {
                 return
             }
             startNew(nowMs, odometerKm, fuelLiters)
-        } else if (engineRunning && engineWasOff) {
+        } else if (engineRunning && (engineWasOff || nowMs - lastActiveAtMs > MAX_STOP_MERGE_MS)) {
             val pauseMs = if (lastActiveAtMs > 0L) (nowMs - lastActiveAtMs).coerceAtLeast(0L) else 0L
             if (pauseMs > MAX_STOP_MERGE_MS) {
+                completed = snapshot()
                 startNew(nowMs, odometerKm, fuelLiters)
             } else {
+                fuelUsedL = fuelUsedL.coerceAtLeast(0.0)
                 if (pauseMs >= MIN_STOP_COUNT_MS) {
                     stopCount++
                     stopSec += pauseMs / 1000.0
@@ -60,7 +64,7 @@ class SmartJourneyTracker {
         }
 
         if (engineRunning) {
-            val dtSec = if (lastTickMs > 0L) ((nowMs - lastTickMs) / 1000.0).coerceIn(0.0, 5.0) else 0.0
+            val dtSec = if (lastTickMs > 0L) ((nowMs - lastTickMs) / 1000.0).takeIf { it in 0.0..5.0 } ?: 0.0 else 0.0
             drivingSec += dtSec
             lastActiveAtMs = nowMs
             lastTickMs = nowMs
@@ -68,7 +72,7 @@ class SmartJourneyTracker {
             if (odometerKm != null && lastOdoKm != null) {
                 val d = odometerKm - lastOdoKm!!
                 if (d in 0f..5f) distanceKm += d
-            } else if (speedKmh != null && speedKmh > 1f) {
+            } else if (lastOdoKm == null && speedKmh != null && speedKmh > 1f) {
                 distanceKm += (speedKmh / 3600.0) * dtSec
             }
             if (speedKmh != null && (maxSpeedKmh == null || speedKmh > maxSpeedKmh!!)) {
@@ -78,6 +82,7 @@ class SmartJourneyTracker {
                 val df = lastFuelL!! - fuelLiters
                 // Ignore refuel jumps (negative df)
                 if (df in 1..4) fuelUsedL += df
+                if (df in -4..-1) fuelUsedL += df
             }
             if (odometerKm != null) lastOdoKm = odometerKm
             if (fuelLiters != null) lastFuelL = fuelLiters
@@ -117,10 +122,26 @@ class SmartJourneyTracker {
         engineWasOff = true
     }
 
+    fun onEngineOff() {
+        engineWasOff = true
+        lastTickMs = 0L
+    }
+
+    fun expire(nowMs: Long) {
+        if (active && engineWasOff && nowMs - lastActiveAtMs > MAX_STOP_MERGE_MS) finish()
+    }
+
+    fun finish() {
+        if (active) completed = snapshot()
+        reset()
+    }
+
+    fun takeCompleted(): SmartJourneySummary? = completed.also { completed = null }
+
     fun snapshot(): SmartJourneySummary {
         if (!active) return SmartJourneySummary()
-        val avgL100 = if (distanceKm >= 1.0 && fuelUsedL > 0.1) {
-            ((fuelUsedL / distanceKm) * 100.0).toFloat().coerceIn(3f, 35f)
+        val avgL100 = if (distanceKm >= 10.0 && fuelUsedL >= 1.0) {
+            ((fuelUsedL / distanceKm) * 100.0).toFloat().takeIf { it in 3f..35f }
         } else null
         return SmartJourneySummary(
             active = true,
@@ -131,7 +152,7 @@ class SmartJourneyTracker {
             stopSec = stopSec.toInt(),
             stopCount = stopCount,
             segmentCount = segmentCount,
-            fuelUsedL = fuelUsedL.toFloat(),
+            fuelUsedL = fuelUsedL.coerceAtLeast(0.0).toFloat(),
             maxSpeedKmh = maxSpeedKmh,
             avgL100 = avgL100,
             lastStopOdoKm = lastOdoKm
@@ -151,7 +172,8 @@ class SmartJourneyTracker {
             fuelUsedL,
             maxSpeedKmh ?: "",
             lastOdoKm ?: "",
-            lastFuelL ?: ""
+            lastFuelL ?: "",
+            if (engineWasOff) "1" else "0"
         ).joinToString("|")
 
     fun restore(raw: String?) {
@@ -170,6 +192,7 @@ class SmartJourneyTracker {
         maxSpeedKmh = p[9].toFloatOrNull()
         lastOdoKm = p[10].toFloatOrNull()
         lastFuelL = p[11].toIntOrNull()
-        engineWasOff = true
+        engineWasOff = p.getOrNull(12) != "0"
+        lastTickMs = 0L
     }
 }

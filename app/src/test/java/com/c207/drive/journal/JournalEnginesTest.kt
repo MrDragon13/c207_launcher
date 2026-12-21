@@ -12,11 +12,65 @@ class JournalEnginesTest {
         val d = RefuelDetector()
         d.seed(RefuelRecord(timestampMs = 100L, odometerKm = 120_300f, litersBefore = 20, litersAfter = 66, litersAdded = 46))
         assertNull(d.onSample(1000L, 120_700f, 22))
-        val r = d.onSample(2000L, 120_700f, 66)
+        assertNull(d.onSample(2000L, 120_700f, 66))
+        assertNull(d.onSample(4000L, 120_700f, 66))
+        val r = d.onSample(6000L, 120_700f, 66)
         assertNotNull(r)
         assertEquals(44, r!!.litersAdded)
         assertEquals(400f, r.distanceSincePrevKm!!, 0.5f)
         assertEquals(11.0f, r.tankL100!!, 0.5f)
+    }
+
+    @Test
+    fun `partial refuel uses difference from previous fill and rejects transient jump`() {
+        val d = RefuelDetector()
+        d.seed(RefuelRecord(timestampMs = 100L, odometerKm = 100f, litersBefore = 30, litersAfter = 50, litersAdded = 20))
+        assertNull(d.onSample(1000L, 200f, 30))
+        assertNull(d.onSample(2000L, 200f, 35))
+        assertNull(d.onSample(3000L, 200f, 30))
+        assertNull(d.onSample(4000L, 200f, 40))
+        assertNull(d.onSample(6000L, 200f, 40))
+        val result = d.onSample(8000L, 200f, 40)
+        assertNotNull(result)
+        assertEquals(20f, result!!.tankL100!!, 0.01f)
+        assertEquals(10, result.litersAdded)
+    }
+
+    @Test
+    fun `fuel fluctuations do not double count consumption`() {
+        val journey = SmartJourneyTracker()
+        journey.onSample(1000L, 100f, 30f, 900, 50)
+        journey.onSample(2000L, 101f, 30f, 900, 49)
+        journey.onSample(3000L, 102f, 30f, 900, 50)
+        journey.onSample(4000L, 103f, 30f, 900, 49)
+        assertEquals(1f, journey.snapshot().fuelUsedL, 0.001f)
+    }
+
+    @Test
+    fun `checkpoint resumes same trip with no fictitious idle time`() {
+        val agg = TripAggregator()
+        agg.onSample(1000L, 100f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f)
+        agg.onSample(2000L, 101f, 40f, 1200, 81, 14f, 50, 10f, 20, false, 0f)
+        val checkpoint = agg.finish(2000L)!!
+        val restored = TripAggregator()
+        restored.restore(checkpoint)
+        restored.onSample(30_000L, 102f, 40f, 1200, 85, 14f, 49, 10f, 20, false, 0f)
+        val result = restored.snapshot()!!
+        assertEquals(1000L, result.startedAtMs)
+        assertEquals(2f, result.distanceKm, 0.001f)
+        assertEquals(0, result.idleSec)
+        assertEquals(1f, result.fuelUsedL, 0.001f)
+    }
+
+    @Test
+    fun `smart route archives on long confirmed stop`() {
+        val journey = SmartJourneyTracker()
+        journey.onSample(1000L, 100f, 40f, 1500, 50)
+        journey.onSample(2000L, 101f, 40f, 1500, 49)
+        journey.onEngineOff()
+        journey.expire(2000L + SmartJourneyTracker.MAX_STOP_MERGE_MS + 1)
+        assertNotNull(journey.takeCompleted())
+        assertTrue(!journey.snapshot().active)
     }
 
     @Test

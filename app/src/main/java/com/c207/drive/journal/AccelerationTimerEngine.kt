@@ -32,6 +32,7 @@ class AccelerationTimerEngine {
     private var split30Ms: Int? = null
     private var split60Ms: Int? = null
     private var split80Ms: Int? = null
+    private var recorded60: AccelRun? = null
     private var maxRpm: Int = 0
     private var gasSum: Double = 0.0
     private var gasCount: Int = 0
@@ -43,6 +44,32 @@ class AccelerationTimerEngine {
     private var lastRun: AccelRun? = null
     private var personalBest0To100Ms: Int? = null
     private var statusText: String = "Нажмите «Подготовить замер»"
+    private var armRequestedAtMs = 0L
+    private val trace = ArrayList<AccelPoint>()
+    private val rollTrace = ArrayList<AccelPoint>()
+    private val brakeTrace = ArrayList<AccelPoint>()
+    private val distanceRuns = ArrayList<AccelRun>()
+    private var distanceCapture: DistanceCapture? = null
+    var passiveEnabled = true
+        set(value) {
+            field = value
+            if (!value) {
+                rollActive = false
+                brakeActive = false
+                if (distanceCapture?.manual == false) distanceCapture = null
+                if (!manualMode && phase == AccelPhase.RUNNING) cancel()
+            }
+        }
+
+    private data class DistanceCapture(
+        val startMs: Long,
+        val manual: Boolean,
+        val trace: ArrayList<AccelPoint> = ArrayList(),
+        var meters: Double = 0.0,
+        var reached100: Boolean = false,
+        var peakG: Float = 0f,
+        var wheelSlip: Boolean = false
+    )
 
     // Rolling trackers for passive 80–120 and 100–0
     private var rollStartMs: Long = 0L
@@ -62,13 +89,17 @@ class AccelerationTimerEngine {
         personalBest0To100Ms = ms
     }
 
-    fun isHighFreqRequired(): Boolean = phase == AccelPhase.ARMED || phase == AccelPhase.RUNNING
+    fun isHighFreqRequired(): Boolean = phase == AccelPhase.WAIT_STOP || phase == AccelPhase.ARMED || phase == AccelPhase.RUNNING || rollActive || brakeActive || distanceCapture != null
+
+    fun takeDistanceRuns(): List<AccelRun> = distanceRuns.toList().also { distanceRuns.clear() }
 
     fun arm(nowMs: Long, currentFrontSpeedKmh: Float) {
         manualMode = true
         resetRunState()
-        if (currentFrontSpeedKmh < 1.0f) {
-            stopSinceMs = nowMs
+        distanceCapture = null
+        prevMs = 0L // A new manual run requires newly observed samples after this request.
+        armRequestedAtMs = nowMs
+        if (currentFrontSpeedKmh < 0.2f) {
             phase = AccelPhase.WAIT_STOP
             statusText = "Удерживайте тормоз (0 км/ч)…"
         } else {
@@ -81,6 +112,12 @@ class AccelerationTimerEngine {
         manualMode = false
         phase = AccelPhase.IDLE
         resetRunState()
+        rollActive = false
+        brakeActive = false
+        distanceCapture = null
+        distanceRuns.clear()
+        prevMs = 0L
+        prevSpeedKmh = 0f
         statusText = "Нажмите «Подготовить замер»"
     }
 
@@ -116,27 +153,43 @@ class AccelerationTimerEngine {
         val frontKmh = ((flKmh + frKmh) / 2f).coerceAtLeast(0f)
         val rearKmh = ((rlKmh + rrKmh) / 2f).coerceAtLeast(0f)
         if (!frontKmh.isFinite() || !rearKmh.isFinite()) return null
+        if ((phase == AccelPhase.WAIT_STOP || phase == AccelPhase.ARMED) && nowMs - armRequestedAtMs > 120_000L) {
+            cancel()
+            return null
+        }
 
         val dtMs = if (prevMs > 0L) nowMs - prevMs else 0L
+        if (prevMs > 0L && dtMs <= 0L) return null
+        val contiguous = prevMs > 0L && dtMs in 1..350L
+        if (!contiguous) {
+            rollActive = false
+            brakeActive = false
+            if (phase != AccelPhase.RUNNING) stopSinceMs = 0L
+        }
         val dtSec = (dtMs / 1000f).coerceIn(0f, 2f)
         val rawG = if (dtSec > 0.005f) (((frontKmh - prevSpeedKmh) / 3.6f) / dtSec) / 9.80665f else 0f
         currentG = if (rawG.isFinite()) rawG.coerceIn(-2.5f, 2.5f) else 0f
 
         val slipNow = (rearKmh - frontKmh) > 2.5f && (gasPct ?: 0) > 20
+        advanceDistance(nowMs, frontKmh, dtMs, slipNow)
 
         var completed: AccelRun? = null
 
         when (phase) {
             AccelPhase.IDLE, AccelPhase.DONE -> {
+                if (frontKmh < 0.2f) {
+                    if (stopSinceMs == 0L) stopSinceMs = nowMs
+                }
                 // Auto-capture 0–100 if user accelerates cleanly from stop with strong throttle
-                if (prevSpeedKmh < 1.0f && frontKmh >= 1.0f && (gasPct ?: 0) >= 65 && !manualMode) {
+                if (passiveEnabled && contiguous && stopSinceMs > 0L && nowMs - stopSinceMs >= 800L && prevSpeedKmh < 1.0f && frontKmh >= 1.0f && (gasPct ?: 0) >= 65 && !manualMode) {
                     beginRun(nowMs, frontKmh, altM, outsideTempC, coolantC, fuelL, acOn, manual = false)
                 }
+                if (frontKmh >= 1.0f) stopSinceMs = 0L
             }
             AccelPhase.WAIT_STOP -> {
-                if (frontKmh < 1.0f) {
+                if (frontKmh < 0.2f) {
                     if (stopSinceMs == 0L) stopSinceMs = nowMs
-                    if (nowMs - stopSinceMs >= 400L) {
+                    if (nowMs - stopSinceMs >= 800L) {
                         phase = AccelPhase.ARMED
                         statusText = "ГОТОВО · Старт по движению"
                     }
@@ -146,21 +199,24 @@ class AccelerationTimerEngine {
                 }
             }
             AccelPhase.ARMED -> {
-                if (prevSpeedKmh < 1.0f && frontKmh >= 1.0f) {
+                if (!contiguous) {
+                    phase = AccelPhase.WAIT_STOP
+                    stopSinceMs = if (frontKmh < 0.2f) nowMs else 0L
+                }
+                if (contiguous && prevSpeedKmh < 1.0f && frontKmh >= 1.0f) {
                     beginRun(nowMs, frontKmh, altM, outsideTempC, coolantC, fuelL, acOn, manual = true)
                 }
             }
             AccelPhase.RUNNING -> {
                 if (dtMs > maxGapMs) maxGapMs = dtMs
+                appendPoint(trace, runStartMs, nowMs, frontKmh)
                 if (frontKmh < maxSpeedInRun - 1.5f) {
                     // Noticeable decel: abort or finalize 0–60 if reached
-                    if (split60Ms != null) {
-                        completed = finalizeRun(
-                            runType = "0_60",
-                            durationMs = split60Ms!!,
-                            nowMs = nowMs,
-                            endAltM = altM
-                        )
+                    if (recorded60 != null) {
+                        phase = AccelPhase.DONE
+                        lastRun = recorded60
+                        manualMode = false
+                        statusText = "0–60: ${String.format(java.util.Locale.US, "%.2f с", recorded60!!.durationMs / 1000f)}"
                     } else if (manualMode) {
                         phase = AccelPhase.IDLE
                         manualMode = false
@@ -177,15 +233,20 @@ class AccelerationTimerEngine {
                     if (gasPct != null) { gasSum += gasPct; gasCount++ }
 
                     if (split30Ms == null && frontKmh >= 30f) split30Ms = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 30f, runStartMs)
-                    if (split60Ms == null && frontKmh >= 60f) split60Ms = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 60f, runStartMs)
+                    if (split60Ms == null && frontKmh >= 60f) {
+                        split60Ms = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 60f, runStartMs)
+                        val at60 = clippedDistance(distanceM, prevSpeedKmh, frontKmh, 60f, dtSec)
+                        recorded60 = measurement("0_60", split60Ms!!, at60, altM)
+                        distanceRuns.add(recorded60!!)
+                    }
                     if (split80Ms == null && frontKmh >= 80f) split80Ms = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 80f, runStartMs)
 
                     if (frontKmh >= 100f) {
                         val ms100 = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 100f, runStartMs)
+                        distanceM = clippedDistance(distanceM, prevSpeedKmh, frontKmh, 100f, dtSec)
                         completed = finalizeRun(
                             runType = "0_100",
                             durationMs = ms100,
-                            nowMs = nowMs,
                             endAltM = altM
                         )
                     } else if (nowMs - runStartMs > 25_000L) {
@@ -199,16 +260,18 @@ class AccelerationTimerEngine {
 
         // Rolling 80–120 (independent passive detector)
         if (!rollActive) {
-            if (prevSpeedKmh < 80f && frontKmh >= 80f && (gasPct ?: 0) >= 70) {
+            if (passiveEnabled && contiguous && prevSpeedKmh < 80f && frontKmh >= 80f && (gasPct ?: 0) >= 70) {
                 rollActive = true
-                rollStartMs = nowMs
-                rollStartDistM = 0.0
+                rollStartMs = crossTime(prevMs, nowMs, prevSpeedKmh, frontKmh, 80f)
+                rollStartDistM = (80f + frontKmh) / 7.2 * (nowMs - rollStartMs) / 1000.0
                 rollPeakG = currentG.coerceAtLeast(0f)
                 rollMaxRpm = rpm ?: 0
                 rollGasSum = (gasPct ?: 0).toDouble()
                 rollGasCount = if (gasPct != null) 1 else 0
+                rollTrace.clear(); rollTrace.add(AccelPoint(0, 80f, currentG)); appendPoint(rollTrace, rollStartMs, nowMs, frontKmh)
             }
         } else {
+            appendPoint(rollTrace, rollStartMs, nowMs, frontKmh)
             rollStartDistM += ((prevSpeedKmh + frontKmh) * 0.5 / 3.6) * dtSec
             if (currentG > rollPeakG) rollPeakG = currentG
             if (rpm != null && rpm > rollMaxRpm) rollMaxRpm = rpm
@@ -222,7 +285,7 @@ class AccelerationTimerEngine {
                         timestampMs = nowMs,
                         manual = false,
                         durationMs = dur,
-                        distanceM = rollStartDistM.toFloat(),
+                        distanceM = clippedDistance(rollStartDistM, prevSpeedKmh, frontKmh, 120f, dtSec).toFloat(),
                         peakG = rollPeakG,
                         outsideTempC = outsideTempC,
                         coolantC = coolantC,
@@ -231,7 +294,8 @@ class AccelerationTimerEngine {
                         avgGasPct = if (rollGasCount > 0) (rollGasSum / rollGasCount).toFloat() else null,
                         acOn = acOn,
                         wheelSlip = slipNow,
-                        isValid = true
+                        isValid = true,
+                        trace = rollTrace.filter { it.elapsedMs < dur } + AccelPoint(dur, 120f, currentG)
                     )
                     lastRun = completed
                 }
@@ -242,17 +306,19 @@ class AccelerationTimerEngine {
 
         // Braking 100–0 (passive detector)
         if (!brakeActive) {
-            if (prevSpeedKmh >= 100f && frontKmh < 100f && currentG < -0.45f) {
+            if (passiveEnabled && contiguous && prevSpeedKmh >= 100f && frontKmh < 100f && currentG < -0.45f) {
                 brakeActive = true
-                brakeStartMs = nowMs
-                brakeDistM = 0.0
+                brakeStartMs = crossTime(prevMs, nowMs, prevSpeedKmh, frontKmh, 100f)
+                brakeDistM = (100f + frontKmh) / 7.2 * (nowMs - brakeStartMs) / 1000.0
                 brakePeakG = abs(currentG)
+                brakeTrace.clear(); brakeTrace.add(AccelPoint(0, 100f, currentG)); appendPoint(brakeTrace, brakeStartMs, nowMs, frontKmh)
             }
         } else {
+            appendPoint(brakeTrace, brakeStartMs, nowMs, frontKmh)
             brakeDistM += ((prevSpeedKmh + frontKmh) * 0.5 / 3.6) * dtSec
             if (abs(currentG) > brakePeakG) brakePeakG = abs(currentG)
-            if (frontKmh <= 2f) {
-                val dur = (nowMs - brakeStartMs).toInt()
+            if (frontKmh <= 0.5f) {
+                val dur = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 0.5f, brakeStartMs)
                 brakeActive = false
                 if (completed == null && dur in 1500..12000) {
                     completed = AccelRun(
@@ -260,13 +326,14 @@ class AccelerationTimerEngine {
                         timestampMs = nowMs,
                         manual = false,
                         durationMs = dur,
-                        distanceM = brakeDistM.toFloat(),
+                        distanceM = clippedDistance(brakeDistM, prevSpeedKmh, frontKmh, 0.5f, dtSec).toFloat(),
                         peakG = -brakePeakG,
                         outsideTempC = outsideTempC,
                         coolantC = coolantC,
                         fuelL = fuelL,
                         acOn = acOn,
-                        isValid = true
+                        isValid = true,
+                        trace = brakeTrace.filter { it.elapsedMs < dur } + AccelPoint(dur, 0.5f, currentG)
                     )
                     lastRun = completed
                 }
@@ -294,40 +361,57 @@ class AccelerationTimerEngine {
         this.manualMode = manual
         phase = AccelPhase.RUNNING
         runStartMs = if (prevMs > 0L && frontKmh > prevSpeedKmh) {
-            val frac = ((1.0f - prevSpeedKmh) / (frontKmh - prevSpeedKmh)).coerceIn(0f, 1f)
+            val frac = ((0.2f - prevSpeedKmh) / (frontKmh - prevSpeedKmh)).coerceIn(0f, 1f)
             prevMs + ((nowMs - prevMs) * frac).toLong()
         } else {
             nowMs
         }
-        distanceM = 0.0
+        distanceM = frontKmh / 3.6 * (nowMs - runStartMs) / 2000.0
         peakG = currentG.coerceAtLeast(0f)
         maxSpeedInRun = frontKmh
-        maxGapMs = 0L
+        maxGapMs = if (prevMs > 0L) nowMs - prevMs else Long.MAX_VALUE
         invalidReason = null
         split30Ms = null; split60Ms = null; split80Ms = null
+        recorded60 = null
         maxRpm = 0; gasSum = 0.0; gasCount = 0; wheelSlip = false
         startAltM = altM ?: prevAltM
         this.outsideTempC = outsideTempC
         this.coolantC = coolantC
         this.fuelL = fuelL
         this.acOn = acOn
+        trace.clear()
+        trace.add(AccelPoint(0, 0.2f, currentG))
+        appendPoint(trace, runStartMs, nowMs, frontKmh)
+        distanceCapture = DistanceCapture(runStartMs, manual, ArrayList(trace), distanceM, peakG = peakG)
         statusText = "ЗАМЕР ИДЁТ…"
     }
 
-    private fun finalizeRun(runType: String, durationMs: Int, nowMs: Long, endAltM: Double?): AccelRun {
-        val slope = if (startAltM != null && endAltM != null && distanceM > 20.0) {
-            (((endAltM - startAltM!!) / distanceM) * 100.0).toFloat()
-        } else null
-        val valid = invalidReason == null && maxGapMs <= 350L && durationMs in 1500..25000
-        val run = AccelRun(
+    private fun finalizeRun(runType: String, durationMs: Int, endAltM: Double?): AccelRun {
+        val run = measurement(runType, durationMs, distanceM, endAltM)
+        val valid = run.isValid
+        lastRun = run
+        if (runType == "0_100" && valid) {
+            if (personalBest0To100Ms == null || durationMs < personalBest0To100Ms!!) personalBest0To100Ms = durationMs
+        }
+        phase = AccelPhase.DONE
+        manualMode = false
+        val sec = String.format(java.util.Locale.US, "%.2f с", durationMs / 1000f)
+        statusText = if (valid) "$runType: $sec" else "$runType: $sec (неполные данные)"
+        return run
+    }
+
+    private fun measurement(runType: String, durationMs: Int, measuredDistance: Double, endAltM: Double?): AccelRun {
+        val slope = if (startAltM != null && endAltM != null && measuredDistance > 20.0) (((endAltM - startAltM!!) / measuredDistance) * 100.0).toFloat() else null
+        val valid = invalidReason == null && maxGapMs <= 350L && durationMs in (if (runType == "0_60") 500 else 1500)..25000
+        return AccelRun(
             runType = runType,
-            timestampMs = nowMs,
+            timestampMs = runStartMs + durationMs,
             manual = manualMode,
             durationMs = durationMs,
             split30Ms = split30Ms,
             split60Ms = split60Ms,
             split80Ms = split80Ms,
-            distanceM = distanceM.toFloat(),
+            distanceM = measuredDistance.toFloat(),
             peakG = peakG,
             outsideTempC = outsideTempC,
             coolantC = coolantC,
@@ -337,33 +421,68 @@ class AccelerationTimerEngine {
             acOn = acOn,
             slopePct = slope,
             wheelSlip = wheelSlip,
-            isValid = valid
+            isValid = valid,
+            trace = trace.filter { it.elapsedMs < durationMs } + AccelPoint(durationMs, if (runType == "0_60") 60f else 100f, currentG)
         )
-        lastRun = run
-        if (runType == "0_100" && valid) {
-            if (personalBest0To100Ms == null || durationMs < personalBest0To100Ms!!) {
-                personalBest0To100Ms = durationMs
-            }
-        }
-        phase = AccelPhase.DONE
-        manualMode = false
-        val sec = String.format(java.util.Locale.US, "%.2f с", durationMs / 1000f)
-        statusText = if (valid) "$runType: $sec" else "$runType: $sec (невалидный: пропуск CAN)"
-        return run
     }
 
     private fun interpolateMs(prevT: Long, nowT: Long, prevV: Float, nowV: Float, targetV: Float, startT: Long): Int {
+        return (crossTime(prevT, nowT, prevV, nowV, targetV) - startT).toInt().coerceAtLeast(1)
+    }
+
+    private fun crossTime(prevT: Long, nowT: Long, prevV: Float, nowV: Float, targetV: Float): Long {
         val dv = nowV - prevV
-        val crossT = if (dv > 0.01f && prevT > 0L) {
-            prevT + ((nowT - prevT) * ((targetV - prevV) / dv).coerceIn(0f, 1f)).toLong()
-        } else nowT
-        return (crossT - startT).toInt().coerceAtLeast(1)
+        return if (abs(dv) > 0.01f && prevT > 0L) prevT + ((nowT - prevT) * ((targetV - prevV) / dv).coerceIn(0f, 1f)).toLong() else nowT
+    }
+
+    private fun clippedDistance(total: Double, prev: Float, current: Float, target: Float, dt: Float): Double {
+        val fraction = if (abs(current - prev) > 0.01f) ((target - prev) / (current - prev)).coerceIn(0f, 1f) else 1f
+        return (total - (prev + current) / 7.2 * dt + (prev + target) / 7.2 * dt * fraction).coerceAtLeast(0.0)
     }
 
     private fun resetRunState() {
         stopSinceMs = 0L; runStartMs = 0L; distanceM = 0.0; peakG = 0f
         maxSpeedInRun = 0f; maxGapMs = 0L; invalidReason = null
         split30Ms = null; split60Ms = null; split80Ms = null
+        recorded60 = null
         maxRpm = 0; gasSum = 0.0; gasCount = 0; wheelSlip = false
+        trace.clear()
+    }
+
+    private fun appendPoint(points: MutableList<AccelPoint>, startMs: Long, nowMs: Long, speedKmh: Float) {
+        val elapsed = (nowMs - startMs).toInt().coerceAtLeast(0)
+        if (points.size < 1000 && (points.lastOrNull()?.let { elapsed - it.elapsedMs >= 40 } != false)) {
+            points.add(AccelPoint(elapsed, speedKmh, currentG))
+        }
+    }
+
+    private fun advanceDistance(nowMs: Long, speed: Float, dtMs: Long, slip: Boolean) {
+        val capture = distanceCapture ?: return
+        if (dtMs !in 1..350L || nowMs - capture.startMs > 45_000L || speed < prevSpeedKmh - 1.5f) {
+            distanceCapture = null
+            return
+        }
+        val previous = capture.meters
+        capture.meters += (prevSpeedKmh + speed) / 7.2 * dtMs / 1000.0
+        capture.peakG = max(capture.peakG, currentG)
+        capture.wheelSlip = capture.wheelSlip || slip
+        appendPoint(capture.trace, capture.startMs, nowMs, speed)
+        fun record(target: Double, type: String) {
+            val fraction = ((target - previous) / (capture.meters - previous)).coerceIn(0.0, 1.0)
+            val end = prevMs + (dtMs * fraction).toLong()
+            val duration = (end - capture.startMs).toInt()
+            val endSpeed = prevSpeedKmh + (speed - prevSpeedKmh) * fraction.toFloat()
+            distanceRuns.add(AccelRun(runType = type, timestampMs = end, manual = capture.manual,
+                durationMs = duration, distanceM = target.toFloat(), peakG = capture.peakG,
+                outsideTempC = outsideTempC, coolantC = coolantC, fuelL = fuelL, acOn = acOn,
+                wheelSlip = capture.wheelSlip, isValid = duration > 0,
+                trace = capture.trace.filter { it.elapsedMs < duration } + AccelPoint(duration, endSpeed, currentG)))
+        }
+        if (!capture.reached100 && capture.meters >= 100.0) {
+            record(100.0, "100m"); capture.reached100 = true
+        }
+        if (capture.meters >= 402.0) {
+            record(402.0, "402m"); distanceCapture = null
+        }
     }
 }

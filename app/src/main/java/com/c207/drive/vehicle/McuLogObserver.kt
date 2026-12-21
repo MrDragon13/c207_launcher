@@ -12,6 +12,7 @@ import java.util.Locale
 internal class McuLogObserver(
     private val onFrame: (ByteArray) -> Unit,
     private val onRawCanBatch: (Map<Int, RawCanC207Decoder.Reading>) -> Boolean = { true },
+    private val onRawCanObservation: (Map<Int, RawCanC207Decoder.Reading>, Long?) -> Unit = { _, _ -> },
     private val onHighRateWheelSpeeds: ((RawCanC207Decoder.Reading.WheelSpeeds, Long) -> Unit)? = null
 ) {
     @Volatile var highRateWheelEnabled: Boolean = false
@@ -21,6 +22,7 @@ internal class McuLogObserver(
         @Volatile var process: Process? = null
         val pending = LinkedHashMap<Int, RawCanC207Decoder.Reading>()
         val delivered = HashMap<Int, RawCanC207Decoder.Reading>()
+        var wheelTimestampMs: Long? = null
         var flushScheduled = false
     }
     private var session: Session? = null
@@ -34,7 +36,7 @@ internal class McuLogObserver(
                 val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
                 var child: Process? = null
                 try {
-                    child = ProcessBuilder("/system/bin/logcat", "-b", "main", "-v", "brief", "-T", since,
+                    child = ProcessBuilder("/system/bin/logcat", "-b", "main", "-v", "epoch", "-T", since,
                         "SerialPortData:D", "*:S").redirectErrorStream(true).start()
                     current.process = child
                     if (!current.active) break
@@ -48,10 +50,11 @@ internal class McuLogObserver(
                                 val (id, payload) = FactoryMcuFrame.rawCan1D(frame) ?: continue
                                 if (id !in SUPPORTED_CAN_IDS) continue
                                 val reading = RawCanC207Decoder.decode(id, payload) ?: continue
+                                val timestamp = if (id == 0x203) sourceTimestampMs(line) else null
                                 if (id == 0x203 && highRateWheelEnabled && reading is RawCanC207Decoder.Reading.WheelSpeeds) {
-                                    onHighRateWheelSpeeds?.invoke(reading, System.currentTimeMillis())
+                                    if (timestamp != null) main.post { if (current.active && highRateWheelEnabled) onHighRateWheelSpeeds?.invoke(reading, timestamp) }
                                 }
-                                enqueue(current, id, reading)
+                                enqueue(current, id, reading, timestamp)
                             } else if (isSupportedFrame(frame)) {
                                 if (lastByCmd[cmd]?.contentEquals(frame) == true) continue
                                 lastByCmd[cmd] = frame
@@ -70,21 +73,26 @@ internal class McuLogObserver(
         }, "C207-MCU-log").apply { isDaemon = true; start() }
     }
 
-    private fun enqueue(current: Session, id: Int, reading: RawCanC207Decoder.Reading) {
+    private fun enqueue(current: Session, id: Int, reading: RawCanC207Decoder.Reading, timestampMs: Long?) {
         synchronized(current) {
             if (!current.active) return
             current.pending[id] = reading
+            if (id == 0x203) current.wheelTimestampMs = timestampMs
             if (current.flushScheduled) return
             current.flushScheduled = true
         }
         main.postDelayed({
-            val batch = synchronized(current) {
+            val (observations, batch, wheelTimestamp) = synchronized(current) {
                 current.flushScheduled = false
+                val observed = current.pending.toMap()
                 val changed = current.pending.filter { (key, value) -> current.delivered[key] != value }
                 current.pending.clear()
                 current.delivered.putAll(changed)
-                changed
+                val timestamp = current.wheelTimestampMs
+                current.wheelTimestampMs = null
+                Triple(observed, changed, timestamp)
             }
+            if (current.active && observations.isNotEmpty()) onRawCanObservation(observations, wheelTimestamp)
             if (current.active && batch.isNotEmpty() && !onRawCanBatch(batch)) {
                 synchronized(current) { current.delivered.clear() }
             }
@@ -98,6 +106,11 @@ internal class McuLogObserver(
 
     companion object {
         private val hex = Regex("0x([0-9a-fA-F]{2})(?=\\s|$)")
+        fun sourceTimestampMs(line: String): Long? {
+            val seconds = line.trimStart().substringBefore(' ').toDoubleOrNull() ?: return null
+            if (!seconds.isFinite() || seconds < 1_000_000_000.0) return null
+            return kotlin.math.round(seconds * 1000.0).toLong()
+        }
         private val SUPPORTED_CAN_IDS = setOf(
             0x001, 0x002, 0x003, 0x006, 0x02f, 0x045,
             0x069, 0x105, 0x10c, 0x19f, 0x203, 0x205, 0x375

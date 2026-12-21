@@ -14,9 +14,8 @@ class ConsumptionRegressionEngineTest {
         )
         val res = ConsumptionRegressionEngine.fit(trips, currentFuelL = 50, currentOutsideTempC = 10f)
         assertEquals(2, res.sampleCount)
-        assertNotNull(res.cityRangeKm)
-        assertNotNull(res.highwayRangeKm)
-        assertTrue(res.highwayRangeKm!! > res.cityRangeKm!!)
+        org.junit.Assert.assertNull(res.cityRangeKm)
+        org.junit.Assert.assertNull(res.highwayRangeKm)
     }
 
     @Test
@@ -38,16 +37,25 @@ class ConsumptionRegressionEngineTest {
                     avgSpeedKmh = avgSpd,
                     outsideTempAvgC = temp,
                     acShare = ac,
+                    acObserved = true,
                     meanGasPct = gas,
+                    gasObserved = true,
                     avgL100 = y
                 )
             )
         }
-        val res = ConsumptionRegressionEngine.fit(trips, currentFuelL = 60, currentOutsideTempC = 0f)
+        val res = ConsumptionRegressionEngine.fit(trips, currentFuelL = 60, currentOutsideTempC = 0f, avgDailyKm = 32f)
         assertEquals(24, res.sampleCount)
         assertNotNull(res.cityL100)
         assertNotNull(res.highwayL100)
         assertTrue("City L/100 should exceed highway L/100", res.cityL100!! > res.highwayL100!!)
         assertTrue(res.daysUntilRefuel != null && res.daysUntilRefuel!! > 1f)
+    }
+
+    @Test
+    fun `no history has no invented range`() {
+        val result = ConsumptionRegressionEngine.fit(emptyList(), null)
+        org.junit.Assert.assertNull(result.cityRangeKm)
+        org.junit.Assert.assertNull(result.daysUntilRefuel)
     }
 }

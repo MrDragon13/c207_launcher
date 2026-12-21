@@ -245,7 +245,12 @@ class VehicleStateRepository(
             )
             is RawCanC207Decoder.Reading.OutsideTemp -> state.copy(
                 outsideTempC = applyIfNotValid(state.outsideTempC, reading.tempC),
-                odometerKm = applyIfNotValid(state.odometerKm, reading.odometerKm, verified = true)
+                odometerKm = applyIfNotValid(state.odometerKm, reading.odometerKm?.takeIf { candidate ->
+                    val old = state.odometerKm
+                    val previous = old.value
+                    val maxDelta = 0.25f + ((now - old.observedAtElapsedMs).coerceAtLeast(0L) / 1000f) * 300f / 3600f
+                    previous == null || candidate >= previous && candidate - previous <= maxDelta
+                }, verified = true)
             )
             is RawCanC207Decoder.Reading.WheelSpeeds -> {
                 if (canSpeed.quality != SignalQuality.VALID) {
@@ -300,11 +305,11 @@ class VehicleStateRepository(
     fun onTripFuelMetrics(tripDistanceKm: Float?, avgL100: Float?, estimatedRangeKm: Int?): VehicleState {
         val now = clockMs()
         state = state.copy(
-            tripDistanceKm = tripDistanceKm?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: state.tripDistanceKm,
-            avgConsumptionL100 = avgL100?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: state.avgConsumptionL100,
+            tripDistanceKm = tripDistanceKm?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: VehicleSignal.unavailable("c207_trip_calc"),
+            avgConsumptionL100 = avgL100?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: VehicleSignal.unavailable("c207_trip_calc"),
             rangeKm = if (estimatedRangeKm != null && state.rangeKm.quality != SignalQuality.VALID) {
                 VehicleSignal.provisional(estimatedRangeKm, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION)
-            } else state.rangeKm
+            } else if (estimatedRangeKm == null && state.rangeKm.source == "c207_trip_calc") VehicleSignal.unavailable("c207_trip_calc") else state.rangeKm
         )
         return state
     }

@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="diag" path="diag/" />
     <cache-path name="updates" path="updates/" />
+    <external-files-path name="journal_exports" path="journal_exports/" />
+    <files-path name="journal_fallback" path="journal_exports/" />
 </paths>

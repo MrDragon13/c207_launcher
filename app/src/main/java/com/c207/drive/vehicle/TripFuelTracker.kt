@@ -15,7 +15,8 @@ import kotlin.math.roundToInt
  */
 class TripFuelTracker(
     private val loadRaw: (() -> String?)? = null,
-    private val saveRaw: ((String) -> Unit)? = null
+    private val saveRaw: ((String) -> Unit)? = null,
+    private val checkpointIntervalMs: Long = 0L
 ) {
     constructor(context: Context) : this(
         loadRaw = {
@@ -25,7 +26,7 @@ class TripFuelTracker(
         saveRaw = { encoded ->
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putString(KEY_STATE, encoded).apply()
-        }
+        }, checkpointIntervalMs = 60_000L
     )
 
     data class Snapshot(
@@ -41,6 +42,7 @@ class TripFuelTracker(
     private var trackedFuelUsedL: Double = 0.0
     private var restored = false
     private var lastSavedRaw: String? = null
+    private var lastSaveMs = 0L
 
     fun update(odometerKm: Float?, fuelLiters: Int?): Snapshot {
         if (!restored) {
@@ -56,6 +58,7 @@ class TripFuelTracker(
             if (tripStartOdoKm == null || (prevOdo != null && odo < prevOdo - 1f)) {
                 tripStartOdoKm = odo
                 lastOdoKm = odo
+                if (prevOdo != null) { trackedDistanceKm = 0.0; trackedFuelUsedL = 0.0; lastFuelLiters = null }
                 changed = true
             } else if (prevOdo != null && odo > prevOdo) {
                 val deltaKm = (odo - prevOdo).toDouble()
@@ -81,17 +84,24 @@ class TripFuelTracker(
                 trackedFuelUsedL += (prevFuel - fuel).toDouble()
                 lastFuelLiters = fuel
                 changed = true
+            } else if (fuel > prevFuel) {
+                trackedFuelUsedL -= fuel - prevFuel
+                lastFuelLiters = fuel
+                changed = true
             }
         }
 
-        if (changed) persist()
+        if (changed && (lastSaveMs == 0L || System.currentTimeMillis() - lastSaveMs >= checkpointIntervalMs)) persist()
         return currentSnapshot(fuel)
     }
 
     fun startNewTrip() {
+        if (!restored) { restore(); restored = true }
         tripStartOdoKm = lastOdoKm
         persist()
     }
+
+    fun flush() { if (restored) persist() }
 
     fun currentSnapshot(currentFuelLiters: Int? = lastFuelLiters): Snapshot {
         val tripKm = if (tripStartOdoKm != null && lastOdoKm != null) {
@@ -126,6 +136,7 @@ class TripFuelTracker(
     }
 
     private fun persist() {
+        lastSaveMs = System.currentTimeMillis()
         val saver = saveRaw ?: return
         val encoded = buildString {
             fun add(k: String, v: Any?) { if (v != null) append(k).append('=').append(v).append('\n') }

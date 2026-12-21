@@ -22,18 +22,62 @@ class BoardJournalService(
     private val onHighFreqWheelChanged: (Boolean) -> Unit = {}
 ) {
     private val db = BoardJournalDb(context)
-    private val executor = Executors.newSingleThreadExecutor { r ->
+    private val executor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "C207-Journal").apply { isDaemon = true }
     }
     private val main = Handler(Looper.getMainLooper())
     private val initialized = AtomicBoolean(false)
+    private val closing = AtomicBoolean(false)
+    private val pendingSamples = java.util.concurrent.atomic.AtomicInteger(0)
+    private val sourceGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val canOwned = AtomicBoolean(false)
+    @Volatile private var acceptingSamples = true
 
     private fun submit(block: () -> Unit) {
-        if (executor.isShutdown) return
+        if (executor.isShutdown || closing.get()) return
         try {
-            executor.execute(block)
+            executor.execute {
+                try { block() } catch (e: Exception) { android.util.Log.e("C207-Journal", "Journal operation failed", e) }
+            }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             // Activity is shutting down; ignore late callbacks cleanly.
+        }
+    }
+
+    private fun submitCanSample(block: () -> Unit) {
+        if (!acceptingSamples || !canOwned.get() || closing.get()) return
+        val generation = sourceGeneration.get()
+        if (pendingSamples.incrementAndGet() > 64) {
+            pendingSamples.decrementAndGet()
+            return
+        }
+        try {
+            executor.execute {
+                try {
+                    if (acceptingSamples && canOwned.get() && sourceGeneration.get() == generation) block()
+                } catch (e: Exception) {
+                    android.util.Log.e("C207-Journal", "CAN sample failed", e)
+                } finally {
+                    pendingSamples.decrementAndGet()
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            pendingSamples.decrementAndGet()
+        }
+    }
+
+    fun setCanStreamOwned(owned: Boolean) {
+        if (canOwned.getAndSet(owned) == owned) return
+        sourceGeneration.incrementAndGet()
+        if (!owned) submit {
+            observedAt.clear()
+            rpm = null; speedKmh = null; gasPct = null; coolantC = null; batteryV = null; ignition = null
+            steeringDeg = null; fuelLiters = null; odometerKm = null; outsideTempC = null
+            acceptedOdo = null; acceptedOdoAtMs = 0L
+            candidateFuel = null; candidateFuelSamples = 0
+            lastSampleMs = 0L
+            idleSinceMs = 0L
+            accelEngine.cancel(); updateHighFreq(false)
         }
     }
 
@@ -59,7 +103,7 @@ class BoardJournalService(
     private var gasPct: Int? = null
     private var steeringDeg: Float? = null
     private var ignition: String? = null
-    private var acOn: Boolean = false
+    private var acOn: Boolean? = null
     private var lowBeamOn: Boolean = false
     private var highBeamOn: Boolean = false
     private var fogOn: Boolean = false
@@ -68,6 +112,20 @@ class BoardJournalService(
     private var gpsLat: Double? = null; private var gpsLon: Double? = null
     private var gpsAltM: Double? = null; private var gpsSpeedKmh: Float? = null
     private var gpsAccM: Float? = null
+    private var gpsAtMs = 0L
+    private val observedAt = HashMap<Class<*>, Long>()
+    private var activeTripId = 0L
+    private var recoveryTrip: TripRecord? = null
+    private var lastLivePushMs = 0L
+    private var lastWheelReceiptMs = 0L
+    private val markerHistory = ArrayDeque<String>()
+    private var lastMarkerSampleMs = 0L
+    private var acceptedOdo: Float? = null
+    private var acceptedOdoAtMs = 0L
+    private var lastWheelHistoryOdo: Float? = null
+    private var candidateFuel: Int? = null
+    private var candidateFuelSamples = 0
+    private var firstLiveSampleMs = 0L
 
     // Accumulated counters persisted in kv_state
     private var engineHours: Double = 0.0
@@ -86,29 +144,50 @@ class BoardJournalService(
     fun start() {
         executor.execute {
             if (!initialized.compareAndSet(false, true)) return@execute
+            db.seedOwnerHistoryIfEmpty()
             engineHours = db.getKv("engine_hours")?.toDoubleOrNull() ?: 0.0
             lowBeamHours = db.getKv("low_beam_hours")?.toDoubleOrNull() ?: 0.0
             highBeamHours = db.getKv("high_beam_hours")?.toDoubleOrNull() ?: 0.0
             fogHours = db.getKv("fog_hours")?.toDoubleOrNull() ?: 0.0
             smartJourney.restore(db.getKv("smart_journey_v1"))
-            refuelDetector.seed(db.queryRefuels(1).firstOrNull())
+            recoveryTrip = db.getKv("active_trip_id")?.toLongOrNull()?.takeIf { it > 0L }?.let(db::queryTrip)
+            refuelDetector.seed(db.queryRefuels(50).firstOrNull { it.litersAdded >= 3 })
+            refuelDetector.restoreLevel(db.getKv("fuel_last_level"))
+            batteryThermal.restoreParking(db.getKv("parking_checkpoint"))
             wheelDiagnostics.loadBaseline(db.queryLatestWheelCalibration())
+            lastWheelHistoryOdo = db.queryLatestWheelHistory()?.odometerKm
             accelEngine.setPersonalBest(db.bestAccelRunMs("0_100"))
+            accelEngine.passiveEnabled = db.getKv("passive_accel_enabled") != "0"
             db.queryLatestContours().forEach { (k, v) -> lastContours[k] = v.isOpen }
             refreshSnapshotLocked(force = true)
+            executor.scheduleWithFixedDelay({
+                if (!closing.get() && highFreqActive && System.currentTimeMillis() - lastWheelReceiptMs > 5_000L) {
+                    accelEngine.cancel(); updateHighFreq(false); refreshSnapshotLocked(force = true)
+                }
+                if (!closing.get()) {
+                    smartJourney.expire(System.currentTimeMillis())
+                    if (archiveCompletedJourney()) { persistCountersLocked(); refreshSnapshotLocked(force = true) }
+                }
+            }, 1L, 1L, java.util.concurrent.TimeUnit.SECONDS)
         }
     }
 
     fun shutdown() {
+        if (!closing.compareAndSet(false, true)) return
+        acceptingSamples = false
         executor.execute {
-            persistCountersLocked()
-            flushActiveTripLocked(System.currentTimeMillis())
+            try {
+                persistCountersLocked()
+                updateHighFreq(false)
+            } finally {
+                db.close()
+            }
         }
         executor.shutdown()
     }
 
     fun addListener(listener: (JournalSummarySnapshot) -> Unit) {
-        synchronized(listeners) { listeners.add(listener) }
+        synchronized(listeners) { if (!listeners.contains(listener)) listeners.add(listener) }
         main.post { listener(lastSnapshot) }
     }
 
@@ -119,38 +198,55 @@ class BoardJournalService(
     fun currentSnapshot(): JournalSummarySnapshot = lastSnapshot
 
     fun onAccSleeping(sleeping: Boolean) {
-        if (!sleeping) return
-        executor.execute {
+        acceptingSamples = !sleeping
+        sourceGeneration.incrementAndGet()
+        submit {
+            if (!sleeping) return@submit
             val now = System.currentTimeMillis()
-            persistCountersLocked()
             flushActiveTripLocked(now)
-            if (accelEngine.isHighFreqRequired()) {
-                accelEngine.cancel()
-                updateHighFreq(false)
-            }
+            smartJourney.onEngineOff()
+            persistCountersLocked()
+            accelEngine.cancel()
+            updateHighFreq(false)
+            observedAt.clear()
+            rpm = null; speedKmh = null; gasPct = null; coolantC = null; batteryV = null
+            ignition = null; steeringDeg = null; fuelLiters = null; odometerKm = null; outsideTempC = null
+            acceptedOdo = null; acceptedOdoAtMs = 0L
+            candidateFuel = null; candidateFuelSamples = 0
+            acOn = null; lowBeamOn = false; highBeamOn = false; fogOn = false
+            gpsLat = null; gpsLon = null; gpsAltM = null; gpsAccM = null; gpsSpeedKmh = null; gpsAtMs = 0L
+            lastSampleMs = 0L; idleSinceMs = 0L
+            firstLiveSampleMs = 0L
+            markerHistory.clear(); lastMarkerSampleMs = 0L
+            wheelDiagnostics.resetAccumulators()
             refreshSnapshotLocked(force = true)
         }
     }
 
     fun onGpsFix(lat: Double, lon: Double, altM: Double?, speedKmh: Float?, accuracyM: Float?) {
+        if (!acceptingSamples || accuracyM == null || accuracyM > 40f) return
         submit {
+            if (!acceptingSamples) return@submit
             gpsLat = lat
             gpsLon = lon
             gpsAltM = altM
             gpsSpeedKmh = speedKmh
             gpsAccM = accuracyM
+            gpsAtMs = System.currentTimeMillis()
         }
     }
 
     fun onClimateChanged(isAcOn: Boolean) {
-        executor.execute { acOn = isAcOn }
+        submit { if (acceptingSamples) acOn = isAcOn }
     }
 
     fun onContourChanged(contour: String, isOpen: Boolean) {
-        executor.execute {
+        submit {
+            if (!acceptingSamples) return@submit
             val prev = lastContours[contour]
-            if (prev == isOpen) return@execute
+            if (prev == isOpen) return@submit
             lastContours[contour] = isOpen
+            if (prev == null && !isOpen) return@submit
             val now = System.currentTimeMillis()
             db.insertContourEvent(ContourEvent(timestampMs = now, odometerKm = odometerKm, contour = contour, isOpen = isOpen))
             if (isOpen && ignition == "OFF") {
@@ -166,20 +262,33 @@ class BoardJournalService(
         }
     }
 
-    fun onRawCanBatch(frames: Map<Int, RawCanC207Decoder.Reading>) {
-        if (frames.isEmpty()) return
+    fun onRawCanBatch(frames: Map<Int, RawCanC207Decoder.Reading>, wheelTimestamp: Long? = null) {
+        if (frames.isEmpty() || !acceptingSamples) return
         val now = System.currentTimeMillis()
-        submit {
+        submitCanSample {
+            if (!acceptingSamples) return@submitCanSample
             var wheelUpdated = false
             frames.values.forEach { r ->
+                observedAt[r.javaClass] = now
                 when (r) {
                     is RawCanC207Decoder.Reading.Ignition -> ignition = r.state.name
                     is RawCanC207Decoder.Reading.OutsideTemp -> {
                         outsideTempC = r.tempC
-                        r.odometerKm?.let { odometerKm = it }
+                        r.odometerKm?.let { candidate ->
+                            val previous = acceptedOdo
+                            val allowance = 0.25f + ((now - acceptedOdoAtMs).coerceIn(0L, 300_000L) / 1000f) * 300f / 3600f
+                            if (previous == null || candidate >= previous && candidate - previous <= allowance) {
+                                acceptedOdo = candidate
+                                acceptedOdoAtMs = now
+                                odometerKm = candidate
+                            }
+                        }
                     }
                     is RawCanC207Decoder.Reading.Fuel -> {
-                        r.liters?.let { fuelLiters = it }
+                        r.liters?.let { liters ->
+                            if (candidateFuel == liters) candidateFuelSamples++ else { candidateFuel = liters; candidateFuelSamples = 1 }
+                            if (candidateFuelSamples >= 3) fuelLiters = liters
+                        }
                     }
                     is RawCanC207Decoder.Reading.BatteryVoltage -> batteryV = r.volts
                     is RawCanC207Decoder.Reading.Engine -> {
@@ -193,13 +302,7 @@ class BoardJournalService(
                         fogOn = r.frontFogOn || r.rearFogOn
                     }
                     is RawCanC207Decoder.Reading.HighBeamAndPark -> highBeamOn = r.highBeam
-                    is RawCanC207Decoder.Reading.PassengerDoor -> {
-                        val prev = lastContours["passenger_door"]
-                        if (prev != r.open) {
-                            lastContours["passenger_door"] = r.open
-                            db.insertContourEvent(ContourEvent(timestampMs = now, odometerKm = odometerKm, contour = "passenger_door", isOpen = r.open))
-                        }
-                    }
+                    is RawCanC207Decoder.Reading.PassengerDoor -> Unit // Normalized VehicleState owns contours.
                     is RawCanC207Decoder.Reading.WheelSpeeds -> {
                         flKmh = r.frontLeftKmh; frKmh = r.frontRightKmh
                         rlKmh = r.rearLeftKmh; rrKmh = r.rearRightKmh
@@ -209,13 +312,29 @@ class BoardJournalService(
                     else -> Unit
                 }
             }
-            processSampleLocked(now, wheelUpdated)
+            fun fresh(type: Class<*>, ttlMs: Long = 5_000L): Boolean = observedAt[type]?.let { now - it in 0..ttlMs } == true
+            if (!fresh(RawCanC207Decoder.Reading.Engine::class.java)) { rpm = null; gasPct = null; coolantC = null }
+            if (!fresh(RawCanC207Decoder.Reading.WheelSpeeds::class.java)) speedKmh = null
+            if (!fresh(RawCanC207Decoder.Reading.BatteryVoltage::class.java)) batteryV = null
+            if (!fresh(RawCanC207Decoder.Reading.Steering::class.java)) steeringDeg = null
+            if (!fresh(RawCanC207Decoder.Reading.Lights::class.java, 30_000L)) { lowBeamOn = false; fogOn = false }
+            if (!fresh(RawCanC207Decoder.Reading.HighBeamAndPark::class.java, 30_000L)) highBeamOn = false
+            if (!fresh(RawCanC207Decoder.Reading.Ignition::class.java, 30_000L)) ignition = null
+            if (!fresh(RawCanC207Decoder.Reading.Fuel::class.java, 30_000L)) fuelLiters = null
+            if (!fresh(RawCanC207Decoder.Reading.OutsideTemp::class.java, 30_000L)) outsideTempC = null
+            if (now - acceptedOdoAtMs > 30_000L) odometerKm = null
+            if (now - gpsAtMs > 5_000L) { gpsLat = null; gpsLon = null; gpsAltM = null; gpsSpeedKmh = null; gpsAccM = null }
+            processSampleLocked(now, wheelUpdated, wheelTimestamp)
         }
     }
 
     /** High-frequency `0x203` wheel speed hook (only active while `0–100` is armed/running). */
     fun onHighRateWheelSpeeds(fl: Float, fr: Float, rl: Float, rr: Float, timestampMs: Long = System.currentTimeMillis()) {
-        submit {
+        if (!acceptingSamples) return
+        submitCanSample {
+            if (!acceptingSamples || !highFreqActive) return@submitCanSample
+            if (kotlin.math.abs(System.currentTimeMillis() - timestampMs) > 5_000L) return@submitCanSample
+            lastWheelReceiptMs = System.currentTimeMillis()
             flKmh = fl; frKmh = fr; rlKmh = rl; rrKmh = rr
             speedKmh = (fl + fr + rl + rr) / 4f
             val run = accelEngine.onSample(
@@ -224,21 +343,46 @@ class BoardJournalService(
                 rpm = rpm, gasPct = gasPct, outsideTempC = outsideTempC,
                 coolantC = coolantC, fuelL = fuelLiters, acOn = acOn, altM = gpsAltM
             )
+            updateHighFreq(accelEngine.isHighFreqRequired())
+            val distanceRuns = accelEngine.takeDistanceRuns()
+            distanceRuns.forEach { db.insertAccelRun(it) }
             if (run != null) {
                 db.insertAccelRun(run)
                 updateHighFreq(accelEngine.isHighFreqRequired())
                 refreshSnapshotLocked(force = true)
-            } else if (timestampMs - lastSnapshotPushMs >= 120L) {
+            } else if (distanceRuns.isNotEmpty()) {
+                refreshSnapshotLocked(force = true)
+            } else if (timestampMs - lastLivePushMs >= 120L) {
                 pushLiveAccelOnlyLocked(timestampMs)
             }
         }
     }
 
-    private fun processSampleLocked(now: Long, wheelUpdated: Boolean) {
+    private fun processSampleLocked(now: Long, wheelUpdated: Boolean, wheelTimestamp: Long?) {
+        if (firstLiveSampleMs == 0L) firstLiveSampleMs = now
         val dtSec = if (lastSampleMs > 0L) ((now - lastSampleMs) / 1000.0).coerceIn(0.0, 5.0) else 0.0
         lastSampleMs = now
 
         val engineRunning = (rpm ?: 0) > 150
+        recoveryTrip?.let { record ->
+            if (rpm != null) {
+                val checkpoint = record.endedAtMs ?: record.startedAtMs
+                if (engineRunning && ignition != "OFF" && now - checkpoint in 0L..120_000L) {
+                    activeTripId = record.id
+                    tripAggregator.restore(record)
+                } else {
+                    activeTripId = record.id
+                    saveTripWithClusterLocked(record)
+                }
+                recoveryTrip = null
+                db.putKv("active_trip_id", activeTripId.toString())
+            }
+        }
+        if (now - lastMarkerSampleMs >= 1000L) {
+            lastMarkerSampleMs = now
+            if (markerHistory.size >= 20) markerHistory.removeFirst()
+            markerHistory.addLast("$now · ${markerValues()}")
+        }
         if (engineRunning) {
             engineHours += dtSec / 3600.0
             if (lowBeamOn) lowBeamHours += dtSec / 3600.0
@@ -253,8 +397,8 @@ class BoardJournalService(
             db.insertEntry(
                 JournalEntry(
                     timestampMs = now, odometerKm = odometerKm,
-                    category = "anomaly", code = "COOLANT_HIGH",
-                    title = "Высокая температура ОЖ: $cTemp °C"
+                    category = "note", code = "COOLANT_HIGH",
+                    title = "Зафиксирована температура ОЖ: $cTemp °C"
                 )
             )
         } else if (cTemp != null && cTemp <= 96) {
@@ -262,7 +406,7 @@ class BoardJournalService(
         }
 
         // Anomaly: long idle (>20 min)
-        if (engineRunning && (speedKmh ?: 0f) < 1f) {
+        if (engineRunning && speedKmh?.let { it < 1f } == true) {
             if (idleSinceMs == 0L) idleSinceMs = now
             if (!idleAlertLogged && now - idleSinceMs >= 20 * 60_000L) {
                 idleAlertLogged = true
@@ -294,25 +438,27 @@ class BoardJournalService(
 
         val wheelSlipNow = wheelUpdated && wheelDiagnostics.detectWheelSlip(flKmh, frKmh, rlKmh, rrKmh, gasPct)
         if (wheelUpdated) {
+            if (wheelTimestamp != null && kotlin.math.abs(now - wheelTimestamp) < 5_000L) lastWheelReceiptMs = now
             wheelDiagnostics.onSample(now, flKmh, frKmh, rlKmh, rrKmh, steeringDeg, gpsSpeedKmh, gpsAccM)
-            if (!highFreqActive) {
+            if (!highFreqActive && wheelTimestamp != null && kotlin.math.abs(now - wheelTimestamp) < 5_000L) {
                 val run = accelEngine.onSample(
-                    nowMs = now,
+                    nowMs = wheelTimestamp,
                     flKmh = flKmh, frKmh = frKmh, rlKmh = rlKmh, rrKmh = rrKmh,
                     rpm = rpm, gasPct = gasPct, outsideTempC = outsideTempC,
                     coolantC = coolantC, fuelL = fuelLiters, acOn = acOn, altM = gpsAltM
                 )
                 if (run != null) {
                     db.insertAccelRun(run)
-                    updateHighFreq(accelEngine.isHighFreqRequired())
                 }
+                accelEngine.takeDistanceRuns().forEach { db.insertAccelRun(it) }
+                updateHighFreq(accelEngine.isHighFreqRequired())
             }
         }
 
         val bt = batteryThermal.onSample(
-            nowMs = now, ignition = ignition, voltageV = batteryV,
+            nowMs = now, ignition = ignition, voltageV = batteryV?.takeIf { observedAt[RawCanC207Decoder.Reading.BatteryVoltage::class.java]?.let { t -> now - t in 0..250L } == true },
             rpm = rpm, coolantC = coolantC, outsideTempC = outsideTempC,
-            odometerKm = odometerKm, lowBeamOn = lowBeamOn, acOn = acOn
+            odometerKm = odometerKm, lowBeamOn = lowBeamOn, acOn = acOn == true
         )
         bt.crankEvent?.let { ev ->
             db.insertCrank(ev)
@@ -333,14 +479,18 @@ class BoardJournalService(
                     JournalEntry(
                         timestampMs = now, odometerKm = odometerKm,
                         category = "anomaly", code = "PARK_DRAIN",
-                        title = String.format(java.util.Locale.US, "Повышенный саморазряд: %.0f мВ/ч", p.drainMvPerHour)
+                        title = String.format(java.util.Locale.US, "Изменение напряжения на стоянке: %.0f мВ/ч", p.drainMvPerHour)
                     )
                 )
             }
         }
         bt.warmupEvent?.let { db.insertWarmup(it) }
 
-        val refuel = refuelDetector.onSample(now, odometerKm, fuelLiters)
+        val refuel = if (observedAt[RawCanC207Decoder.Reading.Fuel::class.java] == now) {
+            val parked = (speedKmh?.let { it < 1f } == true || rpm == 0 && ignition == "OFF") &&
+                (rpm == 0 || ignition == "OFF" || ignition == "ACC" || now - firstLiveSampleMs < 60_000L)
+            refuelDetector.onSample(now, odometerKm, fuelLiters, stationary = parked)
+        } else null
         if (refuel != null) {
             db.insertRefuel(refuel)
             db.insertEntry(
@@ -356,6 +506,7 @@ class BoardJournalService(
             nowMs = now, odometerKm = odometerKm, speedKmh = speedKmh,
             rpm = rpm, fuelLiters = fuelLiters
         )
+        archiveCompletedJourney()
         val finishedTrip = tripAggregator.onSample(
             nowMs = now, odometerKm = odometerKm, speedKmh = speedKmh,
             rpm = rpm, coolantC = coolantC, batteryV = batteryV,
@@ -370,20 +521,30 @@ class BoardJournalService(
             lastCheckpointMs = now
             persistCountersLocked()
             odometerKm?.let { odo ->
-                wheelDiagnostics.buildSample(now, odo, isCalibration = false)?.let {
-                    db.insertWheelRatio(it)
+                if (lastWheelHistoryOdo == null || odo - lastWheelHistoryOdo!! >= 1000f) {
+                    wheelDiagnostics.buildSample(now, odo, isCalibration = false)?.let {
+                        db.insertWheelRatio(it); lastWheelHistoryOdo = odo
+                    }
                 }
             }
             refreshSnapshotLocked(force = true)
+        } else if (finishedTrip != null || refuel != null || bt.crankEvent != null || bt.parkingSession != null || bt.warmupEvent != null) {
+            refreshSnapshotLocked(force = true)
         } else if (now - lastSnapshotPushMs >= 1000L) {
-            refreshSnapshotLocked(force = false)
+            lastSnapshotPushMs = now
+            val snap = lastSnapshot.copy(odometerKm = odometerKm, fuelLiters = fuelLiters, outsideTempC = outsideTempC,
+                currentTrip = tripAggregator.snapshot(), smartJourney = smartJourney.snapshot(),
+                accelLive = accelEngine.liveState(speedKmh ?: 0f, now))
+            lastSnapshot = snap
+            dispatchSnapshot(snap)
         }
     }
 
     // ---- User actions ----
 
     fun armAccelTimer() {
-        executor.execute {
+        submit {
+            lastWheelReceiptMs = System.currentTimeMillis()
             accelEngine.arm(System.currentTimeMillis(), (flKmh + frKmh) / 2f)
             updateHighFreq(true)
             refreshSnapshotLocked(force = true)
@@ -391,18 +552,27 @@ class BoardJournalService(
     }
 
     fun cancelAccelTimer() {
-        executor.execute {
+        submit {
             accelEngine.cancel()
             updateHighFreq(false)
             refreshSnapshotLocked(force = true)
         }
     }
 
-    fun calibrateTpms() {
-        executor.execute {
+    fun setPassiveAcceleration(enabled: Boolean) {
+        submit {
+            accelEngine.passiveEnabled = enabled
+            updateHighFreq(accelEngine.isHighFreqRequired())
+            db.putKv("passive_accel_enabled", if (enabled) "1" else "0")
+            refreshSnapshotLocked(force = true)
+        }
+    }
+
+    fun calibrateTpms(onDone: (Boolean) -> Unit = {}) {
+        submit {
             val now = System.currentTimeMillis()
-            val odo = odometerKm ?: 0f
-            val sample = wheelDiagnostics.buildSample(now, odo, isCalibration = true)
+            val odo = odometerKm
+            val sample = odo?.let { wheelDiagnostics.buildSample(now, it, isCalibration = true) }
             if (sample != null) {
                 db.insertWheelRatio(sample)
                 wheelDiagnostics.resetAccumulators()
@@ -411,20 +581,28 @@ class BoardJournalService(
                 )
             }
             refreshSnapshotLocked(force = true)
+            main.post { onDone(sample != null) }
         }
     }
 
     fun updateRefuelPrice(refuelId: Long, pricePerLiter: Float) {
-        executor.execute {
-            val r = db.queryRefuels(50).firstOrNull { it.id == refuelId } ?: return@execute
+        submit {
+            val r = db.queryRefuels(50).firstOrNull { it.id == refuelId } ?: return@submit
             val total = if (pricePerLiter > 0f) pricePerLiter * r.litersAdded else null
             db.updateRefuelPrice(refuelId, pricePerLiter.takeIf { it > 0f }, total)
             refreshSnapshotLocked(force = true)
         }
     }
 
+    fun correctRefuel(refuelId: Long, liters: Int) {
+        submit {
+            db.correctRefuel(refuelId, liters)
+            refreshSnapshotLocked(force = true)
+        }
+    }
+
     fun markServiceDone(item: ServiceItem, cost: Float? = null) {
-        executor.execute {
+        submit {
             val now = System.currentTimeMillis()
             val updated = item.copy(
                 lastDateMs = now,
@@ -445,7 +623,7 @@ class BoardJournalService(
 
     fun addNote(title: String, details: String? = null, cost: Float? = null) {
         if (title.isBlank()) return
-        executor.execute {
+        submit {
             db.insertEntry(
                 JournalEntry(
                     timestampMs = System.currentTimeMillis(),
@@ -461,29 +639,123 @@ class BoardJournalService(
     }
 
     fun exportDossier(format: JournalExporter.Format, onDone: (Result<File>) -> Unit) {
-        executor.execute {
-            val result = runCatching { JournalExporter.export(context, lastSnapshot, format) }
+        submit {
+            val result = runCatching {
+                refreshSnapshotLocked(force = true)
+                JournalExporter.export(context, lastSnapshot.copy(
+                    recentTrips = db.queryTrips(-1), recentRefuels = db.queryRefuels(-1),
+                    recentCranks = db.queryCranks(-1), recentParking = db.queryParking(-1),
+                    recentWarmups = db.queryWarmups(-1), recentRuns = db.queryAccelRuns(-1),
+                    entries = db.queryEntries(-1)), format, if (format == JournalExporter.Format.JSON) db.exportBackup() else null)
+            }
             main.post { onDone(result) }
         }
     }
 
-    fun resetSmartJourney() {
+    fun exportBackup(onDone: (Result<File>) -> Unit) {
         submit {
-            smartJourney.reset()
-            db.putKv("smart_journey_v1", smartJourney.serialize())
+            val result = runCatching {
+                persistCountersLocked()
+                File(JournalExporter.directory(context), "c207_backup_${System.currentTimeMillis()}.json").apply {
+                    writeText(db.exportBackup().toString())
+                }
+            }
+            main.post { onDone(result) }
+        }
+    }
+
+    fun restoreBackup(uri: android.net.Uri, onDone: (Result<Unit>) -> Unit) {
+        submit {
+            val result = runCatching {
+                require(!tripAggregator.isActive() && (rpm ?: 0) <= 150 && (speedKmh ?: 0f) < 1f) { "Завершите поездку перед восстановлением" }
+                val data = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val buffer = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    while (true) {
+                        val count = stream.read(chunk)
+                        if (count < 0) break
+                        require(buffer.size() + count <= 64 * 1024 * 1024) { "Слишком большой файл" }
+                        buffer.write(chunk, 0, count)
+                    }
+                    buffer.toString(Charsets.UTF_8.name())
+                } ?: error("Файл недоступен")
+                persistCountersLocked()
+                File(JournalExporter.directory(context), "c207_before_restore_${System.currentTimeMillis()}.json").writeText(db.exportBackup().toString())
+                db.restoreBackup(org.json.JSONObject(data))
+                recoveryTrip = null; activeTripId = 0L; db.putKv("active_trip_id", "0")
+                engineHours = db.getKv("engine_hours")?.toDoubleOrNull() ?: 0.0
+                lowBeamHours = db.getKv("low_beam_hours")?.toDoubleOrNull() ?: 0.0
+                highBeamHours = db.getKv("high_beam_hours")?.toDoubleOrNull() ?: 0.0
+                fogHours = db.getKv("fog_hours")?.toDoubleOrNull() ?: 0.0
+                smartJourney.reset(); smartJourney.restore(db.getKv("smart_journey_v1"))
+                refuelDetector.seed(db.queryRefuels(50).firstOrNull { it.litersAdded >= 3 })
+                refuelDetector.restoreLevel(db.getKv("fuel_last_level"))
+                batteryThermal.restoreParking(db.getKv("parking_checkpoint"))
+                wheelDiagnostics.resetAccumulators(); wheelDiagnostics.loadBaseline(db.queryLatestWheelCalibration())
+                lastWheelHistoryOdo = db.queryLatestWheelHistory()?.odometerKm
+                accelEngine.cancel(); updateHighFreq(false); accelEngine.setPersonalBest(db.bestAccelRunMs("0_100"))
+                accelEngine.passiveEnabled = db.getKv("passive_accel_enabled") != "0"
+                lastContours.clear(); db.queryLatestContours().forEach { (k, v) -> lastContours[k] = v.isOpen }
+                refreshSnapshotLocked(force = true)
+            }
+            main.post { onDone(result) }
+        }
+    }
+
+    fun addEventMarker() {
+        submit {
+            db.insertEntry(JournalEntry(timestampMs = System.currentTimeMillis(), odometerKm = odometerKm,
+                category = "note", code = "MARKER", title = "Метка события", details = (listOf(markerValues(), "Последние наблюдения:") + markerHistory).joinToString("\n")))
             refreshSnapshotLocked(force = true)
         }
     }
 
+    private fun markerValues(): String = listOfNotNull(rpm?.let { "$it об/мин" }, speedKmh?.let { "$it км/ч" },
+        coolantC?.let { "ОЖ $it °C" }, batteryV?.let { "АКБ $it В" }, fuelLiters?.let { "Бак $it л" },
+        steeringDeg?.let { "Руль $it°" }, ignition?.let { "Зажигание $it" }).joinToString(" · ")
+
+    fun resetSmartJourney() {
+        submit {
+            smartJourney.finish()
+            archiveCompletedJourney()
+            persistCountersLocked()
+            refreshSnapshotLocked(force = true)
+        }
+    }
+
+    private fun archiveCompletedJourney(): Boolean {
+        val journey = smartJourney.takeCompleted() ?: return false
+        db.transaction {
+            db.insertEntry(JournalEntry(timestampMs = journey.lastActiveAtMs ?: System.currentTimeMillis(),
+            odometerKm = journey.lastStopOdoKm, category = "journey", code = "SMART_JOURNEY",
+            title = String.format(java.util.Locale.US, "Маршрут %.1f км · %d остановок", journey.distanceKm, journey.stopCount),
+            details = String.format(java.util.Locale.US, "Сегментов %d · двигатель %d мин · остановки %d мин · топливо %.1f л",
+                journey.segmentCount, journey.drivingSec / 60, journey.stopSec / 60, journey.fuelUsedL)))
+            db.putKv("smart_journey_v1", smartJourney.serialize())
+        }
+        return true
+    }
+
     fun requestRefresh() {
-        executor.execute { refreshSnapshotLocked(force = true) }
+        submit { refreshSnapshotLocked(force = true) }
+    }
+
+    fun loadRouteHistory(clusterId: Long, onDone: (List<TripRecord>) -> Unit) {
+        submit {
+            val trips = db.queryRouteTrips(clusterId)
+            main.post { onDone(trips) }
+        }
     }
 
     private fun saveTripWithClusterLocked(trip: TripRecord) {
-        val existing = db.queryClusters()
-        val cluster = RouteClusterer.assignCluster(trip, existing)
-        val cid = if (cluster != null) db.upsertCluster(cluster) else null
-        db.upsertTrip(trip.copy(routeClusterId = cid))
+        db.transaction {
+            val cluster = RouteClusterer.assignCluster(trip, db.queryClusters())
+            val cid = if (cluster != null) db.upsertCluster(cluster) else null
+            db.upsertTrip(trip.copy(id = activeTripId, routeClusterId = cid))
+            if (cid != null) db.updateClusterStatistics(cid)
+            db.putKv("active_trip_id", "0")
+        }
+        activeTripId = 0L
     }
 
     private fun flushActiveTripLocked(now: Long) {
@@ -492,11 +764,17 @@ class BoardJournalService(
     }
 
     private fun persistCountersLocked() {
-        db.putKv("engine_hours", engineHours.toString())
-        db.putKv("low_beam_hours", lowBeamHours.toString())
-        db.putKv("high_beam_hours", highBeamHours.toString())
-        db.putKv("fog_hours", fogHours.toString())
-        db.putKv("smart_journey_v1", smartJourney.serialize())
+        db.transaction {
+            db.putKv("engine_hours", engineHours.toString())
+            db.putKv("low_beam_hours", lowBeamHours.toString())
+            db.putKv("high_beam_hours", highBeamHours.toString())
+            db.putKv("fog_hours", fogHours.toString())
+            db.putKv("smart_journey_v1", smartJourney.serialize())
+            db.putKv("fuel_last_level", refuelDetector.checkpoint())
+            db.putKv("parking_checkpoint", batteryThermal.parkingCheckpoint())
+            tripAggregator.snapshot()?.let { trip -> activeTripId = db.upsertTrip(trip.copy(id = activeTripId, endedAtMs = trip.startedAtMs + trip.durationSec * 1000L)) }
+            db.putKv("active_trip_id", (recoveryTrip?.id ?: activeTripId).toString())
+        }
     }
 
     private fun updateHighFreq(enabled: Boolean) {
@@ -506,7 +784,7 @@ class BoardJournalService(
     }
 
     private fun pushLiveAccelOnlyLocked(now: Long) {
-        lastSnapshotPushMs = now
+        lastLivePushMs = now
         val snap = lastSnapshot.copy(accelLive = accelEngine.liveState(speedKmh ?: 0f, now))
         lastSnapshot = snap
         dispatchSnapshot(snap)
@@ -517,7 +795,7 @@ class BoardJournalService(
         if (!force && now - lastSnapshotPushMs < 1000L) return
         lastSnapshotPushMs = now
 
-        val trips = db.queryTrips(50)
+        val trips = db.queryTrips(51).filter { it.id != activeTripId }.take(50)
         val refuels = db.queryRefuels(50)
         val cranks = db.queryCranks(40)
         val parking = db.queryParking(30)
@@ -528,32 +806,35 @@ class BoardJournalService(
         val clusters = db.queryClusters()
         val contours = db.queryLatestContours()
 
-        val totalDist = trips.sumOf { it.distanceKm.toDouble() }.toFloat()
-        val totalRoadH = (trips.sumOf { it.durationSec.toLong() } / 3600.0).toFloat()
-        val avgTrip = if (trips.isNotEmpty()) totalDist / trips.size else 0f
-        val avgL = refuels.mapNotNull { it.tankL100 }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
-            ?: trips.mapNotNull { it.avgL100 }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
-        val priced = refuels.filter { it.totalCost != null && (it.distanceSincePrevKm ?: 0f) > 5f }
-        val costPerKm = if (priced.isNotEmpty()) {
-            (priced.sumOf { it.totalCost!!.toDouble() } / priced.sumOf { it.distanceSincePrevKm!!.toDouble() }).toFloat()
-        } else null
+        val allStats = db.periodStats(0L, activeTripId)
+        val monthStats = db.periodStats(now - 30L * 86_400_000L, activeTripId)
+        val yearStats = db.periodStats(now - 365L * 86_400_000L, activeTripId)
+        val totalDist = allStats.distanceKm
+        val totalRoadH = (allStats.durationSec / 3600.0).toFloat()
+        val avgTrip = if (allStats.count > 0) totalDist / allStats.count else 0f
+        val avgL = allStats.avgL100
+        val costPerKm = allStats.costPerKm
 
         val lastCrank = cranks.firstOrNull()
         val lastPark = parking.firstOrNull()
         val proj0c = projectCrankAt0c(cranks)
         val batWarn = when {
             (proj0c ?: 12f) < 9.6f -> "Риск слабого пуска зимой (<9.6 В при 0 °C)"
-            (lastPark?.drainMvPerHour ?: 0f) > 35f -> "Высокий саморазряд на стоянке"
+            (lastPark?.drainMvPerHour ?: 0f) > 35f -> "Заметное изменение напряжения на стоянке"
             else -> null
         }
 
         val lastWarm = warmups.firstOrNull()
-        val thermWarn = if ((lastWarm?.steadyCoolantMedianC ?: 90f) < 82f && lastWarm?.steadyCoolantMedianC != null) {
-            "Подозрение на термостат (<82 °C на трассе)"
-        } else null
+        val thermWarn: String? = null
 
-        val reg = ConsumptionRegressionEngine.fit(db.queryTripsForRegression(200), fuelLiters, outsideTempC)
-        val assyst = AssystOilEstimator.wearFactor(trips)
+        val spanDays = allStats.firstTripMs?.let { (now - it) / 86_400_000.0 } ?: 0.0
+        val reg = ConsumptionRegressionEngine.fit(db.queryTripsForRegression(200), fuelLiters, outsideTempC,
+            avgDailyKm = if (spanDays >= 7) (totalDist / spanDays).toFloat() else 0f)
+        val oil = services.firstOrNull { it.useAssyst }
+        val serviceTrips = oil?.lastDateMs?.let { date -> db.queryTripsSince(date).filter { it.id != activeTripId } }.orEmpty()
+        val oilExtraWear = AssystOilEstimator.extraWearKm(serviceTrips)
+        val measuredServiceKm = serviceTrips.sumOf { it.distanceKm.toDouble() }.toFloat()
+        val assyst = if (measuredServiceKm > 0) 1f + oilExtraWear / measuredServiceKm else 1f
         val winterAlert = (outsideTempC ?: 20f) <= 3f
 
         val snap = JournalSummarySnapshot(
@@ -564,14 +845,14 @@ class BoardJournalService(
             lowBeamHours = lowBeamHours.toFloat(),
             highBeamHours = highBeamHours.toFloat(),
             fogHours = fogHours.toFloat(),
-            tripCount = trips.size,
+            tripCount = allStats.count,
             totalDistanceKm = totalDist,
             avgTripKm = avgTrip,
             totalRoadHours = totalRoadH,
             avgL100 = avgL,
             costPerKm = costPerKm,
             winterAlertActive = winterAlert,
-            currentTrip = tripAggregator.snapshot(now),
+            currentTrip = tripAggregator.snapshot(),
             smartJourney = smartJourney.snapshot(),
             battery = BatteryHealthSummary(
                 lastRestV = lastCrank?.restVoltageV,
@@ -589,16 +870,23 @@ class BoardJournalService(
             tires = wheelDiagnostics.status(),
             regression = reg,
             assystOilFactor = assyst,
+            oilExtraWearKm = oilExtraWear,
             recentTrips = trips,
             recentRefuels = refuels,
             recentCranks = cranks,
             recentParking = parking,
             recentWarmups = warmups,
             recentRuns = runs,
+            wheelHistory = db.queryWheelHistory(),
             serviceItems = services,
             entries = entries,
             clusters = clusters,
             contours = contours,
+            passiveAccelEnabled = accelEngine.passiveEnabled,
+            monthStats = monthStats,
+            yearStats = yearStats,
+            allStats = allStats,
+            serviceComparison = serviceComparison(entries, cranks, warmups),
             accelLive = accelEngine.liveState(speedKmh ?: 0f, now)
         )
         lastSnapshot = snap
@@ -608,12 +896,37 @@ class BoardJournalService(
     private fun dispatchSnapshot(snap: JournalSummarySnapshot) {
         val copy = synchronized(listeners) { listeners.toList() }
         if (copy.isEmpty()) return
-        main.post { copy.forEach { it(snap) } }
+        main.post { copy.forEach { listener -> if (synchronized(listeners) { listeners.contains(listener) }) listener(snap) } }
+    }
+
+    private fun serviceComparison(entries: List<JournalEntry>, cranks: List<CrankEvent>, warmups: List<WarmupEvent>): String? {
+        val service = entries.firstOrNull { it.category == "service" } ?: return null
+        val whenMs = service.timestampMs
+        val beforeCranks = cranks.filter { it.timestampMs < whenMs && it.minCrankVoltageV != null && it.outsideTempC != null }
+        val afterCranks = cranks.filter { it.timestampMs >= whenMs && it.minCrankVoltageV != null && it.outsideTempC != null }
+        val crankPairs = afterCranks.mapNotNull { after ->
+            beforeCranks.minByOrNull { abs(it.outsideTempC!! - after.outsideTempC!!) }
+                ?.takeIf { abs(it.outsideTempC!! - after.outsideTempC!!) <= 5f }
+                ?.let { it.minCrankVoltageV!! to after.minCrankVoltageV!! }
+        }
+        val beforeWarm = warmups.filter { it.timestampMs < whenMs && it.secTo85c != null && it.outsideTempC != null }
+        val afterWarm = warmups.filter { it.timestampMs >= whenMs && it.secTo85c != null && it.outsideTempC != null }
+        val warmPairs = afterWarm.mapNotNull { after ->
+            beforeWarm.minByOrNull { abs(it.outsideTempC!! - after.outsideTempC!!) + abs(it.startCoolantC - after.startCoolantC) }
+                ?.takeIf { abs(it.outsideTempC!! - after.outsideTempC!!) <= 5f && abs(it.startCoolantC - after.startCoolantC) <= 5 }
+                ?.let { it.secTo85c!! to after.secTo85c!! }
+        }
+        val lines = mutableListOf(service.title)
+        if (beforeCranks.size >= 3 && crankPairs.size >= 3) lines.add(String.format(java.util.Locale.US, "Пуск: %.2f → %.2f В (%d сопоставимых запусков)", crankPairs.map { it.first }.average(), crankPairs.map { it.second }.average(), crankPairs.size))
+        if (beforeWarm.size >= 3 && warmPairs.size >= 3) lines.add(String.format(java.util.Locale.US, "Прогрев до 85 °C: %.0f → %.0f с (%d наблюдений)", warmPairs.map { it.first }.average(), warmPairs.map { it.second }.average(), warmPairs.size))
+        if (lines.size == 1) lines.add("Накопление сопоставимых наблюдений до и после ТО")
+        return lines.joinToString("\n")
     }
 
     private fun projectCrankAt0c(cranks: List<CrankEvent>): Float? {
         val pts = cranks.filter { it.minCrankVoltageV != null && it.outsideTempC != null }
-        if (pts.size < 3) return pts.firstOrNull()?.minCrankVoltageV
+        if (pts.size < 3 || pts.maxOf { it.outsideTempC!! } - pts.minOf { it.outsideTempC!! } < 5f) return null
+        if (pts.minOf { it.outsideTempC!! } > 5f || pts.maxOf { it.outsideTempC!! } < -5f) return null
         val meanX = pts.map { it.outsideTempC!!.toDouble() }.average()
         val meanY = pts.map { it.minCrankVoltageV!!.toDouble() }.average()
         var num = 0.0; var den = 0.0
@@ -622,7 +935,7 @@ class BoardJournalService(
             num += dx * (p.minCrankVoltageV!! - meanY)
             den += dx * dx
         }
-        if (abs(den) < 1e-4) return meanY.toFloat()
+        if (abs(den) < 1e-4) return null
         val slope = (num / den).coerceIn(-0.08, 0.15)
         val intercept = meanY - slope * meanX
         return intercept.toFloat().coerceIn(6.0f, 13.5f)
@@ -630,7 +943,7 @@ class BoardJournalService(
 
     private fun crankTrendPerMonth(cranks: List<CrankEvent>): Float? {
         val pts = cranks.filter { it.minCrankVoltageV != null }
-        if (pts.size < 4) return null
+        if (pts.size < 4 || pts.maxOf { it.timestampMs } - pts.minOf { it.timestampMs } < 30L * 86_400_000L) return null
         val t0 = pts.last().timestampMs
         val xs = pts.map { (it.timestampMs - t0) / (30.0 * 86_400_000.0) }
         val ys = pts.map { it.minCrankVoltageV!!.toDouble() }

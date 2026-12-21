@@ -23,6 +23,7 @@ class BatteryAndThermalTracker {
     private var parkedAtMs: Long? = null
     private var parkedVoltageV: Float? = null
     private var parkedOutsideC: Float? = null
+    private var wakePendingAtMs: Long? = null
 
     // Warmup state
     private var warmupStartMs: Long = 0L
@@ -59,6 +60,7 @@ class BatteryAndThermalTracker {
 
         // Parking drain tracking
         if (ignition == "OFF") {
+            wakePendingAtMs = null
             if (parkedAtMs == null) {
                 parkedAtMs = nowMs
                 parkedVoltageV = v
@@ -67,20 +69,24 @@ class BatteryAndThermalTracker {
                 parkedVoltageV = v
             }
         } else if (parkedAtMs != null && (ignition == "ON" || ignition == "ACC" || ignition == "CRANK")) {
-            val durH = (nowMs - parkedAtMs!!) / 3_600_000f
-            if (durH >= 0.5f && parkedVoltageV != null && v != null) {
-                val drainMvH = ((parkedVoltageV!! - v) * 1000f) / durH
+            if (wakePendingAtMs == null) wakePendingAtMs = nowMs
+            val wake = wakePendingAtMs!!
+            val comparable = ignition != "CRANK" && rpm?.let { it < 100 } == true && v != null && parkedVoltageV != null
+            val complete = comparable || ignition == "CRANK" || (rpm ?: 0) > 150 || nowMs - wake > 5_000L
+            val durH = (wake - parkedAtMs!!) / 3_600_000f
+            if (complete && durH >= 0.5f) {
+                val drainMvH = if (comparable) ((parkedVoltageV!! - v!!) * 1000f) / durH else null
                 outPark = ParkingSession(
                     parkedAtMs = parkedAtMs!!,
-                    wokeAtMs = nowMs,
+                    wokeAtMs = wake,
                     voltageParkV = parkedVoltageV,
-                    voltageWakeV = v,
+                    voltageWakeV = v.takeIf { comparable },
                     durationHours = durH,
                     drainMvPerHour = drainMvH,
                     outsideTempC = parkedOutsideC ?: outsideTempC
                 )
             }
-            parkedAtMs = null; parkedVoltageV = null; parkedOutsideC = null
+            if (complete) { parkedAtMs = null; parkedVoltageV = null; parkedOutsideC = null; wakePendingAtMs = null }
         }
 
         // Rest voltage before crank
@@ -149,7 +155,7 @@ class BatteryAndThermalTracker {
                         odometerKm - warmupStartOdo!!
                     } else null
                 }
-                if (coolantC >= 75 && steadySamples.size < 64) {
+                if (secTo85 != null && elapsed >= secTo85!! + 180 && steadySamples.size < 64) {
                     steadySamples.add(coolantC)
                 }
             }
@@ -166,6 +172,16 @@ class BatteryAndThermalTracker {
         val ev = buildWarmupEvent()
         warmupStartCoolant = null
         return ev
+    }
+
+    fun parkingCheckpoint(): String = listOf(parkedAtMs ?: "", parkedVoltageV ?: "", parkedOutsideC ?: "").joinToString("|")
+
+    fun restoreParking(raw: String?) {
+        val fields = raw.orEmpty().split('|')
+        parkedAtMs = fields.getOrNull(0)?.toLongOrNull()
+        parkedVoltageV = fields.getOrNull(1)?.toFloatOrNull()?.takeIf { it.isFinite() && it in 6f..17f }
+        parkedOutsideC = fields.getOrNull(2)?.toFloatOrNull()?.takeIf { it.isFinite() }
+        wakePendingAtMs = null
     }
 
     private fun buildWarmupEvent(): WarmupEvent {

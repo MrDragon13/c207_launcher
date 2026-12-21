@@ -5,6 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FactoryDashboardTest {
+    @org.junit.Test
+    fun `epoch source timing comes from logcat line`() {
+        org.junit.Assert.assertEquals(1797838863123L, McuLogObserver.sourceTimestampMs("1797838863.123 3147 3150 D SerialPortData: receiveData: 0xf2"))
+        org.junit.Assert.assertNull(McuLogObserver.sourceTimestampMs("D/SerialPortData: receiveData: 0xf2"))
+    }
     @Test
     fun factoryOpeningBitsAreIndependentAndCloseAgain() {
         fun frame(bits: Int) = byteArrayOf(0xf2.toByte(), 0, 0xa1.toByte(), 2, 0x12, bits.toByte(), (0x4a-bits).toByte())

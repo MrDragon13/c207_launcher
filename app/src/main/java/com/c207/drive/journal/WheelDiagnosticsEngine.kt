@@ -16,6 +16,8 @@ class WheelDiagnosticsEngine {
     private var gpsRatioCount = 0
     private var lastWheelSpeed: Float? = null
     private var lastSampleMs: Long = 0L
+    private data class Observation(val fl: Double, val fr: Double, val rl: Double, val rr: Double, val frontRear: Double, val gps: Double?)
+    private val window = ArrayDeque<Observation>()
 
     fun loadBaseline(sample: WheelRatioSample?) {
         baseline = sample
@@ -52,24 +54,26 @@ class WheelDiagnosticsEngine {
         val accelG = abs(((mean - prevV) / 3.6f) / dt) / 9.80665f
         val front = (fl + fr) / 2f
         val rear = (rl + rr) / 2f
-        if (abs(steer) >= 3f || accelG >= 0.08f || abs(rear - front) >= 0.6f) return null
+        if (abs(steer) >= 3f || accelG >= 0.08f || abs(rear - front) >= maxOf(2.5f, mean * 0.025f)) return null
 
-        sumFl += fl / mean; sumFr += fr / mean
-        sumRl += rl / mean; sumRr += rr / mean
-        sumFrontRear += (front / rear.coerceAtLeast(1f))
-        validSamples++
-
-        if (gpsSpeedKmh != null && gpsSpeedKmh > 60f && (gpsAccuracyM == null || gpsAccuracyM < 10f)) {
-            val r = gpsSpeedKmh / mean
-            if (r in 0.85f..1.15f) {
-                gpsRatioSum += r; gpsRatioCount++
-            }
+        val gps = gpsSpeedKmh?.takeIf { it > 60f && gpsAccuracyM != null && gpsAccuracyM < 10f }
+            ?.div(mean)?.takeIf { it in 0.85f..1.15f }?.toDouble()
+        val observation = Observation((fl / mean).toDouble(), (fr / mean).toDouble(), (rl / mean).toDouble(),
+            (rr / mean).toDouble(), (front / rear.coerceAtLeast(1f)).toDouble(), gps)
+        fun apply(o: Observation, sign: Int) {
+            sumFl += sign * o.fl; sumFr += sign * o.fr; sumRl += sign * o.rl; sumRr += sign * o.rr
+            sumFrontRear += sign * o.frontRear
+            validSamples += sign
+            o.gps?.let { gpsRatioSum += sign * it; gpsRatioCount += sign }
         }
+        if (window.size >= 1000) apply(window.removeFirst(), -1)
+        window.addLast(observation)
+        apply(observation, 1)
         return null
     }
 
     fun buildSample(nowMs: Long, odometerKm: Float, isCalibration: Boolean): WheelRatioSample? {
-        if (validSamples < 20) return null
+        if (validSamples < if (isCalibration) MIN_ALERT_SAMPLES else 100) return null
         val sample = WheelRatioSample(
             timestampMs = nowMs,
             odometerKm = odometerKm,
@@ -87,8 +91,10 @@ class WheelDiagnosticsEngine {
     }
 
     fun resetAccumulators() {
+        window.clear()
         sumFl = 0.0; sumFr = 0.0; sumRl = 0.0; sumRr = 0.0; sumFrontRear = 0.0
         validSamples = 0; gpsRatioSum = 0.0; gpsRatioCount = 0
+        lastWheelSpeed = null; lastSampleMs = 0L
     }
 
     fun status(): TireStatus {

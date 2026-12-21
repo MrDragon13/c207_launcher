@@ -82,7 +82,10 @@ data class TripRecord(
     val startLon: Double? = null,
     val endLat: Double? = null,
     val endLon: Double? = null,
-    val routeClusterId: Long? = null
+    val routeClusterId: Long? = null,
+    val calculationVersion: Int = 2,
+    val acObserved: Boolean = false,
+    val gasObserved: Boolean = false
 ) {
     val idleShare: Float get() = if (durationSec > 0) (idleSec.toFloat() / durationSec).coerceIn(0f, 1f) else 0f
 }
@@ -98,7 +101,8 @@ data class RefuelRecord(
     val tankL100: Float? = null,
     val pricePerLiter: Float? = null,
     val totalCost: Float? = null,
-    val note: String? = null
+    val note: String? = null,
+    val calculationVersion: Int = 2
 )
 
 data class CrankEvent(
@@ -135,6 +139,8 @@ data class WarmupEvent(
     val steadyCoolantMedianC: Float? = null
 )
 
+data class AccelPoint(val elapsedMs: Int, val speedKmh: Float, val accelerationG: Float)
+
 data class AccelRun(
     val id: Long = 0L,
     val runType: String, // "0_60" | "0_100" | "80_120" | "100_0"
@@ -154,7 +160,8 @@ data class AccelRun(
     val acOn: Boolean? = null,
     val slopePct: Float? = null,
     val wheelSlip: Boolean = false,
-    val isValid: Boolean = true
+    val isValid: Boolean = true,
+    val trace: List<AccelPoint> = emptyList()
 )
 
 data class ServiceItem(
@@ -283,6 +290,20 @@ data class SmartJourneySummary(
     val lastStopOdoKm: Float? = null
 )
 
+data class JournalPeriodStats(
+    val count: Int = 0,
+    val distanceKm: Float = 0f,
+    val durationSec: Long = 0L,
+    val avgL100: Float? = null,
+    val fuelCost: Float = 0f,
+    val serviceCost: Float = 0f,
+    val otherCost: Float = 0f,
+    val firstTripMs: Long? = null
+) {
+    val totalCost: Float get() = fuelCost + serviceCost + otherCost
+    val costPerKm: Float? get() = if (distanceKm > 0f && totalCost > 0f) totalCost / distanceKm else null
+}
+
 data class JournalSummarySnapshot(
     val odometerKm: Float? = null,
     val fuelLiters: Int? = null,
@@ -305,15 +326,22 @@ data class JournalSummarySnapshot(
     val tires: TireStatus = TireStatus(),
     val regression: RegressionSummary = RegressionSummary(),
     val assystOilFactor: Float = 1.0f,
+    val oilExtraWearKm: Float = 0f,
     val recentTrips: List<TripRecord> = emptyList(),
     val recentRefuels: List<RefuelRecord> = emptyList(),
     val recentCranks: List<CrankEvent> = emptyList(),
     val recentParking: List<ParkingSession> = emptyList(),
     val recentWarmups: List<WarmupEvent> = emptyList(),
     val recentRuns: List<AccelRun> = emptyList(),
+    val wheelHistory: List<WheelRatioSample> = emptyList(),
     val serviceItems: List<ServiceItem> = emptyList(),
     val entries: List<JournalEntry> = emptyList(),
     val clusters: List<RouteCluster> = emptyList(),
     val contours: Map<String, ContourEvent> = emptyMap(),
+    val passiveAccelEnabled: Boolean = true,
+    val monthStats: JournalPeriodStats = JournalPeriodStats(),
+    val yearStats: JournalPeriodStats = JournalPeriodStats(),
+    val allStats: JournalPeriodStats = JournalPeriodStats(),
+    val serviceComparison: String? = null,
     val accelLive: LiveAccelState = LiveAccelState()
 )

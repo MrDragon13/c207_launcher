@@ -18,14 +18,16 @@ object JournalExporter {
     enum class Format(val ext: String) { CSV("csv"), JSON("json"), HTML("html"), PDF("pdf") }
 
     private val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-    private val fileFmt = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
+    private val fileFmt = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
 
-    fun export(context: Context, snapshot: JournalSummarySnapshot, format: Format): File {
-        val dir = File(context.getExternalFilesDir("journal_exports") ?: context.filesDir, "").apply { mkdirs() }
+    fun directory(context: Context): File = (context.getExternalFilesDir("journal_exports") ?: File(context.filesDir, "journal_exports")).apply { mkdirs() }
+
+    fun export(context: Context, snapshot: JournalSummarySnapshot, format: Format, completeHistory: org.json.JSONObject? = null): File {
+        val dir = directory(context)
         val file = File(dir, "c207_journal_${fileFmt.format(Date())}.${format.ext}")
         when (format) {
             Format.CSV -> file.writeText(buildCsv(snapshot), Charsets.UTF_8)
-            Format.JSON -> file.writeText(buildJson(snapshot), Charsets.UTF_8)
+            Format.JSON -> file.writeText(if (completeHistory == null) buildJson(snapshot) else completeHistory.put("summary", org.json.JSONObject(buildJson(snapshot))).toString(2), Charsets.UTF_8)
             Format.HTML -> file.writeText(buildHtml(snapshot), Charsets.UTF_8)
             Format.PDF -> writePdf(file, snapshot)
         }
@@ -33,30 +35,32 @@ object JournalExporter {
     }
 
     private fun buildCsv(s: JournalSummarySnapshot): String = buildString {
+        fun csv(value: Any?): String {
+            val text = value?.toString().orEmpty()
+            val safe = if (value is String && text.firstOrNull() in listOf('=', '+', '-', '@')) "'$text" else text
+            return "\"${safe.replace("\"", "\"\"")}\""
+        }
+        fun row(vararg fields: Any?) = appendLine(fields.joinToString(",") { csv(it) })
         appendLine("section,timestamp,odometer_km,metric1,metric2,metric3,note")
         s.recentTrips.forEach { t ->
-            appendLine(
-                "trip,${dateFmt.format(Date(t.startedAtMs))},${t.endOdoKm ?: ""}," +
-                    "${String.format(Locale.US, "%.2f", t.distanceKm)},${t.durationSec}," +
-                    "${t.avgL100?.let { String.format(Locale.US, "%.2f", it) } ?: ""},\"bins=${t.speedBins.totalSec}s\""
-            )
+            row("trip", dateFmt.format(Date(t.startedAtMs)), t.endOdoKm, t.distanceKm, t.durationSec,
+                t.avgL100?.takeIf { t.calculationVersion >= 2 }, "bins=${t.speedBins.totalSec}s; calc_version=${t.calculationVersion}")
         }
         s.recentRefuels.forEach { r ->
-            appendLine(
-                "refuel,${dateFmt.format(Date(r.timestampMs))},${r.odometerKm}," +
-                    "${r.litersAdded},${r.tankL100 ?: ""},${r.totalCost ?: ""},\"${(r.note ?: "").replace("\"", "'")}\""
-            )
+            row("refuel", dateFmt.format(Date(r.timestampMs)), r.odometerKm, r.litersAdded,
+                r.tankL100?.takeIf { r.calculationVersion >= 2 }, r.totalCost, r.note)
         }
         s.recentRuns.forEach { a ->
-            appendLine(
-                "accel,${dateFmt.format(Date(a.timestampMs))},,${a.runType},${a.durationMs / 1000f},${a.peakG ?: ""},\"valid=${a.isValid}\""
-            )
+            row("accel", dateFmt.format(Date(a.timestampMs)), null, a.runType, a.durationMs / 1000f, a.peakG, "validated=${a.isValid && a.trace.isNotEmpty()}")
         }
         s.entries.forEach { e ->
-            appendLine(
-                "entry,${dateFmt.format(Date(e.timestampMs))},${e.odometerKm ?: ""},${e.category},${e.code ?: ""},${e.cost ?: ""},\"${e.title.replace("\"", "'")}\""
-            )
+            row("entry", dateFmt.format(Date(e.timestampMs)), e.odometerKm, e.category, e.code, e.cost, listOfNotNull(e.title, e.details).joinToString("\n"))
         }
+        s.recentCranks.forEach { row("crank", dateFmt.format(Date(it.timestampMs)), null, it.restVoltageV, it.minCrankVoltageV, it.outsideTempC, "recovery_ms=${it.altRecoveryMs ?: ""}") }
+        s.recentParking.forEach { row("parking", dateFmt.format(Date(it.parkedAtMs)), null, it.voltageParkV, it.voltageWakeV, it.drainMvPerHour, "duration_h=${it.durationHours ?: ""}") }
+        s.recentWarmups.forEach { row("warmup", dateFmt.format(Date(it.timestampMs)), null, it.startCoolantC, it.secTo85c, it.steadyCoolantMedianC, "outside_c=${it.outsideTempC ?: ""}") }
+        s.serviceItems.forEach { row("service", it.lastDateMs?.let { ms -> dateFmt.format(Date(ms)) }, it.lastOdoKm, it.intervalKm, it.intervalDays, it.lastEngineHours, it.name) }
+        s.recentRuns.forEach { run -> run.trace.forEach { point -> row("accel_trace", dateFmt.format(Date(run.timestampMs)), null, point.elapsedMs, point.speedKmh, point.accelerationG, run.id) } }
     }
 
     private fun buildJson(s: JournalSummarySnapshot): String = buildString {
@@ -83,6 +87,30 @@ object JournalExporter {
         appendLine("<style>body{background:#121315;color:#f1eee8;font-family:sans-serif;padding:28px;max-width:960px;margin:auto}h1,h2{color:#e1c99d;font-weight:500}table{width:100%;border-collapse:collapse;margin:12px 0 24px}th,td{padding:8px 10px;border-bottom:1px solid #2b2c2a;text-align:left;font-size:13px}th{color:#9a968c;text-transform:uppercase;font-size:11px}</style></head><body>")
         appendLine("<h1>Mercedes-Benz E 300 Coupé (C207 · 207.355)</h1>")
         appendLine("<p>Экспорт: ${dateFmt.format(Date())} · Пробег: ${s.odometerKm?.let { "%.1f км".format(Locale.US, it) } ?: "—"} · Моточасы: ${"%.1f ч".format(Locale.US, s.engineHours)}</p>")
+        appendLine("<h2>Поездки (${s.recentTrips.size})</h2><table><tr><th>Дата</th><th>Пробег</th><th>Длительность</th><th>Расход (оценка)</th></tr>")
+        s.recentTrips.forEach { appendLine("<tr><td>${dateFmt.format(Date(it.startedAtMs))}</td><td>${it.distanceKm} км</td><td>${it.durationSec / 60} мин</td><td>${it.avgL100 ?: "—"}</td></tr>") }
+        appendLine("</table><h2>Расходы</h2><table><tr><th>Период</th><th>Пробег</th><th>Топливо</th><th>ТО</th><th>Прочее</th></tr>")
+        listOf("30 дней" to s.monthStats, "365 дней" to s.yearStats, "Вся история" to s.allStats).forEach { (period, stats) ->
+            appendLine("<tr><td>$period</td><td>${stats.distanceKm}</td><td>${stats.fuelCost}</td><td>${stats.serviceCost}</td><td>${stats.otherCost}</td></tr>")
+        }
+        appendLine("</table><h2>Наблюдения АКБ</h2><table><tr><th>Дата</th><th>Пуск В</th><th>Температура</th></tr>")
+        s.recentCranks.forEach { appendLine("<tr><td>${dateFmt.format(Date(it.timestampMs))}</td><td>${it.minCrankVoltageV ?: "—"}</td><td>${it.outsideTempC ?: "—"}</td></tr>") }
+        appendLine("</table><h2>Прогрев</h2><table><tr><th>Дата</th><th>Начальная температура ОЖ</th><th>До 85°C, сек</th></tr>")
+        s.recentWarmups.forEach { appendLine("<tr><td>${dateFmt.format(Date(it.timestampMs))}</td><td>${it.startCoolantC}</td><td>${it.secTo85c ?: "—"}</td></tr>") }
+        appendLine("</table>")
+        fun trend(title: String, points: List<Pair<Long, Float>>) {
+            if (points.size < 2) return
+            val ordered = points.sortedBy { it.first }
+            val max = ordered.maxOf { it.second }.coerceAtLeast(0.1f)
+            appendLine("<h2>${esc(title)}</h2><table><tr><th>Дата</th><th>Значение</th><th>График</th></tr>")
+            ordered.forEach { (time, value) ->
+                appendLine("<tr><td>${dateFmt.format(Date(time))}</td><td>${"%.2f".format(Locale.US, value)}</td><td><meter min='0' max='$max' value='${value.coerceAtLeast(0f)}' style='width:100%;accent-color:#e1c99d'></meter></td></tr>")
+            }
+            appendLine("</table>")
+        }
+        trend("Минимум напряжения при пуске, В", s.recentCranks.mapNotNull { r -> r.minCrankVoltageV?.let { r.timestampMs to it } })
+        trend("Прогрев до 85 °C, с", s.recentWarmups.mapNotNull { r -> r.secTo85c?.let { r.timestampMs to it.toFloat() } })
+        trend("Расход по заправкам, л/100 км", s.recentRefuels.mapNotNull { r -> r.tankL100?.takeIf { r.calculationVersion >= 2 }?.let { r.timestampMs to it } })
         appendLine("<h2>Заправки (${s.recentRefuels.size})</h2><table><tr><th>Дата</th><th>Одометр</th><th>Литры</th><th>л/100</th><th>Сумма</th></tr>")
         s.recentRefuels.forEach {
             appendLine("<tr><td>${dateFmt.format(Date(it.timestampMs))}</td><td>${"%.1f".format(Locale.US, it.odometerKm)}</td><td>+${it.litersAdded} л</td><td>${it.tankL100?.let { v -> "%.1f".format(Locale.US, v) } ?: "—"}</td><td>${it.totalCost?.let { v -> "%.0f ₽".format(Locale.US, v) } ?: "—"}</td></tr>")
@@ -100,9 +128,9 @@ object JournalExporter {
 
     private fun writePdf(file: File, s: JournalSummarySnapshot) {
         val doc = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        val page = doc.startPage(pageInfo)
-        val c = page.canvas
+        var pageNumber = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+        var c = page.canvas
         c.drawColor(Color.WHITE)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -121,6 +149,38 @@ object JournalExporter {
         }
 
         var y = 48f
+        fun row(text: String, paint: Paint = bodyPaint, spacing: Float = 15f) {
+            if (y > 790f) {
+                doc.finishPage(page)
+                page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, ++pageNumber).create())
+                c = page.canvas
+                c.drawColor(Color.WHITE)
+                y = 48f
+            }
+            c.drawText(text.take(100), 36f, y, paint)
+            y += spacing
+        }
+        fun trend(title: String, values: List<Pair<Long, Float>>) {
+            if (values.size < 2) return
+            if (y > 650f) {
+                doc.finishPage(page); page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, ++pageNumber).create()); c = page.canvas; c.drawColor(Color.WHITE); y = 48f
+            }
+            row(title, headPaint, 18f)
+            val sorted = values.sortedBy { it.first }
+            val min = sorted.minOf { it.second }; val max = sorted.maxOf { it.second }
+            val span = (max - min).coerceAtLeast(0.1f)
+            val duration = (sorted.last().first - sorted.first().first).coerceAtLeast(1L)
+            val line = android.graphics.Path()
+            sorted.forEachIndexed { index, (time, value) ->
+                val x = 70f + ((time - sorted.first().first).toDouble() / duration).toFloat() * 480f
+                val py = y + 100f - (value - min) / span * 100f
+                if (index == 0) line.moveTo(x, py) else line.lineTo(x, py)
+            }
+            c.drawPath(line, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(138, 110, 65); style = Paint.Style.STROKE; strokeWidth = 2f })
+            c.drawText("%.1f".format(Locale.US, max), 36f, y + 6f, bodyPaint)
+            c.drawText("%.1f".format(Locale.US, min), 36f, y + 100f, bodyPaint)
+            y += 125f
+        }
         c.drawText("Бортжурнал Mercedes-Benz E 300 Coupé (C207)", 36f, y, titlePaint)
         y += 20f
         c.drawText("Экспорт: ${dateFmt.format(Date())}   Пробег: ${s.odometerKm?.let { "%.1f км".format(Locale.US, it) } ?: "—"}   Моточасы: ${"%.1f ч".format(Locale.US, s.engineHours)}", 36f, y, bodyPaint)
@@ -133,22 +193,26 @@ object JournalExporter {
         y += 24f
 
         c.drawText("Последние заправки", 36f, y, headPaint); y += 16f
-        s.recentRefuels.take(8).forEach { r ->
-            c.drawText("${dateFmt.format(Date(r.timestampMs))}  |  ${"%.1f км".format(Locale.US, r.odometerKm)}  |  +${r.litersAdded} л  |  ${r.tankL100?.let { "%.1f л/100".format(Locale.US, it) } ?: "—"}", 36f, y, bodyPaint)
-            y += 13f
+        s.recentRefuels.forEach { r ->
+            row("${dateFmt.format(Date(r.timestampMs))}  |  ${"%.1f км".format(Locale.US, r.odometerKm)}  |  +${r.litersAdded} л  |  ${r.tankL100?.let { "%.1f л/100".format(Locale.US, it) } ?: "—"}")
         }
         y += 12f
-        c.drawText("Замеры динамики", 36f, y, headPaint); y += 16f
-        s.recentRuns.take(8).forEach { a ->
-            c.drawText("${dateFmt.format(Date(a.timestampMs))}  |  ${a.runType}  |  ${"%.2f с".format(Locale.US, a.durationMs / 1000f)}  |  ${if (a.isValid) "OK" else "invalid"}", 36f, y, bodyPaint)
-            y += 13f
+        row("Замеры динамики", headPaint, 18f)
+        s.recentRuns.forEach { a ->
+            row("${dateFmt.format(Date(a.timestampMs))}  |  ${a.runType}  |  ${"%.2f с".format(Locale.US, a.durationMs / 1000f)}  |  ${if (a.isValid) "OK" else "invalid"}")
         }
         y += 12f
-        c.drawText("Записи журнала и ТО", 36f, y, headPaint); y += 16f
-        s.entries.take(12).forEach { e ->
-            if (y > 800f) return@forEach
-            c.drawText("${dateFmt.format(Date(e.timestampMs))}  |  ${e.category}  |  ${e.title.take(65)}", 36f, y, bodyPaint)
-            y += 13f
+        row("Поездки", headPaint, 18f)
+        s.recentTrips.forEach { row("${dateFmt.format(Date(it.startedAtMs))} · ${it.distanceKm} км · ${it.durationSec / 60} мин · ${it.avgL100 ?: "—"} л/100") }
+        row("Наблюдения АКБ и прогрева", headPaint, 18f)
+        s.recentCranks.forEach { row("${dateFmt.format(Date(it.timestampMs))} · пуск ${it.minCrankVoltageV ?: "—"} В · ${it.outsideTempC ?: "—"} °C") }
+        s.recentWarmups.forEach { row("${dateFmt.format(Date(it.timestampMs))} · прогрев ${it.secTo85c ?: "—"} с · старт ${it.startCoolantC} °C") }
+        trend("Минимум напряжения при пуске, В", s.recentCranks.mapNotNull { r -> r.minCrankVoltageV?.let { r.timestampMs to it } })
+        trend("Прогрев до 85 °C, с", s.recentWarmups.mapNotNull { r -> r.secTo85c?.let { r.timestampMs to it.toFloat() } })
+        trend("Расход по заправкам, л/100 км", s.recentRefuels.mapNotNull { r -> r.tankL100?.takeIf { r.calculationVersion >= 2 }?.let { r.timestampMs to it } })
+        row("Записи журнала и ТО", headPaint, 18f)
+        s.entries.forEach { e ->
+            row("${dateFmt.format(Date(e.timestampMs))}  |  ${e.category}  |  ${e.title}")
         }
 
         doc.finishPage(page)

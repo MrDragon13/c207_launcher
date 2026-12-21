@@ -6,7 +6,7 @@ import kotlin.math.tan
 
 /**
  * Aggregates live telemetry into trip records (`start -> move/idle/bins -> finish`).
- * Merges brief stops under 5 minutes (e.g. refuel or quick errand).
+ * One engine-start segment. SmartJourneyTracker handles longer merged journeys.
  */
 class TripAggregator {
     private var active: Boolean = false
@@ -22,23 +22,23 @@ class TripAggregator {
     private var idleSec: Double = 0.0
     private var coldDriveKm: Double = 0.0
     private var speedSum: Double = 0.0
-    private var speedCount: Int = 0
+    private var speedCount: Double = 0.0
     private var maxSpeedKmh: Float = 0f
     private var rpmSum: Double = 0.0
-    private var rpmCount: Int = 0
+    private var rpmCount: Double = 0.0
     private var maxRpm: Int = 0
-    private var highRpmCount: Int = 0
+    private var highRpmCount: Double = 0.0
     private var maxCoolantC: Int? = null
     private var minBatteryV: Float? = null
     private var tempSum: Double = 0.0
-    private var tempCount: Int = 0
-    private var acCount: Int = 0
-    private var acTotal: Int = 0
+    private var tempCount: Double = 0.0
+    private var acCount: Double = 0.0
+    private var acTotal: Double = 0.0
     private var gasSum: Double = 0.0
-    private var gasCount: Int = 0
-    private var heavyGasCount: Int = 0
-    private var coastCount: Int = 0
-    private var coastTotal: Int = 0
+    private var gasCount: Double = 0.0
+    private var heavyGasCount: Double = 0.0
+    private var coastCount: Double = 0.0
+    private var coastTotal: Double = 0.0
     private var hardAccelCount: Int = 0
     private var hardBrakeCount: Int = 0
     private var wheelSlipCount: Int = 0
@@ -79,17 +79,19 @@ class TripAggregator {
         val engineRunning = (rpm ?: 0) > 150 || (speedKmh ?: 0f) > 1f
         if (!active) {
             if (!engineRunning) return null
-            reset(nowMs, odometerKm, fuelLiters, lat, lon)
+            val validGps = gpsAccuracyM != null && gpsAccuracyM < 40f
+            reset(nowMs, odometerKm, fuelLiters, lat.takeIf { validGps }, lon.takeIf { validGps })
         }
 
-        // If stopped for more than 5 minutes, finalize the previous trip.
-        if (!engineRunning && lastActiveSampleMs > 0L && nowMs - lastActiveSampleMs >= PAUSE_MERGE_MS) {
+        // A confirmed engine stop ends the engine-start trip; SmartJourney owns multi-leg merging.
+        if (rpm != null && !engineRunning) {
             val finished = snapshot(endedAtMs = lastActiveSampleMs)
             active = false
             return finished
         }
+        if (!engineRunning) return null
 
-        val dtSec = if (lastTickMs > 0L) ((nowMs - lastTickMs) / 1000.0).coerceIn(0.0, 5.0) else 0.0
+        val dtSec = if (lastTickMs > 0L) ((nowMs - lastTickMs) / 1000.0).takeIf { it in 0.0..5.0 } ?: 0.0 else 0.0
         lastTickMs = nowMs
         if (engineRunning) lastActiveSampleMs = nowMs
 
@@ -107,13 +109,15 @@ class TripAggregator {
             if (fuelStartL == null) fuelStartL = fuelLiters
             if (prev != null && fuelLiters < prev) {
                 fuelUsedL += (prev - fuelLiters).toDouble()
+            } else if (prev != null && fuelLiters > prev) {
+                fuelUsedL -= fuelLiters - prev
             }
             lastFuelL = fuelLiters
         }
 
         if (speedKmh != null && speedKmh.isFinite() && speedKmh >= 0f) {
-            speedSum += speedKmh
-            speedCount++
+            speedSum += speedKmh * dtSec
+            speedCount += dtSec
             if (speedKmh > maxSpeedKmh) maxSpeedKmh = speedKmh
             if (dtSec > 0.0) {
                 when {
@@ -158,31 +162,31 @@ class TripAggregator {
         }
 
         if (rpm != null && rpm > 0) {
-            rpmSum += rpm
-            rpmCount++
+            rpmSum += rpm * dtSec
+            rpmCount += dtSec
             if (rpm > maxRpm) maxRpm = rpm
-            if (rpm > 4000) highRpmCount++
+            if (rpm > 4000) highRpmCount += dtSec
         }
         if (coolantC != null && (maxCoolantC == null || coolantC > maxCoolantC!!)) maxCoolantC = coolantC
         if (batteryV != null && batteryV > 5f && (minBatteryV == null || batteryV < minBatteryV!!)) minBatteryV = batteryV
-        if (outsideTempC != null && outsideTempC.isFinite()) { tempSum += outsideTempC; tempCount++ }
-        if (acOn != null) { acTotal++; if (acOn) acCount++ }
+        if (outsideTempC != null && outsideTempC.isFinite()) { tempSum += outsideTempC * dtSec; tempCount += dtSec }
+        if (acOn != null) { acTotal += dtSec; if (acOn) acCount += dtSec }
         if (gasPct != null && gasPct in 0..100) {
-            gasSum += gasPct; gasCount++
-            if (gasPct > 50) heavyGasCount++
+            gasSum += gasPct * dtSec; gasCount += dtSec
+            if (gasPct > 50) heavyGasCount += dtSec
             if (speedKmh != null && speedKmh > 20f) {
-                coastTotal++
-                if (gasPct == 0) coastCount++
+                coastTotal += dtSec
+                if (gasPct == 0) coastCount += dtSec
             }
         }
         if (wheelSlipNow && nowMs - lastSlipMs > 2000L) {
             wheelSlipCount++; lastSlipMs = nowMs
         }
-        if (lat != null && lon != null && (gpsAccuracyM == null || gpsAccuracyM < 40f)) {
+        if (lat != null && lon != null && gpsAccuracyM != null && gpsAccuracyM < 40f) {
             if (startLat == null) { startLat = lat; startLon = lon }
             endLat = lat; endLon = lon
         }
-        if (altM != null && altM.isFinite() && (gpsAccuracyM == null || gpsAccuracyM < 25f)) {
+        if (altM != null && altM.isFinite() && gpsAccuracyM != null && gpsAccuracyM < 25f) {
             val pa = lastAltM
             if (pa != null) {
                 val da = altM - pa
@@ -197,7 +201,7 @@ class TripAggregator {
 
     fun finish(endedAtMs: Long): TripRecord? {
         if (!active) return null
-        val rec = snapshot(endedAtMs)
+        val rec = snapshot(lastActiveSampleMs.takeIf { it > startedAtMs } ?: endedAtMs)
         active = false
         return rec
     }
@@ -231,16 +235,16 @@ class TripAggregator {
             minBatteryV = minBatteryV,
             fuelStartL = fuelStartL,
             fuelEndL = lastFuelL,
-            fuelUsedL = fuelUsedL.toFloat(),
+            fuelUsedL = fuelUsedL.coerceAtLeast(0.0).toFloat(),
             avgL100 = avgL100,
             outsideTempAvgC = if (tempCount > 0) (tempSum / tempCount).toFloat() else null,
-            acShare = if (acTotal > 0) acCount.toFloat() / acTotal else 0f,
+            acShare = if (acTotal > 0) (acCount / acTotal).toFloat() else 0f,
             meanGasPct = if (gasCount > 0) (gasSum / gasCount).toFloat() else 0f,
-            heavyGasShare = if (gasCount > 0) heavyGasCount.toFloat() / gasCount else 0f,
-            highRpmShare = if (rpmCount > 0) highRpmCount.toFloat() / rpmCount else 0f,
-            coastShare = if (coastTotal > 0) coastCount.toFloat() / coastTotal else 0f,
+            heavyGasShare = if (gasCount > 0) (heavyGasCount / gasCount).toFloat() else 0f,
+            highRpmShare = if (rpmCount > 0) (highRpmCount / rpmCount).toFloat() else 0f,
+            coastShare = if (coastTotal > 0) (coastCount / coastTotal).toFloat() else 0f,
             coldDriveKm = coldDriveKm.toFloat(),
-            isShortCold = dist in 0.2f..5f && (maxCoolantC ?: 0) < 80,
+            isShortCold = dist in 0.2f..5f && maxCoolantC?.let { it < 80 } == true,
             isWeekend = isWeekend,
             hardAccelCount = hardAccelCount,
             hardBrakeCount = hardBrakeCount,
@@ -249,7 +253,9 @@ class TripAggregator {
             speedBins = SpeedBins(b0.toInt(), b1.toInt(), b30.toInt(), b60.toInt(), b90.toInt(), b120.toInt()),
             elevGainM = elevGainM.takeIf { it > 0.0 }?.toFloat(),
             elevLossM = elevLossM.takeIf { it > 0.0 }?.toFloat(),
-            startLat = startLat, startLon = startLon, endLat = endLat, endLon = endLon
+            startLat = startLat, startLon = startLon, endLat = endLat, endLon = endLon,
+            acObserved = acTotal >= 60.0 && acTotal >= (movingSec + idleSec) * 0.5,
+            gasObserved = gasCount >= 60.0 && gasCount >= (movingSec + idleSec) * 0.5
         )
     }
 
@@ -259,12 +265,12 @@ class TripAggregator {
         startOdoKm = odo; lastOdoKm = odo
         fuelStartL = fuel; lastFuelL = fuel; fuelUsedL = 0.0
         movingSec = 0.0; idleSec = 0.0; coldDriveKm = 0.0
-        speedSum = 0.0; speedCount = 0; maxSpeedKmh = 0f
-        rpmSum = 0.0; rpmCount = 0; maxRpm = 0; highRpmCount = 0
+        speedSum = 0.0; speedCount = 0.0; maxSpeedKmh = 0f
+        rpmSum = 0.0; rpmCount = 0.0; maxRpm = 0; highRpmCount = 0.0
         maxCoolantC = null; minBatteryV = null
-        tempSum = 0.0; tempCount = 0
-        acCount = 0; acTotal = 0; gasSum = 0.0; gasCount = 0; heavyGasCount = 0
-        coastCount = 0; coastTotal = 0
+        tempSum = 0.0; tempCount = 0.0
+        acCount = 0.0; acTotal = 0.0; gasSum = 0.0; gasCount = 0.0; heavyGasCount = 0.0
+        coastCount = 0.0; coastTotal = 0.0
         hardAccelCount = 0; hardBrakeCount = 0; wheelSlipCount = 0
         lastSlipMs = 0L; lastHardAccelMs = 0L; lastHardBrakeMs = 0L
         latGMax = null; prevSpeedKmh = null; prevSpeedMs = 0L
@@ -273,7 +279,26 @@ class TripAggregator {
         startLat = lat; startLon = lon; endLat = lat; endLon = lon
     }
 
-    companion object {
-        const val PAUSE_MERGE_MS = 5 * 60 * 1000L
+    fun restore(record: TripRecord) {
+        reset(record.startedAtMs, record.startOdoKm, record.fuelStartL, record.startLat, record.startLon)
+        lastActiveSampleMs = record.endedAtMs ?: record.startedAtMs
+        lastTickMs = 0L
+        lastOdoKm = record.endOdoKm; lastFuelL = record.fuelEndL; fuelUsedL = record.fuelUsedL.toDouble()
+        movingSec = record.movingSec.toDouble(); idleSec = record.idleSec.toDouble(); coldDriveKm = record.coldDriveKm.toDouble()
+        val observed = record.speedBins.totalSec.toDouble()
+        record.avgSpeedKmh?.let { speedCount = observed; speedSum = it * observed }
+        record.avgRpm?.let { rpmCount = observed; rpmSum = it * observed; highRpmCount = record.highRpmShare * observed }
+        maxSpeedKmh = record.maxSpeedKmh ?: 0f; maxRpm = record.maxRpm ?: 0
+        maxCoolantC = record.maxCoolantC; minBatteryV = record.minBatteryV
+        record.outsideTempAvgC?.let { tempCount = observed; tempSum = it * observed }
+        acTotal = if (record.acObserved) observed else 0.0; acCount = record.acShare * acTotal
+        gasCount = if (record.gasObserved) observed else 0.0; gasSum = record.meanGasPct * gasCount; heavyGasCount = record.heavyGasShare * gasCount
+        coastTotal = movingSec; coastCount = record.coastShare * movingSec
+        hardAccelCount = record.hardAccelCount; hardBrakeCount = record.hardBrakeCount; wheelSlipCount = record.wheelSlipCount
+        latGMax = record.latGMax
+        b0 = record.speedBins.b0.toDouble(); b1 = record.speedBins.b1To30.toDouble(); b30 = record.speedBins.b30To60.toDouble()
+        b60 = record.speedBins.b60To90.toDouble(); b90 = record.speedBins.b90To120.toDouble(); b120 = record.speedBins.b120Plus.toDouble()
+        elevGainM = record.elevGainM?.toDouble() ?: 0.0; elevLossM = record.elevLossM?.toDouble() ?: 0.0
+        endLat = record.endLat; endLon = record.endLon
     }
 }

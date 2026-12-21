@@ -25,10 +25,8 @@ object RouteClusterer {
         val eLat = trip.endLat ?: return null
         val eLon = trip.endLon ?: return null
         val match = existing.firstOrNull { c ->
-            (haversineMeters(sLat, sLon, c.startLat, c.startLon) <= CLUSTER_RADIUS_M &&
-                haversineMeters(eLat, eLon, c.endLat, c.endLon) <= CLUSTER_RADIUS_M) ||
-            (haversineMeters(sLat, sLon, c.endLat, c.endLon) <= CLUSTER_RADIUS_M &&
-                haversineMeters(eLat, eLon, c.startLat, c.startLon) <= CLUSTER_RADIUS_M)
+            haversineMeters(sLat, sLon, c.startLat, c.startLon) <= CLUSTER_RADIUS_M &&
+                haversineMeters(eLat, eLon, c.endLat, c.endLon) <= CLUSTER_RADIUS_M
         }
         return if (match != null) {
             val n = match.tripCount + 1
