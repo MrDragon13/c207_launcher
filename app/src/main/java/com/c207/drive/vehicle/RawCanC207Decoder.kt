@@ -144,14 +144,34 @@ object RawCanC207Decoder {
             val averageKmh: Int get() = ((frontLeftKmh + frontRightKmh + rearLeftKmh + rearRightKmh) / 4f).roundToInt()
         }
 
-        /** 0x010c (CAN1): b1 = fuel liters (57 L at 18:57 -> 66 L full tank at 22:37; 0xFF = invalid sentinel). */
-        data class Fuel(val percent: Int, val rawByte0: Int, val liters: Int? = null) : Reading
+        /**
+         * 0x010c (CAN1): b1 = fuel liters (57 L at 18:57 -> 66 L full tank at 22:37; 0xFF = invalid sentinel).
+         * b0 = gear selector/brake status: P `00`, P+brake `01`, D `21`, R `49` (only 3 data points — provisional).
+         */
+        data class Fuel(
+            val percent: Int,
+            val rawByte0: Int,
+            val liters: Int? = null,
+            val gear: String? = null,
+            val brakePressed: Boolean = false
+        ) : Reading
 
         /** 0x375 (CAN1, SEATBELT_SENSORS): b2 bit 0 = driver latched, bit 2 = passenger latched (active-low). */
         data class Seatbelts(val driverAlert: Boolean, val passengerAlert: Boolean) : Reading
 
         /** 0x205 (CAN1/CAN2): b1 * 0.1 V (confirmed on 19:01:55 crank capture: 14.8→12.5→11.1→14.8 V). */
         data class BatteryVoltage(val volts: Float, val chargingStateRaw: Int? = null) : Reading
+
+        /** 0x020b (CAN1, ~1 Hz): b0 = driver climate temp setpoint (raw/10 + 11 → °C), b1 = passenger setpoint, b4 = flags (00 manual, 03 AUTO, 07 AUTO+MAX). Confirmed on live captures (371 frames). */
+        data class ClimateTempSetpoints(
+            val driverTempC: Float,
+            val passengerTempC: Float,
+            val autoOn: Boolean,
+            val maxDefrost: Boolean
+        ) : Reading
+
+        /** 0x041f (CAN1, ~1 Hz): b5 bit 7 (0x80) = brake pedal pressed (0x10 → 0x90). Confirmed by Antigravity capture. */
+        data class BrakePedalCan1(val pressed: Boolean) : Reading
     }
 
     private const val MPH_BIT_TO_KMH = 0.0375f * 1.609344f
@@ -369,12 +389,37 @@ object RawCanC207Decoder {
                     ?.let { Reading.BatteryVoltage(volts = it, chargingStateRaw = b(4)) }
             } else null
 
+            0x020b -> if (data.size >= 5) {
+                Reading.ClimateTempSetpoints(
+                    driverTempC = b(0) * 0.1f + 11.0f,
+                    passengerTempC = b(1) * 0.1f + 11.0f,
+                    autoOn = (b(4) and 0x03) != 0,
+                    maxDefrost = (b(4) and 0x04) != 0
+                )
+            } else null
+
+            0x041f -> if (data.size >= 6) {
+                Reading.BrakePedalCan1(pressed = (b(5) and 0x80) != 0)
+            } else null
+
             0x10c -> if (data.size >= 2) {
                 val liters = b(1)
                 if (liters !in 0..72) null
                 else {
                     val pct = ((liters * 100f) / C207_TANK_LITERS).roundToInt().coerceIn(0, 100)
-                    Reading.Fuel(percent = pct, rawByte0 = liters, liters = liters)
+                    val gear = when (b(0) and 0x60) {
+                        0x00 -> "P"
+                        0x20 -> "D"
+                        0x40 -> "R"
+                        else -> null
+                    }
+                    Reading.Fuel(
+                        percent = pct,
+                        rawByte0 = liters,
+                        liters = liters,
+                        gear = gear,
+                        brakePressed = (b(0) and 0x01) != 0
+                    )
                 }
             } else null
 

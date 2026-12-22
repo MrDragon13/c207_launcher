@@ -58,37 +58,29 @@ class VehicleTripCache(context: Context) {
             add("fuel", status.fuelPercent)
             add("range", status.rangeKm)
             add("park", status.parkGear)
-            add("beltAlert", status.seatbeltAlert)
-            add("beltPassAlert", status.passengerSeatbeltAlert)
+            // Volatile warnings (belts, doors, hood/trunk, turn signals, interior
+            // light, PDC obstacles, pedals, steering) are deliberately NOT cached:
+            // after ACC off / app restart they must be re-observed live, not
+            // presented as current from a previous session.
+            add("climTempDrv", status.climateTempDriverC)
+            add("climTempPass", status.climateTempPassengerC)
+            add("climAutoCan1", status.climateAutoCan1)
+            add("gearCan1", status.gearFromCan1)
             add("winDrvFront", status.windowDriverFrontOpen)
-            add("winDrvRear", status.windowDriverRearOpen)
             add("winPassFront", status.windowPassengerFrontOpen)
             add("winPassRear", status.windowPassengerRearOpen)
             add("mirrorsFolded", status.mirrorsFolded)
-            add("interiorLight", status.interiorLightOn)
             add("wiperStage", status.wiperStage)
             add("ecoStartStop", status.ecoStartStop)
             add("lim", status.limActive)
             add("pdcOff", status.pdcOff)
-            add("pdcFL", status.pdcFrontLeft)
-            add("pdcFR", status.pdcFrontRight)
-            add("pdcRL", status.pdcRearLeft)
-            add("pdcRR", status.pdcRearRight)
             add("sunroof", status.sunroofState)
-            add("doorDriver", status.driverDoorOpen)
-            add("doorPass", status.passengerDoorOpen)
-            add("hood", status.hoodOpen)
-            add("trunk", status.trunkOpen)
             add("lights", status.smallLight)
             add("lowBeam", status.lowBeam)
             add("highBeam", status.highBeam)
             add("autoHighBeam", status.autoHighBeam)
-            add("leftTurn", status.leftTurn)
-            add("rightTurn", status.rightTurn)
             add("frontFog", status.frontFogOn)
             add("rearFog", status.rearFogOn)
-            add("steer", status.steeringAngleDeg)
-            add("gas", status.gasPedalPercent)
             add("ign", status.ignitionState)
             status.climate?.takeIf { it.hasVerifiedReading() }?.let { c ->
                 add("c_power", c.powerOn)
@@ -137,19 +129,19 @@ class VehicleTripCache(context: Context) {
             repo.restoreSnapshot(VehicleStatus(
                 speed = int("speed"), speedFromGps = false, rpm = int("rpm"), gearLabel = map["gear"],
                 outsideTempC = float("outside"), odometerKm = float("odo"), coolantTempC = int("coolant"), batteryVoltage = float("voltage"),
-                fuelPercent = int("fuel"), rangeKm = int("range"), parkGear = bool("park"), seatbeltAlert = bool("beltAlert"),
-                passengerSeatbeltAlert = bool("beltPassAlert"),
-                windowDriverFrontOpen = bool("winDrvFront"), windowDriverRearOpen = bool("winDrvRear"),
+                fuelPercent = int("fuel"), rangeKm = int("range"), parkGear = bool("park"),
+                climateTempDriverC = float("climTempDrv"), climateTempPassengerC = float("climTempPass"),
+                climateAutoCan1 = bool("climAutoCan1"),
+                gearFromCan1 = map["gearCan1"],
+                windowDriverFrontOpen = bool("winDrvFront"),
                 windowPassengerFrontOpen = bool("winPassFront"), windowPassengerRearOpen = bool("winPassRear"),
-                mirrorsFolded = bool("mirrorsFolded"), interiorLightOn = bool("interiorLight"),
+                mirrorsFolded = bool("mirrorsFolded"),
                 wiperStage = int("wiperStage"), ecoStartStop = bool("ecoStartStop"), limActive = bool("lim"),
-                pdcOff = bool("pdcOff"), pdcFrontLeft = int("pdcFL"), pdcFrontRight = int("pdcFR"),
-                pdcRearLeft = int("pdcRL"), pdcRearRight = int("pdcRR"), sunroofState = int("sunroof"),
-                driverDoorOpen = bool("doorDriver"), passengerDoorOpen = bool("doorPass"), hoodOpen = bool("hood"), trunkOpen = bool("trunk"),
+                pdcOff = bool("pdcOff"), sunroofState = int("sunroof"),
                 smallLight = bool("lights"), lowBeam = bool("lowBeam"), highBeam = bool("highBeam"),
-                autoHighBeam = bool("autoHighBeam"), leftTurn = bool("leftTurn"), rightTurn = bool("rightTurn"),
-                frontFogOn = bool("frontFog"), rearFogOn = bool("rearFog"), steeringAngleDeg = float("steer"),
-                gasPedalPercent = int("gas"), ignitionState = map["ign"], climate = climate
+                autoHighBeam = bool("autoHighBeam"),
+                frontFogOn = bool("frontFog"), rearFogOn = bool("rearFog"),
+                ignitionState = map["ign"], climate = climate
             ))
         }
     }

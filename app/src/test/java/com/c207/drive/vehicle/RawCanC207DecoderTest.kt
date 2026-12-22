@@ -298,10 +298,12 @@ class RawCanC207DecoderTest {
         var state = repo.onRawCanFrame(0x010d, bytes(0x00, 0xa0, 0xe1, 0x00))
         assertEquals(false, state.windowDriverFront.value)
         assertEquals(true, state.windowDriverRear.value)
-        // Front opens (aggregate still open) -> rear closed, front open
+        // Front opens (aggregate still open) -> rear is ambiguous, must be unknown (not false)
         state = repo.onRawCanFrame(0x03d1, bytes(0xc1, 0x0b, 0x00, 0x00))
         assertEquals(true, state.windowDriverFront.value)
-        assertEquals(false, state.windowDriverRear.value)
+        assertNull(state.windowDriverRear.value)
+        assertEquals(SignalQuality.UNAVAILABLE, state.windowDriverRear.quality)
+        assertNull(VehicleStatus.from(state, 7000L).windowDriverRearOpen)
         // Aggregate closes -> both closed
         state = repo.onRawCanFrame(0x010d, bytes(0x00, 0xc0, 0x00, 0x02))
         assertEquals(true, state.windowDriverFront.value)
@@ -319,5 +321,112 @@ class RawCanC207DecoderTest {
         assertEquals(true, status.windowPassengerFrontOpen)
         assertEquals(true, status.mirrorsFolded)
         assertEquals(true, status.interiorLightOn)
+    }
+
+    @Test
+    fun decodesClimateSetpointsBrakePedalAndGearFromCan1() {
+        val cl20 = RawCanC207Decoder.decode(0x020b, bytes(0x5a, 0x5a, 0xff, 0xff, 0x03, 0x00, 0xff))
+            as RawCanC207Decoder.Reading.ClimateTempSetpoints
+        assertEquals(20.0f, cl20.driverTempC, 0.01f)
+        assertEquals(20.0f, cl20.passengerTempC, 0.01f)
+        assertTrue(cl20.autoOn)
+        assertFalse(cl20.maxDefrost)
+
+        val clSplitManual = RawCanC207Decoder.decode(0x020b, bytes(0x5a, 0x6e, 0xff, 0xff, 0x00, 0x00, 0xff))
+            as RawCanC207Decoder.Reading.ClimateTempSetpoints
+        assertEquals(20.0f, clSplitManual.driverTempC, 0.01f)
+        assertEquals(22.0f, clSplitManual.passengerTempC, 0.01f)
+        assertFalse(clSplitManual.autoOn)
+        assertFalse(clSplitManual.maxDefrost)
+
+        val clAutoMax = RawCanC207Decoder.decode(0x020b, bytes(0x5a, 0x6e, 0xff, 0xff, 0x07, 0x00, 0xff))
+            as RawCanC207Decoder.Reading.ClimateTempSetpoints
+        assertTrue(clAutoMax.autoOn)
+        assertTrue(clAutoMax.maxDefrost)
+
+        val brakeOn = RawCanC207Decoder.decode(0x041f, bytes(0xfd, 0x20, 0x04, 0x0f, 0x20, 0x90, 0x01, 0x06))
+            as RawCanC207Decoder.Reading.BrakePedalCan1
+        assertTrue(brakeOn.pressed)
+        val brakeOff = RawCanC207Decoder.decode(0x041f, bytes(0xfd, 0x20, 0x04, 0x0f, 0x20, 0x10, 0x01, 0x06))
+            as RawCanC207Decoder.Reading.BrakePedalCan1
+        assertFalse(brakeOff.pressed)
+
+        val repo = VehicleStateRepository(clockMs = { 3000L })
+        repo.onRawCanFrame(0x020b, bytes(0x5a, 0x6e, 0xff, 0xff, 0x03, 0x00, 0xff))
+        var state = repo.onRawCanFrame(0x041f, bytes(0xfd, 0x20, 0x04, 0x0f, 0x20, 0x90, 0x01, 0x06))
+        assertEquals(20.0f, state.climateTempDriverC.value!!, 0.01f)
+        assertEquals(22.0f, state.climateTempPassengerC.value!!, 0.01f)
+        assertEquals(true, state.climateAutoCan1.value)
+        assertEquals(true, state.brakePedalCan1.value)
+        // Brake pedal also comes from 0x0388 (10 Hz) and 0x001; a lower-rate source must be able to update it.
+        state = repo.onRawCanFrame(0x0388, bytes(0x08, 0xff, 0x07, 0x30, 0x00, 0x8f, 0x07, 0xff))
+        assertEquals(false, state.brakePedalCan1.value)
+
+        // 0x010c.b0 gear: D 21, R 49, P 00, P+brake 01; gear is provisional until confirmed.
+        state = repo.onRawCanFrame(0x10c, bytes(0x21, 0x42, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f))
+        assertEquals("D", state.gearFromCan1.value)
+        assertEquals(SignalQuality.PROVISIONAL, state.gearFromCan1.quality)
+        state = repo.onRawCanFrame(0x10c, bytes(0x49, 0x42, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f))
+        assertEquals("R", state.gearFromCan1.value)
+        state = repo.onRawCanFrame(0x10c, bytes(0x00, 0x42, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f))
+        assertEquals("P", state.gearFromCan1.value)
+        val pBrake = RawCanC207Decoder.decode(0x10c, bytes(0x01, 0x42, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f))
+            as RawCanC207Decoder.Reading.Fuel
+        assertEquals("P", pBrake.gear)
+        assertTrue(pBrake.brakePressed)
+        state = repo.onRawCanFrame(0x10c, bytes(0x01, 0x42, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f))
+        assertEquals("P", state.gearFromCan1.value)
+
+        val status = VehicleStatus.from(state, 3000L)
+        assertEquals(20.0f, status.climateTempDriverC!!, 0.01f)
+        assertEquals(22.0f, status.climateTempPassengerC!!, 0.01f)
+        assertEquals(true, status.climateAutoCan1)
+        assertEquals(false, status.brakePedalCan1)
+        assertEquals("P", status.gearFromCan1)
+    }
+
+    @Test
+    fun hoodFromCan0007KeepsPriorityOverMcuOpeningsAndClearsOnRealClose() {
+        fun mcu12(flags: Int): ByteArray {
+            val body = intArrayOf(0xF2, 0x00, 0xA1, 0x02, 0x12, flags)
+            val csum = 0xFF - (body.drop(1).sum() and 0xFF)
+            return (body + csum).map { it.toByte() }.toByteArray()
+        }
+        val repo = VehicleStateRepository(clockMs = { 9000L })
+        var state = repo.onRawCanFrame(0x007, bytes(0xf0, 0x09, 0x38, 0x00, 0x3a, 0xd4, 0xaf, 0x7f))
+        assertEquals(true, state.hood.value)
+        assertEquals(SignalQuality.VALID, state.hood.quality)
+        // MCU 0x12 does not carry the hood on C207; its "closed" must not overwrite CAN 0x0007.
+        state = repo.onRawCanBytes(mcu12(0x00))
+        assertEquals(true, state.hood.value)
+        assertEquals(SignalQuality.VALID, state.hood.quality)
+        assertEquals(false, state.trunk.value)
+        assertEquals(false, state.doorDriver.value)
+        // Real 0x0007 closed frame clears the state.
+        state = repo.onRawCanFrame(0x007, bytes(0xf0, 0x05, 0x7a, 0x00, 0x3a, 0xd4, 0xaf, 0x7f))
+        assertEquals(false, state.hood.value)
+        assertEquals(SignalQuality.VALID, state.hood.quality)
+    }
+
+    @Test
+    fun parkingSensorsClearOnNullByteAndPdcOff() {
+        val repo = VehicleStateRepository(clockMs = { 8000L })
+        var state = repo.onRawCanFrame(0x02ee, bytes(0x0c, 0x78, 0x05, 0x22, 0x00, 0x04, 0x69, 0x0f))
+        assertEquals(7, state.pdcRearLeft.value)
+        assertEquals(4, state.pdcRearRight.value)
+        // R -> P/D: rear nibbles become 0x00 (inactive) -> levels must clear, not linger.
+        state = repo.onRawCanFrame(0x02ee, bytes(0x0c, 0x78, 0x05, 0x00, 0x00, 0x04, 0x00, 0x00))
+        assertNull(state.pdcRearLeft.value)
+        assertNull(state.pdcRearRight.value)
+        assertNull(VehicleStatus.from(state, 8000L).pdcRearLeft)
+        // Obstacle again, then PDC OFF (b0 & 0x80) -> all levels clear.
+        state = repo.onRawCanFrame(0x02ee, bytes(0x0c, 0x78, 0x05, 0x22, 0x00, 0x04, 0x69, 0x0f))
+        assertEquals(7, state.pdcRearLeft.value)
+        state = repo.onRawCanFrame(0x02ee, bytes(0x8c, 0x7a, 0x05, 0x00, 0x00, 0x04, 0x00, 0x00))
+        assertEquals(true, state.pdcOff.value)
+        assertNull(state.pdcFrontLeft.value)
+        assertNull(state.pdcFrontRight.value)
+        assertNull(state.pdcRearLeft.value)
+        assertNull(state.pdcRearRight.value)
     }
 }

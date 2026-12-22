@@ -42,6 +42,11 @@ data class VehicleStatus(
     val passengerSeatVent: Int? = null,
     val climateDirCode: Int? = null,
     val climateZoneSplit: Boolean? = null,
+    val climateTempDriverC: Float? = null,
+    val climateTempPassengerC: Float? = null,
+    val climateAutoCan1: Boolean? = null,
+    val brakePedalCan1: Boolean? = null,
+    val gearFromCan1: String? = null,
     val windowDriverFrontOpen: Boolean? = null,
     val windowDriverRearOpen: Boolean? = null,
     val windowPassengerFrontOpen: Boolean? = null,
@@ -82,6 +87,8 @@ data class VehicleStatus(
             gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null ||
             lowBeam != null || highBeam != null || frontFogOn != null || rearFogOn != null ||
             parkGear != null || seatbeltAlert != null || passengerSeatbeltAlert != null || driverDoorOpen != null ||
+            climateTempDriverC != null || climateTempPassengerC != null || climateAutoCan1 != null ||
+            brakePedalCan1 != null || gearFromCan1 != null ||
             windowDriverFrontOpen != null || windowDriverRearOpen != null || windowPassengerFrontOpen != null ||
             windowPassengerRearOpen != null || mirrorsFolded != null || interiorLightOn != null || wiperStage != null ||
             ecoStartStop != null || limActive != null || pdcOff != null || sunroofState != null ||
@@ -130,6 +137,11 @@ data class VehicleStatus(
             passengerSeatVent = state.passengerSeatVent.value.takeIf { state.passengerSeatVent.isUsable() },
             climateDirCode = state.climateDirCode.value.takeIf { state.climateDirCode.isUsable() },
             climateZoneSplit = state.climateZoneSplit.value.takeIf { state.climateZoneSplit.isUsable() },
+            climateTempDriverC = state.climateTempDriverC.value.takeIf { state.climateTempDriverC.isUsable() },
+            climateTempPassengerC = state.climateTempPassengerC.value.takeIf { state.climateTempPassengerC.isUsable() },
+            climateAutoCan1 = state.climateAutoCan1.value.takeIf { state.climateAutoCan1.isUsable() },
+            brakePedalCan1 = state.brakePedalCan1.value.takeIf { state.brakePedalCan1.isUsable() },
+            gearFromCan1 = state.gearFromCan1.value.takeIf { state.gearFromCan1.isUsable() },
             windowDriverFrontOpen = state.windowDriverFront.value.takeIf { state.windowDriverFront.isUsable() },
             windowDriverRearOpen = state.windowDriverRear.value.takeIf { state.windowDriverRear.isUsable() },
             windowPassengerFrontOpen = state.windowPassengerFront.value.takeIf { state.windowPassengerFront.isUsable() },

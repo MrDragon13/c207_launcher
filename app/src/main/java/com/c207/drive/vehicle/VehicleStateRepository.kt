@@ -188,7 +188,8 @@ class VehicleStateRepository(
             state = state.copy(
                 doorDriver = VehicleSignal.valid(openings.driver, "zxw_mcu_door_12", now, "live_c207"),
                 doorPassenger = VehicleSignal.valid(openings.passenger, "zxw_mcu_door_12", now, "live_c207"),
-                hood = if (!openings.hood && state.hood.source == RawCanC207Decoder.DECODER_VERSION) state.hood else VehicleSignal.provisional(openings.hood, "zxw_mcu_door_12", now, "factory_openings"),
+                hood = if (state.hood.isUsable() && state.hood.source.endsWith("_0x0007")) state.hood
+                    else VehicleSignal.provisional(openings.hood, "zxw_mcu_door_12", now, "factory_openings"),
                 trunk = VehicleSignal.provisional(openings.trunk, "zxw_mcu_door_12", now, "factory_openings")
             )
         }
@@ -217,10 +218,18 @@ class VehicleStateRepository(
             if (old.value == value && old.source == tag && old.quality == quality) return old
             return VehicleSignal(value, quality, tag, now, RawCanC207Decoder.DECODER_VERSION)
         }
+        /** Signals reported by several CAN1 frames (brake pedal, climate AUTO): any listed source may refresh the value. */
+        fun <T> applyMultiSource(old: VehicleSignal<T>, value: T?, vararg sourceSuffixes: String): VehicleSignal<T> {
+            if (value == null) return old
+            if (old.quality == SignalQuality.VALID && sourceSuffixes.none { old.source.endsWith(it) }) return old
+            if (old.value == value && old.source == tag && old.quality == SignalQuality.VALID) return old
+            return VehicleSignal(value, SignalQuality.VALID, tag, now, RawCanC207Decoder.DECODER_VERSION)
+        }
 
         state = when (reading) {
             is RawCanC207Decoder.Reading.Ignition -> state.copy(
-                ignitionState = applyIfNotValid(state.ignitionState, reading.state.name)
+                ignitionState = applyIfNotValid(state.ignitionState, reading.state.name),
+                brakePedalCan1 = applyMultiSource(state.brakePedalCan1, reading.brakePedalPressed, "_0x0001", "_0x0388", "_0x041f")
             )
             is RawCanC207Decoder.Reading.DoorSummary -> state
             is RawCanC207Decoder.Reading.Steering -> state.copy(
@@ -235,7 +244,7 @@ class VehicleStateRepository(
                 doorPassenger = applyIfNotValid(state.doorPassenger, reading.open)
             )
             is RawCanC207Decoder.Reading.BodyStatus -> state.copy(
-                hood = reading.hoodOpen?.let { applyIfNotValid(state.hood, it) } ?: state.hood,
+                hood = reading.hoodOpen?.let { applyIfNotValid(state.hood, it, verified = true) } ?: state.hood,
                 rearDefrost = applyIfNotValid(state.rearDefrost, reading.rearDefrost, verified = true),
                 brakeActive = applyIfNotValid(state.brakeActive, reading.brakeLightsOn, verified = true)
             )
@@ -247,7 +256,8 @@ class VehicleStateRepository(
             )
             is RawCanC207Decoder.Reading.ClimateAirflow -> state.copy(
                 climateDirCode = applyIfNotValid(state.climateDirCode, reading.dirCode, verified = true),
-                frontDefrost = applyIfNotValid(state.frontDefrost, reading.maxDefrost, verified = true)
+                frontDefrost = applyIfNotValid(state.frontDefrost, reading.maxDefrost, verified = true),
+                climateAutoCan1 = applyMultiSource(state.climateAutoCan1, reading.autoOn, "_0x00bb", "_0x020b")
             )
             is RawCanC207Decoder.Reading.ClimateZone -> state.copy(
                 climateZoneSplit = applyIfNotValid(state.climateZoneSplit, reading.zoneSplit, verified = true)
@@ -255,7 +265,8 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.DriveDynamics -> state.copy(
                 economyMode = applyIfNotValid(state.economyMode, reading.economyMode, verified = true),
                 holdActive = applyIfNotValid(state.holdActive, reading.holdActive, verified = true),
-                ecoStartStop = applyIfNotValid(state.ecoStartStop, reading.ecoStartStop, verified = true)
+                ecoStartStop = applyIfNotValid(state.ecoStartStop, reading.ecoStartStop, verified = true),
+                brakePedalCan1 = applyMultiSource(state.brakePedalCan1, reading.brakePedal, "_0x0001", "_0x0388", "_0x041f")
             )
             is RawCanC207Decoder.Reading.PassengerFrontWindow -> state.copy(
                 windowPassengerFront = applyIfNotValid(state.windowPassengerFront, reading.open, verified = true)
@@ -273,13 +284,19 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.InteriorLight -> state.copy(
                 interiorLightOn = applyIfNotValid(state.interiorLightOn, reading.on, verified = true)
             )
-            is RawCanC207Decoder.Reading.ParkingSensors -> state.copy(
-                pdcOff = applyIfNotValid(state.pdcOff, reading.pdcOff, verified = true),
-                pdcFrontLeft = applyIfNotValid(state.pdcFrontLeft, reading.frontLeft, verified = true),
-                pdcFrontRight = applyIfNotValid(state.pdcFrontRight, reading.frontRight, verified = true),
-                pdcRearLeft = applyIfNotValid(state.pdcRearLeft, reading.rearLeft, verified = true),
-                pdcRearRight = applyIfNotValid(state.pdcRearRight, reading.rearRight, verified = true)
-            )
+            is RawCanC207Decoder.Reading.ParkingSensors -> {
+                val off = reading.pdcOff
+                fun level(old: VehicleSignal<Int>, value: Int?): VehicleSignal<Int> =
+                    if (off || value == null) VehicleSignal.unavailable("c207_0x02ee_pdc")
+                    else applyIfNotValid(old, value, verified = true)
+                state.copy(
+                    pdcOff = applyIfNotValid(state.pdcOff, off, verified = true),
+                    pdcFrontLeft = level(state.pdcFrontLeft, reading.frontLeft),
+                    pdcFrontRight = level(state.pdcFrontRight, reading.frontRight),
+                    pdcRearLeft = level(state.pdcRearLeft, reading.rearLeft),
+                    pdcRearRight = level(state.pdcRearRight, reading.rearRight)
+                )
+            }
             is RawCanC207Decoder.Reading.Sunroof -> state.copy(
                 sunroofState = applyIfNotValid(state.sunroofState, reading.state, verified = true)
             )
@@ -320,7 +337,8 @@ class VehicleStateRepository(
             }
             is RawCanC207Decoder.Reading.Fuel -> state.copy(
                 fuelPercent = applyIfNotValid(state.fuelPercent, reading.percent, verified = true),
-                rawFuel = applyIfNotValid(state.rawFuel, reading.liters?.let { "$it L (0x10c confirmed)" } ?: "${reading.percent}% (provisional)")
+                rawFuel = applyIfNotValid(state.rawFuel, reading.liters?.let { "$it L (0x10c confirmed)" } ?: "${reading.percent}% (provisional)"),
+                gearFromCan1 = applyIfNotValid(state.gearFromCan1, reading.gear, verified = false)
             )
             is RawCanC207Decoder.Reading.Seatbelts -> state.copy(
                 seatbeltAlert = applyIfNotValid(state.seatbeltAlert, reading.driverAlert),
@@ -328,6 +346,14 @@ class VehicleStateRepository(
             )
             is RawCanC207Decoder.Reading.BatteryVoltage -> state.copy(
                 batteryVoltage = applyIfNotValid(state.batteryVoltage, reading.volts, verified = true)
+            )
+            is RawCanC207Decoder.Reading.BrakePedalCan1 -> state.copy(
+                brakePedalCan1 = applyMultiSource(state.brakePedalCan1, reading.pressed, "_0x0001", "_0x0388", "_0x041f")
+            )
+            is RawCanC207Decoder.Reading.ClimateTempSetpoints -> state.copy(
+                climateTempDriverC = applyIfNotValid(state.climateTempDriverC, reading.driverTempC, verified = true),
+                climateTempPassengerC = applyIfNotValid(state.climateTempPassengerC, reading.passengerTempC, verified = true),
+                climateAutoCan1 = applyMultiSource(state.climateAutoCan1, reading.autoOn, "_0x00bb", "_0x020b")
             )
         }
         // Driver front window comes from two frames (0x0002.b3, 0x03d1); the
@@ -353,8 +379,16 @@ class VehicleStateRepository(
             val aggregate = driverSideAggregateOpen
             val front = state.windowDriverFront.value.takeIf { state.windowDriverFront.isUsable() }
             if (aggregate != null && front != null) {
+                // aggregate=false confirms both closed; aggregate=true with front closed
+                // confirms rear open; with front open the rear state is ambiguous (unknown).
+                val rear: Boolean? = when {
+                    !aggregate -> false
+                    !front -> true
+                    else -> null
+                }
                 state = state.copy(
-                    windowDriverRear = derivedBool(state.windowDriverRear, aggregate && !front, "c207_0x010d_derived_window")
+                    windowDriverRear = if (rear == null) VehicleSignal.unavailable("c207_0x010d_derived_window")
+                    else derivedBool(state.windowDriverRear, rear, "c207_0x010d_derived_window")
                 )
             }
         }
@@ -377,30 +411,23 @@ class VehicleStateRepository(
             batteryVoltage = cached(Ntg45TelemetrySanitizer.sanitizeBatteryVoltage(snapshot.batteryVoltage), state.batteryVoltage),
             fuelPercent = cached(snapshot.fuelPercent?.takeIf { it in 0..100 }, state.fuelPercent),
             rangeKm = cached(snapshot.rangeKm?.takeIf { it in 1..2000 }, state.rangeKm),
-            parkGear = cached(snapshot.parkGear, state.parkGear), seatbeltAlert = cached(snapshot.seatbeltAlert, state.seatbeltAlert),
-            passengerSeatbeltAlert = cached(snapshot.passengerSeatbeltAlert, state.passengerSeatbeltAlert),
+            parkGear = cached(snapshot.parkGear, state.parkGear),
+            climateTempDriverC = cached(snapshot.climateTempDriverC?.takeIf { it.isFinite() && it in -20f..60f }, state.climateTempDriverC),
+            climateTempPassengerC = cached(snapshot.climateTempPassengerC?.takeIf { it.isFinite() && it in -20f..60f }, state.climateTempPassengerC),
+            climateAutoCan1 = cached(snapshot.climateAutoCan1, state.climateAutoCan1),
+            gearFromCan1 = cached(snapshot.gearFromCan1?.takeIf { it in setOf("P", "D", "R") }, state.gearFromCan1),
             windowDriverFront = cached(snapshot.windowDriverFrontOpen, state.windowDriverFront),
-            windowDriverRear = cached(snapshot.windowDriverRearOpen, state.windowDriverRear),
             windowPassengerFront = cached(snapshot.windowPassengerFrontOpen, state.windowPassengerFront),
             windowPassengerRear = cached(snapshot.windowPassengerRearOpen, state.windowPassengerRear),
             mirrorsFolded = cached(snapshot.mirrorsFolded, state.mirrorsFolded),
-            interiorLightOn = cached(snapshot.interiorLightOn, state.interiorLightOn),
             wiperStage = cached(snapshot.wiperStage, state.wiperStage),
             ecoStartStop = cached(snapshot.ecoStartStop, state.ecoStartStop),
             limActive = cached(snapshot.limActive, state.limActive),
             pdcOff = cached(snapshot.pdcOff, state.pdcOff),
-            pdcFrontLeft = cached(snapshot.pdcFrontLeft, state.pdcFrontLeft),
-            pdcFrontRight = cached(snapshot.pdcFrontRight, state.pdcFrontRight),
-            pdcRearLeft = cached(snapshot.pdcRearLeft, state.pdcRearLeft),
-            pdcRearRight = cached(snapshot.pdcRearRight, state.pdcRearRight),
             sunroofState = cached(snapshot.sunroofState, state.sunroofState),
-            doorDriver = cached(snapshot.driverDoorOpen, state.doorDriver), doorPassenger = cached(snapshot.passengerDoorOpen, state.doorPassenger),
-            hood = cached(snapshot.hoodOpen, state.hood), trunk = cached(snapshot.trunkOpen, state.trunk),
             lights = cached(snapshot.smallLight, state.lights), lowBeam = cached(snapshot.lowBeam, state.lowBeam), highBeam = cached(snapshot.highBeam, state.highBeam),
-            autoHighBeam = cached(snapshot.autoHighBeam, state.autoHighBeam), leftTurn = cached(snapshot.leftTurn, state.leftTurn), rightTurn = cached(snapshot.rightTurn, state.rightTurn),
+            autoHighBeam = cached(snapshot.autoHighBeam, state.autoHighBeam),
             frontFog = cached(snapshot.frontFogOn, state.frontFog), rearFog = cached(snapshot.rearFogOn, state.rearFog),
-            steeringAngleDeg = cached(snapshot.steeringAngleDeg?.takeIf { it.isFinite() && it in -1024f..1024f }, state.steeringAngleDeg),
-            gasPedalPercent = cached(snapshot.gasPedalPercent?.takeIf { it in 0..100 }, state.gasPedalPercent),
             ignitionState = cached(snapshot.ignitionState?.takeIf { it in setOf("ON", "ACC", "OFF", "CRANK") }, state.ignitionState),
             climate = cached(climate, state.climate)
         )

@@ -1,6 +1,7 @@
 package com.c207.drive.vehicle
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,6 +28,15 @@ class VehicleTripCacheTest {
             steeringAngleDeg = -12.0f,
             gasPedalPercent = 24,
             ignitionState = "ON",
+            climateTempDriverC = 21.0f,
+            climateTempPassengerC = 22.0f,
+            climateAutoCan1 = true,
+            brakePedalCan1 = true,
+            gearFromCan1 = "P",
+            windowDriverRearOpen = true,
+            pdcRearLeft = 7,
+            interiorLightOn = true,
+            leftTurn = true,
             climate = ClimateState(leftTempC = 22f, rightTempC = 22f, fanLevel = 4, autoOn = true, acOn = true, verified = true)
         )
 
@@ -46,17 +56,28 @@ class VehicleTripCacheTest {
         assertEquals(14.3f, restored.batteryVoltage!!, 0.01f)
         assertEquals(85, restored.fuelPercent)
         assertEquals(true, restored.parkGear)
-        assertEquals(false, restored.seatbeltAlert)
-        assertEquals(true, restored.driverDoorOpen)
-        assertEquals(true, restored.passengerDoorOpen)
         assertEquals(true, restored.lowBeam)
         assertEquals(true, restored.frontFogOn)
         assertEquals(false, restored.rearFogOn)
-        assertEquals(-12.0f, restored.steeringAngleDeg!!, 0.5f)
-        assertEquals(24, restored.gasPedalPercent)
         assertEquals("ON", restored.ignitionState)
         assertEquals(22f, restored.climate?.leftTempC)
         assertEquals(4, restored.climate?.fanLevel)
+        // Stable new CAN1 signals survive the cache.
+        assertEquals(21.0f, restored.climateTempDriverC!!, 0.01f)
+        assertEquals(22.0f, restored.climateTempPassengerC!!, 0.01f)
+        assertEquals(true, restored.climateAutoCan1)
+        assertEquals("P", restored.gearFromCan1)
+        // Dynamic warnings/measurements are NOT restored from a previous session.
+        assertNull(restored.seatbeltAlert)
+        assertNull(restored.driverDoorOpen)
+        assertNull(restored.passengerDoorOpen)
+        assertNull(restored.windowDriverRearOpen)
+        assertNull(restored.pdcRearLeft)
+        assertNull(restored.interiorLightOn)
+        assertNull(restored.leftTurn)
+        assertNull(restored.brakePedalCan1)
+        assertNull(restored.steeringAngleDeg)
+        assertNull(restored.gasPedalPercent)
     }
     @Test
     fun cachedValuesNeverBlockLiveCanAndVerifiedRawOriginCanUpdate() {
