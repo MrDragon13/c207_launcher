@@ -748,7 +748,14 @@ class MainActivity : AppCompatActivity() {
                 iEventServiceBridge.setCanGatherStreamEnabled(!state.accSleeping)
             }
             if (::musicAutostart.isInitialized) {
-                if (state.accSleeping) musicAutostart.onAccSleepStarted() else musicAutostart.onLauncherReady()
+                if (state.accSleeping) {
+                    // Only an observed false->true edge records the sleep start; a first
+                    // emission with accSleeping already true (activity recreated mid-sleep)
+                    // must not overwrite the persisted sleep timestamp and restart the window.
+                    if (previous?.accSleeping == false) musicAutostart.onAccSleepStarted()
+                } else {
+                    musicAutostart.onLauncherReady()
+                }
             }
         }
         val wasSuspended = previous?.windowChangesSuspended == true
