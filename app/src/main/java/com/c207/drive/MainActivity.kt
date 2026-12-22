@@ -139,7 +139,8 @@ class MainActivity : AppCompatActivity() {
                 val owned = !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream()
                 boardJournalService.setCanStreamOwned(owned)
                 if (owned && ::telemetryController.isInitialized) {
-                    telemetryController.onRawCanObserved(frames, android.os.SystemClock.elapsedRealtime())
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (telemetryController.onRawCanObserved(frames, now)) renderBlinker(now)
                 }
                 if (owned) boardJournalService.onRawCanBatch(frames, wheelTimestamp)
             }

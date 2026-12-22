@@ -19,12 +19,13 @@ import java.util.concurrent.Executors
 class TelemetryController(
     private val context: Context,
     speedSource: SpeedSource,
-    private val onVehicleStateChanged: (VehicleState) -> Unit = {}
+    private val onVehicleStateChanged: (VehicleState) -> Unit = {},
+    private val clockMs: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
-    private val vehicleRepo = VehicleStateRepository(speedSource)
+    private val vehicleRepo = VehicleStateRepository(speedSource, clockMs)
     private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
     private val tripFuelTracker = com.c207.drive.vehicle.TripFuelTracker(context)
     var boardJournalService: com.c207.drive.journal.BoardJournalService? = null
@@ -178,11 +179,13 @@ class TelemetryController(
         emitState()
     }
 
-    fun onRawCanObserved(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>, nowMs: Long) {
-        if (suspended) return
-        if (frames.values.any { it is com.c207.drive.vehicle.RawCanC207Decoder.Reading.DriverControls }) {
-            vehicleRepo.noteDriverControlsObserved(nowMs)
-        }
+    /** Returns true only when this observation moves turn-signal freshness from stale to fresh. */
+    fun onRawCanObserved(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>, nowMs: Long): Boolean {
+        if (suspended) return false
+        if (frames.values.none { it is com.c207.drive.vehicle.RawCanC207Decoder.Reading.DriverControls }) return false
+        val wasFresh = vehicleRepo.isTurnSignalSourceFresh(nowMs)
+        vehicleRepo.noteDriverControlsObserved(nowMs)
+        return !wasFresh && vehicleRepo.isTurnSignalSourceFresh(nowMs)
     }
 
     fun isTurnSignalSourceFresh(nowMs: Long): Boolean = vehicleRepo.isTurnSignalSourceFresh(nowMs)
