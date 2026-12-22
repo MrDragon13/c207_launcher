@@ -447,7 +447,7 @@ class BoardJournalOverlay(
                 ),
                 textSecondary
             ).apply { tag = "trip.details" })
-            if (s.startedAfterBootDelay) {
+            if (t.startedAfterBootDelay) {
                 detail.addView(bodyText(
                     "Старт зафиксирован после загрузки ГУ (~10–15 с): первые метры и момент прокрутки пропущены.",
                     textMuted
