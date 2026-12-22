@@ -245,43 +245,85 @@ class BoardJournalDb(context: Context) :
     /**
      * One-time idempotent seed of the owner's constant historical service log
      * (`OwnerHistorySeed`). Never overwrites existing user data or updates.
+     *
+     * Also runs the one-time [repairOwnerHistoryOilDatesIfNeeded] so devices seeded by
+     * older builds get the real oil dates without re-inserting or overwriting anything else.
      */
     fun seedOwnerHistoryIfEmpty() {
-        if (getKv(OwnerHistorySeed.SEED_KV_KEY) == "1") return
-        val existingCount = readableDatabase.rawQuery("SELECT COUNT(*) FROM journal_entries", null).use { c ->
-            if (c.moveToFirst()) c.getLong(0) else 0L
-        }
-        if (existingCount > 0L) {
-            putKv(OwnerHistorySeed.SEED_KV_KEY, "1")
-            return
-        }
-        transaction {
-            OwnerHistorySeed.toJournalEntries().forEach { entry ->
-                writableDatabase.insert("journal_entries", null, entry.toValues())
+        if (getKv(OwnerHistorySeed.SEED_KV_KEY) != "1") {
+            val existingCount = readableDatabase.rawQuery("SELECT COUNT(*) FROM journal_entries", null).use { c ->
+                if (c.moveToFirst()) c.getLong(0) else 0L
             }
-            val currentItems = queryServiceItems()
-            OwnerHistorySeed.serviceUpdates.forEach { upd ->
-                val match = currentItems.firstOrNull { it.name.contains(upd.matchNameContains) } ?: return@forEach
-                val updated = match.copy(
-                    lastDateMs = upd.dateIso?.let { OwnerHistorySeed.parseDateMs(it) },
-                    lastOdoKm = upd.odometerKm
-                )
-                writableDatabase.update("service_items", updated.toValues(), "id = ?", arrayOf(updated.id.toString()))
-            }
-            val existingNames = currentItems.map { it.name }.toSet()
-            OwnerHistorySeed.extraServices.forEach { extra ->
-                if (extra.name !in existingNames) {
-                    writableDatabase.insert("service_items", null, extra.toValues())
+            if (existingCount > 0L) {
+                putKv(OwnerHistorySeed.SEED_KV_KEY, "1")
+            } else {
+                transaction {
+                    OwnerHistorySeed.toJournalEntries().forEach { entry ->
+                        writableDatabase.insert("journal_entries", null, entry.toValues())
+                    }
+                    val currentItems = queryServiceItems()
+                    OwnerHistorySeed.serviceUpdates.forEach { upd ->
+                        val match = currentItems.firstOrNull { it.name.contains(upd.matchNameContains) } ?: return@forEach
+                        val updated = match.copy(
+                            lastDateMs = OwnerHistorySeed.parseDateMs(upd.dateIso),
+                            lastOdoKm = upd.odometerKm
+                        )
+                        writableDatabase.update("service_items", updated.toValues(), "id = ?", arrayOf(updated.id.toString()))
+                    }
+                    val existingNames = currentItems.map { it.name }.toSet()
+                    OwnerHistorySeed.extraServices.forEach { extra ->
+                        if (extra.name !in existingNames) {
+                            writableDatabase.insert("service_items", null, extra.toValues())
+                        }
+                    }
+                    writableDatabase.insertWithOnConflict(
+                        "kv_state", null,
+                        ContentValues().apply {
+                            put("key", OwnerHistorySeed.SEED_KV_KEY)
+                            put("value", "1")
+                        },
+                        SQLiteDatabase.CONFLICT_REPLACE
+                    )
                 }
             }
-            writableDatabase.insertWithOnConflict(
-                "kv_state", null,
-                ContentValues().apply {
-                    put("key", OwnerHistorySeed.SEED_KV_KEY)
-                    put("value", "1")
-                },
-                SQLiteDatabase.CONFLICT_REPLACE
-            )
+        }
+        repairOwnerHistoryOilDatesIfNeeded()
+    }
+
+    /**
+     * Targeted, idempotent repair for devices seeded by builds before the real oil dates were
+     * known (`<= 73589c6`). Updates only rows/items that still match the legacy seed exactly
+     * (synthetic timestamps + note, oil item with null date), so owner edits are never touched.
+     */
+    private fun repairOwnerHistoryOilDatesIfNeeded() {
+        if (getKv(OwnerHistorySeed.OIL_DATES_REPAIR_KV_KEY) == "1") return
+        transaction {
+            val legacyEntries = readableDatabase.rawQuery(
+                "SELECT * FROM journal_entries WHERE code = ?",
+                arrayOf("HISTORY_IMPORT")
+            ).use { c -> buildList { while (c.moveToNext()) add(c.toEntry()) } }
+            legacyEntries.forEach { entry ->
+                val fix = OwnerHistorySeed.legacyOilRepairFor(entry) ?: return@forEach
+                writableDatabase.update(
+                    "journal_entries",
+                    ContentValues().apply {
+                        put("timestamp_ms", fix.actualTimestampMs)
+                        putNull("details")
+                    },
+                    "id = ?",
+                    arrayOf(entry.id.toString())
+                )
+            }
+            queryServiceItems().forEach { item ->
+                val actualDateMs = OwnerHistorySeed.legacyOilServiceItemDateMs(item) ?: return@forEach
+                writableDatabase.update(
+                    "service_items",
+                    ContentValues().apply { put("last_date_ms", actualDateMs) },
+                    "id = ?",
+                    arrayOf(item.id.toString())
+                )
+            }
+            putKv(OwnerHistorySeed.OIL_DATES_REPAIR_KV_KEY, "1")
         }
     }
 
@@ -373,6 +415,9 @@ class BoardJournalDb(context: Context) :
                 }
             }
         }
+        // A backup made by an older build still carries the legacy synthetic oil dates;
+        // repair only those exact leftovers (new backups already carry the repair flag).
+        repairOwnerHistoryOilDatesIfNeeded()
     }
 
     fun upsertTrip(trip: TripRecord): Long {

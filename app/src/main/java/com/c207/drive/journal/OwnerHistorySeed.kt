@@ -10,7 +10,9 @@ import java.util.TimeZone
  * (`2020-09-15` at `70 510 km` through `2025-08-21` at `113 319 km`).
  *
  * Seeded **at most once** when `journal_entries` is empty. Subsequent app updates,
- * user edits, and backup restores are never overwritten.
+ * user edits, and backup restores are never overwritten; the only post-seed write is
+ * the targeted [oilDateRepairs] fix for devices seeded before the real oil dates were known
+ * (it touches only rows that still match the legacy seed byte-for-byte).
  */
 object OwnerHistorySeed {
     const val SEED_KV_KEY = "owner_history_seeded_v1"
@@ -32,7 +34,7 @@ object OwnerHistorySeed {
 
     data class SeedServiceUpdate(
         val matchNameContains: String,
-        val dateIso: String?,
+        val dateIso: String,
         val odometerKm: Float
     )
 
@@ -119,6 +121,57 @@ object OwnerHistorySeed {
         SeedServiceUpdate("Сезонный шиномонтаж", "2023-04-16", 99451f),
         SeedServiceUpdate("Страховка", "2021-09-20", 83700f)
     )
+
+    /**
+     * KV flag: the legacy-seed oil-date repair has run (idempotent, never repeats).
+     */
+    const val OIL_DATES_REPAIR_KV_KEY = "owner_history_oil_dates_v2"
+
+    /** Note written by the original seed for the three oil changes without a known date. */
+    const val LEGACY_OIL_DETAILS = "Дата не указана — добавлено по пробегу"
+
+    data class OilDateRepair(
+        val odometerKm: Float,
+        val legacyTimestampMs: Long,
+        val actualTimestampMs: Long
+    )
+
+    private fun legacyUndatedTimestampMs(dayOffset: Long): Long =
+        parseDateMs("2023-05-05") + dayOffset * 86_400_000L
+
+    /**
+     * Old seed (builds up to `73589c6`) wrote these three entries at synthetic timestamps
+     * `2023-05-05 + 1/2/3 days` (`06/07/08.05.2023`) with [LEGACY_OIL_DETAILS] and no cost.
+     * Devices seeded with the corrected dates never match these values.
+     */
+    val oilDateRepairs: List<OilDateRepair> = listOf(
+        OilDateRepair(103843f, legacyUndatedTimestampMs(1), parseDateMs("2023-11-29")),
+        OilDateRepair(106894f, legacyUndatedTimestampMs(2), parseDateMs("2024-06-21")),
+        OilDateRepair(113319f, legacyUndatedTimestampMs(3), parseDateMs("2025-08-21"))
+    )
+
+    /**
+     * Returns the date fix only when [entry] is an untouched legacy-seed oil row.
+     * Any owner edit (date, cost, note, title, odometer, code/category) makes it non-matching.
+     */
+    fun legacyOilRepairFor(entry: JournalEntry): OilDateRepair? {
+        if (entry.code != "HISTORY_IMPORT" || entry.category != "service") return null
+        if (entry.title != "Замена масла ДВС" || entry.details != LEGACY_OIL_DETAILS) return null
+        if (entry.cost != null) return null
+        val odo = entry.odometerKm ?: return null
+        return oilDateRepairs.firstOrNull { it.odometerKm == odo && it.legacyTimestampMs == entry.timestampMs }
+    }
+
+    /**
+     * Old seed left "Моторное масло и фильтр" with `lastDateMs = null` and `lastOdoKm = 113319`.
+     * Returns the real date only when the item is still in exactly that untouched state.
+     */
+    fun legacyOilServiceItemDateMs(item: ServiceItem): Long? {
+        if (!item.name.contains("Моторное масло")) return null
+        if (item.lastDateMs != null || item.lastOdoKm != 113319f) return null
+        val upd = serviceUpdates.firstOrNull { it.matchNameContains == "Моторное масло" } ?: return null
+        return parseDateMs(upd.dateIso)
+    }
 
     val extraServices: List<ServiceItem> = listOf(
         ServiceItem(
