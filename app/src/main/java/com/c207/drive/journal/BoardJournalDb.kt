@@ -54,7 +54,8 @@ class BoardJournalDb(context: Context) :
                 route_cluster_id INTEGER,
                 calc_version INTEGER NOT NULL DEFAULT 2,
                 ac_observed INTEGER NOT NULL DEFAULT 0,
-                gas_observed INTEGER NOT NULL DEFAULT 0
+                gas_observed INTEGER NOT NULL DEFAULT 0,
+                started_after_boot_delay INTEGER NOT NULL DEFAULT 0
             )"""
         )
         db.execSQL(
@@ -222,6 +223,9 @@ class BoardJournalDb(context: Context) :
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE trips ADD COLUMN ac_observed INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE trips ADD COLUMN gas_observed INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN started_after_boot_delay INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -393,6 +397,9 @@ class BoardJournalDb(context: Context) :
                     if (version < 4 && table == "trips") {
                         if (!row.has("ac_observed")) row.put("ac_observed", 0)
                         if (!row.has("gas_observed")) row.put("gas_observed", 0)
+                    }
+                    if (version < 5 && table == "trips") {
+                        if (!row.has("started_after_boot_delay")) row.put("started_after_boot_delay", 0)
                     }
                     require(row.keys().asSequence().toSet() == columns) { "Неверная структура таблицы $table" }
                 }
@@ -742,6 +749,7 @@ class BoardJournalDb(context: Context) :
         put("calc_version", calculationVersion)
         put("ac_observed", if (acObserved) 1 else 0)
         put("gas_observed", if (gasObserved) 1 else 0)
+        put("started_after_boot_delay", if (startedAfterBootDelay) 1 else 0)
     }
 
     private fun RefuelRecord.toValues() = ContentValues().apply {
@@ -916,7 +924,8 @@ class BoardJournalDb(context: Context) :
         routeClusterId = optLong("route_cluster_id"),
         calculationVersion = optInt("calc_version") ?: 1,
         acObserved = (optInt("ac_observed") ?: 0) != 0,
-        gasObserved = (optInt("gas_observed") ?: 0) != 0
+        gasObserved = (optInt("gas_observed") ?: 0) != 0,
+        startedAfterBootDelay = (optInt("started_after_boot_delay") ?: 0) != 0
     )
 
     private fun Cursor.toRefuel() = RefuelRecord(
@@ -1060,6 +1069,6 @@ class BoardJournalDb(context: Context) :
 
     companion object {
         const val DB_NAME = "c207_journal.db"
-        const val DB_VERSION = 4
+        const val DB_VERSION = 5
     }
 }

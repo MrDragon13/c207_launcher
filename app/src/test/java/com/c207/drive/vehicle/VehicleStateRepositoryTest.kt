@@ -136,4 +136,18 @@ class VehicleStateRepositoryTest {
         repo.resetVehicleReadings()
         assertFalse(repo.isTurnSignalSourceFresh(4_000L))
     }
+
+    @Test fun `fuel frame in drive does not fake a pressed brake pedal`() {
+        val repo = VehicleStateRepository { 1_000L }
+        repo.onRawCanFrame(0x10c, byteArrayOf(0x21, 0x42)) // D, 66 L, b0&1 set while in D
+        assertEquals(SignalQuality.UNAVAILABLE, repo.currentState().brakePedalCan1.quality)
+    }
+
+    @Test fun `brake pedal merges across 0001 0388 041f sources`() {
+        val repo = VehicleStateRepository { 1_000L }
+        repo.onDecodedCanFrame(0x041f, RawCanC207Decoder.Reading.BrakePedalCan1(true))
+        assertEquals(true, repo.currentState().brakePedalCan1.value)
+        repo.onDecodedCanFrame(0x0001, RawCanC207Decoder.Reading.Ignition(RawCanC207Decoder.IgnitionState.ON, brakePedalPressed = false))
+        assertEquals(false, repo.currentState().brakePedalCan1.value)
+    }
 }

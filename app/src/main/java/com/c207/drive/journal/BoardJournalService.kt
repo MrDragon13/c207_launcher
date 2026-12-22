@@ -82,6 +82,7 @@ class BoardJournalService(
     }
 
     private val tripAggregator = TripAggregator()
+    private val bootStartDetector = BootStartDetector()
     private val smartJourney = SmartJourneyTracker()
     private val refuelDetector = RefuelDetector()
     private val batteryThermal = BatteryAndThermalTracker()
@@ -126,8 +127,9 @@ class BoardJournalService(
     private var candidateFuel: Int? = null
     private var candidateFuelSamples = 0
     private var firstLiveSampleMs = 0L
-    private var sawPreStartState = false
-    private var startedAfterBootDelay = false
+    private val startedAfterBootDelay: Boolean
+        get() = bootStartDetector.observation == BootStartDetector.Observation.STARTED_AFTER_BOOT ||
+            tripAggregator.snapshot()?.startedAfterBootDelay == true
 
     // Accumulated counters persisted in kv_state
     private var engineHours: Double = 0.0
@@ -219,8 +221,7 @@ class BoardJournalService(
             gpsLat = null; gpsLon = null; gpsAltM = null; gpsAccM = null; gpsSpeedKmh = null; gpsAtMs = 0L
             lastSampleMs = 0L; idleSinceMs = 0L
             firstLiveSampleMs = 0L
-            sawPreStartState = false
-            startedAfterBootDelay = false
+            bootStartDetector.reset()
             markerHistory.clear(); lastMarkerSampleMs = 0L
             wheelDiagnostics.resetAccumulators()
             refreshSnapshotLocked(force = true)
@@ -363,14 +364,10 @@ class BoardJournalService(
     }
 
     private fun processSampleLocked(now: Long, wheelUpdated: Boolean, wheelTimestamp: Long?) {
-        if (firstLiveSampleMs == 0L) {
-            firstLiveSampleMs = now
-            if ((rpm ?: 0) > 150 && !sawPreStartState) {
-                startedAfterBootDelay = true
-            }
-        }
-        if (ignition == "OFF" || ignition == "ACC" || ignition == "CRANK") {
-            sawPreStartState = true
+        if (firstLiveSampleMs == 0L) firstLiveSampleMs = now
+        val phase = EnginePhaseResolver.resolve(ignition, rpm, speedKmh)
+        if (bootStartDetector.onSample(now, ignition, rpm, speedKmh) == BootStartDetector.Observation.STARTED_AFTER_BOOT) {
+            tripAggregator.markBootDelayedStart()
         }
         val dtSec = if (lastSampleMs > 0L) ((now - lastSampleMs) / 1000.0).coerceIn(0.0, 5.0) else 0.0
         lastSampleMs = now
@@ -395,7 +392,7 @@ class BoardJournalService(
             if (markerHistory.size >= 20) markerHistory.removeFirst()
             markerHistory.addLast("$now · ${markerValues()}")
         }
-        if (engineRunning) {
+        if (phase == EnginePhase.RUNNING) {
             engineHours += dtSec / 3600.0
             if (lowBeamOn) lowBeamHours += dtSec / 3600.0
             if (highBeamOn) highBeamHours += dtSec / 3600.0
@@ -516,7 +513,7 @@ class BoardJournalService(
 
         smartJourney.onSample(
             nowMs = now, odometerKm = odometerKm, speedKmh = speedKmh,
-            rpm = rpm, fuelLiters = fuelLiters
+            rpm = rpm, fuelLiters = fuelLiters, idleStop = phase == EnginePhase.IDLE_STOP
         )
         archiveCompletedJourney()
         val finishedTrip = tripAggregator.onSample(
@@ -525,7 +522,7 @@ class BoardJournalService(
             fuelLiters = fuelLiters, outsideTempC = outsideTempC,
             gasPct = gasPct, acOn = acOn, steeringAngleDeg = steeringDeg,
             wheelSlipNow = wheelSlipNow, lat = gpsLat, lon = gpsLon,
-            altM = gpsAltM, gpsAccuracyM = gpsAccM
+            altM = gpsAltM, gpsAccuracyM = gpsAccM, ignition = ignition
         )
         if (finishedTrip != null) saveTripWithClusterLocked(finishedTrip)
 
