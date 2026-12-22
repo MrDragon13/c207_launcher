@@ -211,8 +211,8 @@ flush), а не по `deliver`:
   климата/приборке).
 - **Арт и порог руля (P1 №13).** `VehicleAppearance.from` заполняет `mirrorsFolded` и `brake`
   (стоп-сигналы), слои `mirrors_folded` / `brake` берутся из `assets/vehicle_artwork`. В
-  `overlay_settings_v3.xml` на вкладке «Оформление» рядом с `btnToggleWheelArtwork` добавлена кнопка
-  `btnSteeringThreshold`: циклит `SteeringThresholdSteps.STEPS = [10, 15, 20, 25, 30, 45]`
+  `overlay_settings_v3.xml` на вкладке «Автомобиль» (`settingsPageCar`) рядом с `btnToggleWheelArtwork`
+  добавлена кнопка `btnSteeringThreshold`: циклит `SteeringThresholdSteps.STEPS = [10, 15, 20, 25, 30, 45]`
   (`SteeringThresholdSteps.next`), сохраняет `steeringThresholdDeg` (кламп 5..60 в `DriveSettingsCodec`)
   и обновляет подпись `Порог поворота руля: N°`; long-press на `btnToggleWheelArtwork` удалён.
 
@@ -340,9 +340,10 @@ Start-Process $emu -ArgumentList '-avd','C207_GT7HPro','-no-snapshot-save'
 
 Всегда указывать `-s emulator-5554`: в сети может присутствовать постороннее устройство
 (`192.168.1.92:5555`, Smart TV) — его трогать нельзя. Сценарий: холодный/тёплый запуск (повторный
-`am force-stop` + `am start`), главный экран, «Сцена», «Авто», «Настройки → Оформление» (кнопка порога
-руля), «Бортжурнал»; скриншоты — `adb exec-out screencap -p > file.png`, координаты — через
-`uiautomator dump`. Скриншоты фазы лежат вне репозитория: `D:\GT7\pass5_final\foundation_v524_screens\`.
+`am force-stop` + `am start`), главный экран, «Сцена», «Авто», «Настройки → Автомобиль»
+(`settingsPageCar`, кнопка порога руля рядом с `btnToggleWheelArtwork`), «Бортжурнал»; скриншоты —
+`adb exec-out screencap -p > file.png`, координаты — через `uiautomator dump`. Скриншоты фазы лежат
+вне репозитория: `D:\GT7\pass5_final\foundation_v524_screens\`.
 
 ---
 
