@@ -3,7 +3,9 @@ package com.c207.drive.vehicle
 import com.c207.drive.SpeedSource
 import com.c207.drive.core.model.SignalQuality
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VehicleStateRepositoryTest {
@@ -122,5 +124,16 @@ class VehicleStateRepositoryTest {
         assertEquals(SignalQuality.VALID, state.rpm.quality)
         assertEquals(72, VehicleStatus.from(state).speed)
         assertEquals(1200, VehicleStatus.from(state).rpm)
+    }
+
+    @Test
+    fun `driver controls observations drive turn signal freshness and reset on acc`() {
+        val repo = VehicleStateRepository { 5_000L }
+        assertFalse(repo.isTurnSignalSourceFresh(5_000L))
+        repo.noteDriverControlsObserved(4_000L)
+        assertTrue(repo.isTurnSignalSourceFresh(5_000L))
+        assertFalse(repo.isTurnSignalSourceFresh(7_001L))
+        repo.resetVehicleReadings()
+        assertFalse(repo.isTurnSignalSourceFresh(4_000L))
     }
 }

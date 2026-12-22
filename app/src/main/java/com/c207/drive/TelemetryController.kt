@@ -178,6 +178,15 @@ class TelemetryController(
         emitState()
     }
 
+    fun onRawCanObserved(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>, nowMs: Long) {
+        if (suspended) return
+        if (frames.values.any { it is com.c207.drive.vehicle.RawCanC207Decoder.Reading.DriverControls }) {
+            vehicleRepo.noteDriverControlsObserved(nowMs)
+        }
+    }
+
+    fun isTurnSignalSourceFresh(nowMs: Long): Boolean = vehicleRepo.isTurnSignalSourceFresh(nowMs)
+
     fun onRawCanBatch(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>) {
         if (suspended) return
         var tripRelevant = false

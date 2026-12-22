@@ -34,11 +34,14 @@ class VehicleStateRepository(
         // Observed subtype-25 intervals can reach 6 seconds.
         const val DASHBOARD_FRESH_MS = 10000L
         const val DISPLAY_DIM_MS = 120000L
+        // Observed 0x045 frequency is ~9 Hz; keep a conservative 3 s freshness window.
+        const val TURN_SIGNAL_SOURCE_FRESH_MS = 3000L
     }
 
     private var canSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("zxw_can_speed")
     private var gpsSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("gps")
     private var state: VehicleState = VehicleState()
+    private val turnSignalFreshness = SourceFreshness(TURN_SIGNAL_SOURCE_FRESH_MS)
     // Last 0x010d driver-side aggregate (front OR rear window open); the rear
     // window state is derived from it plus the driver-front signal.
     private var driverSideAggregateOpen: Boolean? = null
@@ -120,8 +123,15 @@ class VehicleStateRepository(
         canSpeed = VehicleSignal.unavailable("zxw_can_speed")
         gpsSpeed = VehicleSignal.unavailable("gps")
         driverSideAggregateOpen = null
+        turnSignalFreshness.reset()
         state = VehicleState(weatherTempC = state.weatherTempC, weatherLabel = state.weatherLabel)
     }
+
+    fun noteDriverControlsObserved(nowMs: Long) {
+        turnSignalFreshness.mark(nowMs)
+    }
+
+    fun isTurnSignalSourceFresh(nowMs: Long): Boolean = turnSignalFreshness.isFresh(nowMs)
 
     // Only GPS speed (not a CAN signal) still expires; CAN values are held as
     // last known: no update simply means the value did not change.

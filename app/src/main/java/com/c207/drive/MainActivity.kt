@@ -67,6 +67,7 @@ import com.c207.drive.shell.v3.VisibilityHysteresis
 import com.c207.drive.system.SensorProbe
 import com.c207.drive.system.SettingsBackup
 import com.c207.drive.system.WifiAdbController
+import com.c207.drive.ui.BlinkerAnimator
 import com.c207.drive.ui.SportCockpitView
 import com.c207.drive.vehicle.CanReading
 import com.c207.drive.vehicle.KnobAction
@@ -137,6 +138,9 @@ class MainActivity : AppCompatActivity() {
             if (!isDestroyed && ::boardJournalService.isInitialized) {
                 val owned = !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream()
                 boardJournalService.setCanStreamOwned(owned)
+                if (owned && ::telemetryController.isInitialized) {
+                    telemetryController.onRawCanObserved(frames, android.os.SystemClock.elapsedRealtime())
+                }
                 if (owned) boardJournalService.onRawCanBatch(frames, wheelTimestamp)
             }
         },
@@ -389,21 +393,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vehicleArtworkRenderer: VehicleArtworkRenderer
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
     private var lastVehiclePillKey = ""
-    private var blinkerActive = false
-    private var blinkerPhaseOn = true
+    private val blinkerAnimator = BlinkerAnimator()
+    private val blinkerTickRunnable = Runnable { renderBlinker() }
     private var lastRenderedStatus: VehicleStatus = VehicleStatus(null, false, null)
-    private val blinkerTick = object : Runnable {
-        override fun run() {
-            if (!blinkerActive || isDestroyed || !::vehicleArtworkRenderer.isInitialized) return
-            blinkerPhaseOn = !blinkerPhaseOn
-            val visual = lastRenderedStatus.copy(
-                leftTurn = lastRenderedStatus.leftTurn == true && blinkerPhaseOn,
-                rightTurn = lastRenderedStatus.rightTurn == true && blinkerPhaseOn
-            )
-            vehicleArtworkRenderer.update(visual, settings.showSteeringArtwork, settings.steeringThresholdDeg)
-            snapBackHandler.postDelayed(this, settings.blinkerHalfPeriodMs.toLong())
-        }
-    }
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
     private lateinit var tvClimateModes: TextView
@@ -654,6 +646,7 @@ class MainActivity : AppCompatActivity() {
             vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
         }
         applyThemeAndLabels()
+        renderBlinker()
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val currentHome = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
         val launcherLabel = currentHome?.takeUnless { it.activityInfo.packageName == "android" }
@@ -674,6 +667,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         cockpitResumed = false
+        stopBlinker()
         super.onPause()
     }
 
@@ -747,6 +741,7 @@ class MainActivity : AppCompatActivity() {
                 previous?.oemCameraActive != true && previous?.cameraLaunchPending != true
             ) restoreAfterPriority = restoreAfterPriority && settings.autoRestoreAfter360
             if (!wasSuspended) {
+                stopBlinker()
                 waitingForDisplayReturn = true
                 pendingForegroundRestore?.let(snapBackHandler::removeCallbacks)
                 pendingForegroundRestore = null
@@ -768,6 +763,7 @@ class MainActivity : AppCompatActivity() {
             previous.accSleeping != state.accSleeping ||
             previous.displayAwake != state.displayAwake
         ) scheduleDisplayOwnershipCheck()
+        if (wasSuspended && !state.windowChangesSuspended) renderBlinker()
     }
 
     private fun scheduleDisplayOwnershipCheck(delayMs: Long = 160L) {
@@ -887,6 +883,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        stopBlinker()
         if (::preferredWifi.isInitialized) preferredWifi.stop()
         if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false)
         cockpitStarted = false
@@ -4079,7 +4076,7 @@ class MainActivity : AppCompatActivity() {
             val hz = 500f / settings.blinkerHalfPeriodMs.coerceAtLeast(1)
             btnBlinkerSpeed.text = "Поворотники: %.1f Гц (%d мс)".format(hz, settings.blinkerHalfPeriodMs)
         }
-        if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.update(VehicleStatus.from(latestVehicleState), settings.showSteeringArtwork, settings.steeringThresholdDeg)
+        renderBlinker()
         updateTopBarHeightLabel()
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
         updateMediaArtworkPresentation()
@@ -4382,6 +4379,29 @@ class MainActivity : AppCompatActivity() {
     private fun climateLabel(value: Float?, limit: String?): String =
         limit ?: value?.let { if (it % 1f == 0f) it.toInt().toString() + "°" else "%.1f°".format(it) } ?: "—°"
 
+    private fun renderBlinker(nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
+        if (isDestroyed || !::vehicleArtworkRenderer.isInitialized) return
+        val st = lastRenderedStatus
+        val eligible = cockpitResumed && !cockpitStore.state.windowChangesSuspended && !cockpitStore.state.accSleeping
+        val fresh = ::telemetryController.isInitialized && ::cockpitStore.isInitialized &&
+            telemetryController.isTurnSignalSourceFresh(nowMs)
+        val frame = blinkerAnimator.update(st.leftTurn == true, st.rightTurn == true, fresh, eligible, nowMs, settings.blinkerHalfPeriodMs.toLong())
+        snapBackHandler.removeCallbacks(blinkerTickRunnable)
+        frame.nextToggleInMs?.let { snapBackHandler.postDelayed(blinkerTickRunnable, it) }
+        vehicleArtworkRenderer.update(st.copy(leftTurn = frame.visualLeft, rightTurn = frame.visualRight),
+            settings.showSteeringArtwork, settings.steeringThresholdDeg)
+    }
+
+    private fun stopBlinker() {
+        snapBackHandler.removeCallbacks(blinkerTickRunnable)
+        val frame = blinkerAnimator.stop()
+        if (!isDestroyed && ::vehicleArtworkRenderer.isInitialized) {
+            val st = lastRenderedStatus
+            vehicleArtworkRenderer.update(st.copy(leftTurn = frame.visualLeft, rightTurn = frame.visualRight),
+                settings.showSteeringArtwork, settings.steeringThresholdDeg)
+        }
+    }
+
     private fun renderVehicleState(state: VehicleState) {
         latestVehicleState = state
         val status = VehicleStatus.from(state, android.os.SystemClock.elapsedRealtime())
@@ -4597,21 +4617,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         lastRenderedStatus = status
-        val wantsBlink = status.leftTurn == true || status.rightTurn == true
-        if (wantsBlink && !blinkerActive) {
-            blinkerActive = true
-            blinkerPhaseOn = true
-            snapBackHandler.removeCallbacks(blinkerTick)
-            snapBackHandler.postDelayed(blinkerTick, settings.blinkerHalfPeriodMs.toLong())
-        } else if (!wantsBlink && blinkerActive) {
-            blinkerActive = false
-            blinkerPhaseOn = true
-            snapBackHandler.removeCallbacks(blinkerTick)
-        }
-        val visualStatus = if (wantsBlink && !blinkerPhaseOn) {
-            status.copy(leftTurn = false, rightTurn = false)
-        } else status
-        vehicleArtworkRenderer.update(visualStatus, settings.showSteeringArtwork, settings.steeringThresholdDeg)
+        renderBlinker(android.os.SystemClock.elapsedRealtime())
         carTelemetryOverlay.update(status)
 
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
