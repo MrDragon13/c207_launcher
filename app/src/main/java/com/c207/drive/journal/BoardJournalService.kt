@@ -82,7 +82,7 @@ class BoardJournalService(
     }
 
     private val tripAggregator = TripAggregator()
-    private val bootStartDetector = BootStartDetector()
+    private val bootStartGate = BootStartGate()
     private val smartJourney = SmartJourneyTracker()
     private val refuelDetector = RefuelDetector()
     private val batteryThermal = BatteryAndThermalTracker()
@@ -128,8 +128,7 @@ class BoardJournalService(
     private var candidateFuelSamples = 0
     private var firstLiveSampleMs = 0L
     private val startedAfterBootDelay: Boolean
-        get() = bootStartDetector.observation == BootStartDetector.Observation.STARTED_AFTER_BOOT ||
-            tripAggregator.snapshot()?.startedAfterBootDelay == true
+        get() = bootStartGate.startedAfterBootDelay(tripAggregator.snapshot())
 
     // Accumulated counters persisted in kv_state
     private var engineHours: Double = 0.0
@@ -221,7 +220,7 @@ class BoardJournalService(
             gpsLat = null; gpsLon = null; gpsAltM = null; gpsAccM = null; gpsSpeedKmh = null; gpsAtMs = 0L
             lastSampleMs = 0L; idleSinceMs = 0L
             firstLiveSampleMs = 0L
-            bootStartDetector.reset()
+            bootStartGate.reset()
             markerHistory.clear(); lastMarkerSampleMs = 0L
             wheelDiagnostics.resetAccumulators()
             refreshSnapshotLocked(force = true)
@@ -366,7 +365,7 @@ class BoardJournalService(
     private fun processSampleLocked(now: Long, wheelUpdated: Boolean, wheelTimestamp: Long?) {
         if (firstLiveSampleMs == 0L) firstLiveSampleMs = now
         val phase = EnginePhaseResolver.resolve(ignition, rpm, speedKmh)
-        if (bootStartDetector.onSample(now, ignition, rpm, speedKmh) == BootStartDetector.Observation.STARTED_AFTER_BOOT) {
+        if (bootStartGate.onSample(now, ignition, rpm, speedKmh).markBootDelayedStart) {
             tripAggregator.markBootDelayedStart()
         }
         val dtSec = if (lastSampleMs > 0L) ((now - lastSampleMs) / 1000.0).coerceIn(0.0, 5.0) else 0.0
