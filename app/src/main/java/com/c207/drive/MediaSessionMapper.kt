@@ -16,6 +16,8 @@ object MediaSessionMapper {
         return null
     }
 
+    fun isMusicPackage(packageName: String): Boolean = packageName in PRIORITY_PACKAGES
+
     fun formatTime(ms: Long): String {
         if (ms <= 0L) return "00:00"
         val totalSec = ms / 1000L

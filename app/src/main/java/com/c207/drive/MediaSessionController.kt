@@ -2,6 +2,7 @@ package com.c207.drive
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -10,6 +11,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.c207.drive.media.MediaWakePlanner
 
 data class MediaUiState(
     val activePackage: String? = null,
@@ -35,6 +37,8 @@ class MediaSessionController(
     private val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val listenerComponent = ComponentName(context, MusicNotificationListener::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val wakePlanner = MediaWakePlanner()
+    private val wakeTimeout = Runnable { executeWakeActions(wakePlanner.onTimeout()) }
 
     private var activeController: MediaController? = null
     private var cachedMetadata: MediaMetadata? = null
@@ -46,6 +50,7 @@ class MediaSessionController(
     private val progressRunnable = Runnable(::emitState)
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
+        executeWakeActions(wakePlanner.onSessionsChanged(list.orEmpty().map { it.packageName }))
         bindBestController(list)
     }
 
@@ -77,6 +82,8 @@ class MediaSessionController(
 
     fun stop() {
         mainHandler.removeCallbacks(progressRunnable)
+        wakePlanner.cancel()
+        mainHandler.removeCallbacks(wakeTimeout)
         runCatching { sessionManager.removeOnActiveSessionsChangedListener(sessionsListener) }
         detachController()
     }
@@ -87,7 +94,7 @@ class MediaSessionController(
     fun play() {
         val c = activeController
         if (c != null) c.transportControls.play()
-        else wakeMusicInBackground()
+        else startWake()
     }
 
     fun pause() {
@@ -97,29 +104,52 @@ class MediaSessionController(
     fun togglePlayPause() {
         val c = activeController
         if (c == null) {
-            wakeMusicInBackground()
+            startWake()
             return
         }
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
         else c.transportControls.play()
     }
 
-    private fun wakeMusicInBackground(targetPackage: String = "ru.yandex.music") {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+    private fun startWake() {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(DEFAULT_WAKE_PACKAGE, PackageManager.PackageInfoFlags.of(0))
+        }.isSuccess
+        executeWakeActions(wakePlanner.start(installed))
+    }
+
+    private fun executeWakeActions(actions: List<MediaWakePlanner.Action>) {
+        actions.forEach { action ->
+            when (action) {
+                MediaWakePlanner.Action.SEND_TARGETED_PLAY -> sendTargetedPlay(DEFAULT_WAKE_PACKAGE)
+                MediaWakePlanner.Action.SEND_GLOBAL_PLAY -> sendGlobalPlay()
+            }
+        }
+        mainHandler.removeCallbacks(wakeTimeout)
+        if (wakePlanner.isPending) mainHandler.postDelayed(wakeTimeout, WAKE_TIMEOUT_MS)
+    }
+
+    private fun sendTargetedPlay(pkg: String) {
         val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
         val up = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
         runCatching {
             val intentDown = android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON).apply {
-                setPackage(targetPackage)
+                setPackage(pkg)
                 putExtra(android.content.Intent.EXTRA_KEY_EVENT, down)
             }
             val intentUp = android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON).apply {
-                setPackage(targetPackage)
+                setPackage(pkg)
                 putExtra(android.content.Intent.EXTRA_KEY_EVENT, up)
             }
             context.sendBroadcast(intentDown)
             context.sendBroadcast(intentUp)
         }
+    }
+
+    private fun sendGlobalPlay() {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+        val up = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
         runCatching {
             am?.dispatchMediaKeyEvent(down)
             am?.dispatchMediaKeyEvent(up)
@@ -233,5 +263,10 @@ class MediaSessionController(
         )
         mainHandler.removeCallbacks(progressRunnable)
         if (playing) mainHandler.postDelayed(progressRunnable, 1000L)
+    }
+
+    companion object {
+        private const val WAKE_TIMEOUT_MS = 1500L
+        private const val DEFAULT_WAKE_PACKAGE = "ru.yandex.music"
     }
 }
