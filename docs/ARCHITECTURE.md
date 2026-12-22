@@ -1,9 +1,11 @@
 # Архитектура C207 Drive
 
-**Версия:** v5.24 (foundation, 2026-12-22)
-**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.24"`
-**Спецификация фазы:** `docs/superpowers/specs/2026-12-22-foundation-burndown-design.md`
-**Итоги фазы:** `docs/FOUNDATION_PHASE_RESULTS.md`
+**Версия:** v5.25 (автозапуск Яндекс Музыки, 2026-12-22)
+**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.25"`
+**Спецификация v5.25:** `docs/superpowers/specs/2026-12-22-music-autostart-design.md`
+**Итоги v5.25:** `docs/MUSIC_AUTOSTART_RESULTS.md`
+**Спецификация фундамента:** `docs/superpowers/specs/2026-12-22-foundation-burndown-design.md`
+**Итоги фундамента:** `docs/FOUNDATION_PHASE_RESULTS.md`
 
 Приложение — single-activity лаунчер/кокпит для штатного ГУ MEKEDE GT7HPro (ZXW/FIBO, Android 14, 2400×896).
 `MainActivity` остаётся клеем (view binding, handlers, side effects); вся проверяемая решениями логика
@@ -22,9 +24,9 @@
 | Бортжурнал | `journal/`: `BoardJournalService`, `BoardJournalDb`, `EnginePhaseResolver`, `BootStartDetector`, `TripAggregator`, `SmartJourneyTracker`, `JournalConsumptionBaseline`, `TripFuelTracker`-метрики, `RefuelDetector`, `ConsumptionRegressionEngine`, `RouteClusterer`, `AccelerationTimerEngine`, `AssystOilEstimator`, `BatteryAndThermalTracker`, `WheelDiagnosticsEngine`, `JournalCostAccounting`, `JournalExporter`, `OwnerHistorySeed`, `JournalModels`, `BoardJournalOverlay`, `BoardJournalChartView` | Поездки, умный маршрут, фазы двигателя и ECO Start/Stop, отложенный старт, расход/запас хода, стоимость, сервисная история; SQLite `c207_journal.db` (версия 5) |
 | Презентеры и UI | `ui/`: `BlinkerAnimator`, `VehicleStatusChips`, `RangeFormatter`, `SportCockpitView`, `MiniCockpitWidgetView`, `CarTelemetryOverlayView`, `InstrumentMotion`, `InstrumentTexture`; `ui/climate/ClimateComposer`; `ui/art/`: `VehicleArtwork` (`VehicleAppearance`, `VehicleArtworkRenderer`), `CarRenderView`, `AlbumBackdrop`; `ui/panels/`, `ui/theme/` | Чистые функции представления (мигание, климат, плашки, запас хода, слои арта) и кастомные View/темы |
 | Оболочка v3 | `shell/v3/`: `ShellStateV3`, `ShellReducer`, `CockpitStore`, `Commands`, `CommandRouter`, `CockpitEffectHandler`, `ShellOverlayWindowHost`, `AdaptiveSurfacePolicy`, `MotionChoreographer`, `NativeLayoutMotion`, `ArtworkTransition`, `SceneLayoutDrawable`; `shell/CockpitCoordinator` | Единая точка входа пользовательских интентов, детерминированная state machine сцен/панелей, хосты overlay-окон (Top Command Bar, панели), политика контекстного слота |
-| Оконные хосты | `windowing/`: `AppTaskController`, `FreeformTaskController`, `TaskGeometryResolver`, `VirtualDisplayZoneHost`, `ZoneFrameOverlay`, `ZoneTransitionVeilOverlay` | Размещение чужих приложений в зонах: freeform-задачи (fallback) и VirtualDisplay-хосты, геометрия задач, рамки/переходы |
+| Оконные хосты | `windowing/`: `AppTaskController`, `FreeformTaskController`, `TaskGeometryResolver`, `VirtualDisplayZoneHost`, `TaskDisplayMover`, `WarmMusicDisplayHost`, `ZoneFrameOverlay`, `ZoneTransitionVeilOverlay` | Размещение чужих приложений в зонах: freeform-задачи (fallback) и VirtualDisplay-хосты, геометрия задач, перенос существующих задач между дисплеями, скрытый тёплый дисплей музыки, рамки/переходы |
 | Настройки и система | `settings/`: `DriveSettings`, `DriveSettingsCodec`, `DriveSettingsStore`; `system/`: `SettingsBackup`, `DiagnosticsExporter`, `NetworkTimeProbe`, `PreferredWifiController`, `WifiAdbController`, `SensorProbe` | Модель настроек, JSON-кодек с клампами, SharedPreferences-хранилище, строгий импорт/экспорт бэкапа, диагностика, Wi-Fi/ADB/время/сенсоры |
-| Медиа | `media/`: `MediaSessionController`, `MediaSessionMapper`, `MediaWakePlanner`, `MusicNotificationListener` | MediaSession-управление, маппинг пакетов, один подтверждённый путь фонового запуска музыки |
+| Медиа | `media/`: `MediaSessionController`, `MediaSessionMapper`, `MediaWakePlanner`, `MusicNotificationListener`; `MusicAutostartPolicy`, `MusicAutostartStore`, `MusicAutostartController`, `PlaybackTransitionTracker` | MediaSession-управление, маппинг пакетов, один подтверждённый путь фонового запуска музыки; автозапуск Яндекс Музыки (сессионная политика, скрытый старт, классификация ручной/автопаузы) |
 | Каталог и лаборатория | `catalog/`: `AppDrawerCatalog`, `CatalogPresentation`; `vdlab/VirtualDisplayLabActivity` | Каталог приложений (поиск/сортировка/категории), лаборатория VirtualDisplay |
 
 Корневой пакет `com.c207.drive` содержит только `MainActivity.kt` (и два телеметрических теста
@@ -265,7 +267,184 @@ flush), а не по `deliver`:
 
 ---
 
-## 8. Новые чистые классы и тесты (v5.24)
+## 8. Автозапуск Яндекс Музыки (v5.25)
+
+После появления лаунчера (холодный старт или выход из ACC-сна) Яндекс Музыка (`ru.yandex.music`)
+запускается на скрытом VirtualDisplay и сразу получает `play()`; ручная пауза уважается до конца
+сессии и сбрасывается холодным стартом или простоем ≥ 20 минут. Спецификация —
+`docs/superpowers/specs/2026-12-22-music-autostart-design.md`, итоги и чек-лист машины —
+`docs/MUSIC_AUTOSTART_RESULTS.md`.
+
+### 8.1 Компоненты и порты
+
+- **Настройка.** `DriveSettings.musicAutostart: Boolean = true` (JSON-ключ `"musicAutostart"`,
+  отсутствие/невалидное значение → `true`); строгий импорт `SettingsBackup.importStrictFromJson` —
+  `reqBool("musicAutostart") ?: fallback.musicAutostart` (неверный тип отвергается). UI: `Switch`
+  `switchMusicAutostart` «Автозапуск Яндекс Музыки» на вкладке «Музыка» (`settingsPageMusic`, пятый
+  переключатель, после `switchMusicBackgroundTexture`).
+- **`media/MusicAutostartPolicy.kt`** (чистый, без `android.*`): `MusicAutostartState(bootCount = -1,
+  manualPause = false, accSleepStartedAtMs = 0L)`, `MusicAutostartStateStore { load(); save(state) }`,
+  `MusicAutostartPolicy(store, clockMs, idleResetMs = IDLE_RESET_MS)`, `IDLE_RESET_MS = 1_200_000L`.
+  `onLauncherReady(bootCount): Boolean` — смена `bootCount` сбрасывает всё состояние на новый boot;
+  при `manualPause && accSleepStartedAtMs > 0 && now - accSleepStartedAtMs >= idleResetMs` латч
+  снимается и timestamp обнуляется; иначе ненулевой timestamp очищается с сохранением латча; возвращает
+  `!manualPause`, пишет в store только при изменении. `onAccSleepStarted()` записывает
+  `accSleepStartedAtMs = clockMs()`; `onUserPaused()` ставит `manualPause = true`; `onPlaybackStarted()`
+  снимает `manualPause`; `snapshot()` — read-only снимок для диагностики и тестов.
+- **`media/MusicAutostartStore.kt`** (Android-адаптер): `SharedPreferences("c207_music_autostart")`,
+  ключи `boot` (Int строкой; нет/мусор → -1), `manualPause` (`"1"`/`"0"`), `accSleepAt` (Long, 0 —
+  нет сна). `currentBootCount()` читает `Settings.Global.BOOT_COUNT` (фолбэк -1). Битые/отсутствующие
+  значения → дефолты; запись только в `save()` одним `apply()`.
+- **`media/PlaybackTransitionTracker.kt`** (чистый): `PlaybackEvent { PLAYBACK_STARTED, USER_PAUSED }`;
+  `onState(isPlaying, isPaused)` выдаёт `PLAYBACK_STARTED` на переходе в PLAYING из не-PLAYING (и
+  сбрасывает pending-внутреннюю паузу), `USER_PAUSED` — на PAUSED после PLAYING, если не было
+  `noteInternalPause()` и не выполнен `isPauseExempt()`; начальный PAUSED, STOPPED/NONE/ERROR и
+  повторные состояния → `null` (STOPPED/NONE/ERROR также сбрасывают pending-паузу). `reset()`
+  забывает предыдущее состояние.
+- **`media/MediaSessionController.kt`** — новые defaulted-параметры `onUserPaused`, `onPlaybackStarted`,
+  `isPauseExempt`; `handlePlaybackState()` обновляет `cachedPlaybackState`, вызывает трекер и
+  диспатчит события; при подключении нового контроллера и в `detachController()` трекер сбрасывается,
+  затем начальное состояние обрабатывается. Новые методы: `pauseForSuspend()` (при активном
+  контроллере: `noteInternalPause()` → `transportControls.pause()`), `isPlaying()`,
+  `isPlayingPackage(pkg)`, `requestBackgroundPlay()` (существующий `startWake()`/`MediaWakePlanner`).
+  `pause()` остаётся пользовательской (кнопка паузы на руле); `play()`, `togglePlayPause()`,
+  `next/prev/like/seek` и `MediaWakePlanner` не изменены.
+- **`windowing/WarmMusicDisplayHost.kt`**: `WARM_WIDTH = 1280`, `WARM_HEIGHT = 576`,
+  `WARM_DENSITY_DPI = 240`, имя дисплея `C207_music_warm`. `ImageReader.newInstance(1280, 576,
+  RGBA_8888, 2)` с main-handler слушателем, который сразу закрывает `acquireLatestImage()`; из его
+  `surface` лениво создаётся `VirtualDisplay` с флагами `PUBLIC | OWN_CONTENT_ONLY |
+  DESTROY_CONTENT_ON_REMOVAL (1 shl 8) | TRUSTED (1 shl 10)` (два последних — сырые значения, т. к.
+  их нет в публичных стабах SDK 34) и `setDisplayState(true)` через рефлексию. `ensureLaunched(pkg)`:
+  создаёт VD при необходимости, вызывает `TaskDisplayMover.moveExistingTaskToDisplay(pkg, vdId)`,
+  затем `startActivity` launch-интента с `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_RESET_TASK_IF_NEEDED`,
+  `launchDisplayId = vdId` и `setLaunchWindowingMode(1)` (FULLSCREEN); ошибки → `false` и warning в
+  `C207AutoStart` (`WarmMusic ... failed`). `moveTaskToDisplay(pkg, targetDisplayId)` двигает таск
+  только с тёплого дисплея; `isDisplayAlive()`; `release()` освобождает VD, сбрасывает `displayId`
+  и закрывает `ImageReader`.
+- **`windowing/TaskDisplayMover.kt`** (internal object): вынесенная из `VirtualDisplayZoneHost`
+  рефлексия `ActivityTaskManager.getService()` → `getTasks(40, false, false, -1)`; матчинг по
+  `baseActivity.packageName`; `moveRootTaskToDisplay(taskId, targetDisplayId)`. При заданном
+  `fromDisplayId` рассматриваются только таски на этом дисплее. Встреченный Freeform-таск
+  (`windowingMode == 5`) удаляется (`removeTask`, лог `ZoneHost`), чтобы `startActivity` перезапустил
+  его в FULLSCREEN на VD. Возвращает `true`, если таск перемещён/удалён или перемещение не требовалось;
+  `false` — API недоступен/ошибка. `VirtualDisplayZoneHost.launchOnDisplay` делегирует сюда без
+  изменения поведения.
+- **`media/MusicAutostartController.kt`** (чистый, без импортов): порты `MusicSessionPort {
+  activePackage(): String?, isPlayingPackage(pkg): Boolean, isListenerGranted(): Boolean,
+  isPackageInstalled(pkg): Boolean, play(), requestBackgroundPlay() }`, `WarmMusicPort {
+  ensureLaunched(pkg): Boolean, release() }`, `AutostartScheduler { schedule(delayMs, task);
+  cancelAll() }`; предикаты `settingsEnabled`, `canAttempt`, `bootCount`; `targetPackage =
+  "ru.yandex.music"`; тайминги `startDelayMs = 2_000`, `pollMs = 200`, `sessionWaitMs = 10_000`,
+  `playWaitMs = 3_000`; колбэк `log` (в `MainActivity` — `Log.d("C207AutoStart", message)`).
+
+### 8.2 Состояния попытки
+
+```
+onLauncherReady() ──(2 с, один раз на активацию)──► attempt()
+  guard settingsEnabled && canAttempt; no_listener; not_installed; manual_pause; already_playing
+  ├─ activePackage == ru.yandex.music ─► resume_existing → play() → playTick (до 3 с) ─► started | play_timeout
+  └─ иначе warm_launch / warm_launch_failed → sessionTick (до 10 с, шаг 200 мс)
+        ├─ activePackage == target ─► session_found → play() → playTick ─► started | play_timeout
+        └─ таймаут ─► session_timeout_fallback → requestBackgroundPlay() → fallbackTick (до 3 с)
+              ├─ PLAYING ─► started_fallback;  target paused и ещё не играли ─► fallback_play (play() один раз)
+              └─ таймаут ─► fallback_timeout
+```
+
+- `onLauncherReady()` игнорируется, пока старт уже запланирован или попытка в полёте/выполнена
+  (`startScheduled`, `attemptInFlightOrDone`). Отказ guard в `attempt()` тихий и не расходует
+  активацию; отказ guard в `sessionTick`/`playTick`/`fallbackTick` → `aborted`, сбрасывает
+  `attemptInFlightOrDone` (следующий `onLauncherReady()` повторит попытку).
+- `onAccSleepStarted()` безусловный: `policy.onAccSleepStarted()`, `scheduler.cancelAll()`, сброс
+  всех флагов/счётчиков, `attemptInFlightOrDone = false` (перевзвод), `warm.release()`, исход
+  `acc_sleep`. Отменяет попытку на любой стадии (старт-дилей, ожидание сессии/`play`/fallback) и
+  исключает поздний `play()`.
+- `onUserPaused()` → `policy.onUserPaused()`, отмена запланированного, `attemptInFlightOrDone = true`
+  (активация израсходована до ACC-сна), исход `user_paused`. `onPlaybackStarted()` →
+  `policy.onPlaybackStarted()` (снимает латч; активацию не перевзводит).
+- `onSettingChanged()` при выключенной настройке отменяет запланированное (`disabled`), при
+  включённой — no-op. `cancel()` (`onDestroy`) отменяет запланированное (`cancelled`).
+- Журнал исходов (тег `C207AutoStart`, уровень D): `warm_launch`, `warm_launch_failed`,
+  `resume_existing`, `session_found`, `session_timeout_fallback`, `fallback_play`, `started`,
+  `started_fallback`, `already_playing`, `playing`, `play_timeout`, `fallback_timeout`,
+  `manual_pause`, `no_listener`, `not_installed`, `aborted`, `user_paused`, `acc_sleep`, `disabled`,
+  `cancelled`. Только состояния/исходы/имена пакетов — без названий треков и VIN.
+
+### 8.3 Сессия, ручная пауза и сброс через 20 минут
+
+- **Сессия** — от холодного старта ГУ до следующего холодного старта. Состояние хранится в
+  `c207_music_autostart` и переживает смерть процесса.
+- **Сброс по boot:** `boot` в store не равен текущему `Settings.Global.BOOT_COUNT` → состояние
+  целиком сбрасывается на новый boot, `manualPause` снят.
+- **Сброс по простою:** `onAccSleepStarted()` фиксирует `accSleepAt`; при следующем
+  `onLauncherReady()` простой `>= IDLE_RESET_MS` (1 200 000 мс = 20 мин; ровно 20:00 сбрасывает,
+  19:59 — нет) снимает `manualPause`. Более короткий сон очищает только `accSleepAt`, латч остаётся.
+- **Ручная пауза:** `PLAYING → PAUSED` без `pauseForSuspend()` и при `!systemCallActive &&
+  !accSleeping` (`isPauseExempt`) → `manualPause = true`. Пауза при `pauseForSuspend()` (ACC-сон) и
+  при `systemCallActive` латч не ставит; пауза из-за перехвата фокуса другим приложением считается
+  ручной (безопасный дефолт). Любой переход в `PLAYING` снимает латч; начальный `PAUSED` при
+  холодном старте — не ручная пауза.
+
+### 8.4 Скрытый дисплей, перенос задач и ACC-сон
+
+- **Скрытый `C207_music_warm`:** `VirtualDisplay` 1280×576, плотность 240 dpi, `ImageReader`
+  RGBA_8888 `maxImages = 2` (кадры сразу закрываются), флаги `PUBLIC | OWN_CONTENT_ONLY |
+  DESTROY_CONTENT_ON_REMOVAL | TRUSTED`; на main display не прикреплён ни один surface — кадры
+  Яндекс Музыки не видны. Создаётся лениво при первом `warm_launch`, живёт до ACC-сна/`onDestroy`.
+- **Перенос существующей задачи:** `TaskDisplayMover.moveExistingTaskToDisplay` вызывается:
+  (1) `WarmMusicDisplayHost.ensureLaunched` перед запуском (переиспользовать уже существующий таск);
+  (2) `WarmMusicDisplayHost.moveTaskToDisplay(pkg, Display.DEFAULT_DISPLAY)` из
+  `MainActivity.launchAppFullscreen` до `freeformTasks.openFullscreen`/OEM-запуска при
+  `useVirtualDisplay` — fullscreen-запуск поднимает тёплый таск на display 0; (3) в VD-зоне —
+  `VirtualDisplayZoneHost.launchOnDisplay` → `TaskDisplayMover` переносит таск на VD зоны. Второй
+  экземпляр/дубль сессии не создаётся; после закрытия медиа-зоны играющая музыка продолжает работу.
+- **ACC-сон:** в `MainActivity.applySystemPriority`, в ветке `state.accSleeping` (наблюдаемый переход
+  `false → true`), вызывается `musicAutostart.onAccSleepStarted()` → `warm.release()` (скрытый
+  дисплей и таск снимаются); затем существующая ветка ACC-сна вызывает `mediaController.pauseForSuspend()`
+  вместо `pause()` — пауза помечается внутренней и не ставит `manualPause`. Хук `onAccSleepStarted()`
+  срабатывает только по наблюдаемому фронту `false → true` (`previous?.accSleeping == false`), чтобы
+  пересоздание Activity во время сна не перезаписало сохранённое время начала сна и не сдвинуло
+  20-минутное окно. На пробуждении (`accSleeping true → false`) и в `recheckDisplayOwnership()` после
+  снятия `waitingForDisplayReturn` вызывается `onLauncherReady()`.
+- **Точки запуска `onLauncherReady()`:** конец `onCreate` (через `decorView.post`), `onResume()`,
+  `recheckDisplayOwnership()`, пробуждение ACC. `canAttempt = useVirtualDisplay && cockpitStarted &&
+  !isDestroyed && !accSleeping && !windowChangesSuspended && !waitingForDisplayReturn`. Повторные
+  вызовы дедуплицируются контроллером; возврат в лаунчер из другого приложения в ту же сессию
+  повторный запуск не инициирует.
+- **Freeform no-op:** при `windowHostMode = Freeform` (`useVirtualDisplay == false`) `canAttempt`
+  ложен — автозапуск тихо не выполняется, без диалогов, крашей и звука.
+- **`onDestroy`:** `musicAutostart.cancel()` и `warmMusicHost.release()` до `mediaController.stop()`.
+- **Настройка и импорт:** клик по `switchMusicAutostart` → `saveMusicOptions(...)` +
+  `musicAutostart.onSettingChanged()`; `applyImportedSettings` (ветка без смены режима окон) →
+  `onSettingChanged()`; при смене режима окон `recreate()` → `onDestroy` (`cancel` + `release`).
+- **Диагностика:** в `updateDiagnosticsView` строка `Автозапуск музыки: <diagnosticsSummary()>` —
+  `on|off; attempt=idle|in_flight|done; pending=none|start|session|play|fallback; last=<исход>;
+  policy=manualPause=...,accSleepRecorded=...,bootCount=...` (без названий треков/VIN).
+
+### 8.5 Тесты и ограничения
+
+- JVM: `media/MusicAutostartPolicyTest` (8), `media/PlaybackTransitionTrackerTest` (8),
+  `media/MusicAutostartControllerTest` (25, фейковые порты и ручной планировщик: полный flow,
+  существующая paused-сессия, fallback, таймауты, ручная пауза, границы 19:59/20:00, смена boot,
+  один запуск на активацию, guard-фейлы и `aborted` с перевзводом, ACC-сон на всех стадиях,
+  диагностика, `cancel`, выключение настройки). Robolectric: `media/MusicAutostartStoreTest` (4),
+  `settings/DriveSettingsTest` (18, +1), `system/SettingsBackupTest` (5, +1). Итого 53 suites /
+  308 tests, 0 failures (см. `docs/MUSIC_AUTOSTART_RESULTS.md`).
+- `WarmMusicDisplayHost`/`TaskDisplayMover` — Android/рефлексия-адаптеры без отдельных юнит-тестов:
+  проверены компиляцией и эмуляторным smoke (создание `C207_music_warm` 1280×576, таск на display
+  тёплого VD, освобождение); живое воспроизведение и ACC-сон — только на машине.
+- **Ограничения:** включение тумблера в середине сессии не запускает музыку мгновенно —
+  `onSettingChanged()` при включении no-op, попытка произойдёт по следующему `onLauncherReady()`
+  (а если активация уже израсходована — после ACC-сна/нового boot). При непоявлении сессии за 10 с
+  выполняется один запасной `requestBackgroundPlay()` (targeted PLAY → при таймауте global PLAY
+  через `MediaWakePlanner`), повторных скрытых запусков нет. Если `ensureLaunched` вернул `false`,
+  контроллер всё равно ждёт сессию и делает fallback. Таймаут `play()`/fallback тихий
+  (`play_timeout`/`fallback_timeout`), без повторов до следующего ACC-цикла. Реальная проверка
+  воспроизведения на ГУ — в `docs/MUSIC_AUTOSTART_RESULTS.md` (на эмуляторе Яндекс Музыка не
+  авторизована и её сессия в состоянии `ERROR`: «Log in to manage music via Android Auto»).
+
+---
+
+## 9. Новые чистые классы и тесты (v5.24)
 
 | Класс | Пакет | Назначение | Тест |
 |---|---|---|---|
@@ -301,9 +480,9 @@ Robolectric-тесты (SQLite и `TelemetryController`):
 
 ---
 
-## 9. Тесты
+## 10. Тесты
 
-### 9.1 JVM + Robolectric (offline)
+### 10.1 JVM + Robolectric (offline)
 
 ```powershell
 $env:JAVA_HOME = '<jdk-17>'
@@ -318,12 +497,13 @@ $env:ANDROID_HOME = '<android-sdk>'   # или sdk.dir в local.properties
   `android-all-instrumented:14-robolectric-10818077-i6` (кэш `%USERPROFILE%\.m2\repository\...`)
   закэшированы; полный прогон `--offline` зелёный, Robolectric-тесты реально исполняются (проверено
   с `--rerun-tasks`). На свежей машине нужен один онлайн-прогон для наполнения кэшей Gradle/Maven.
-- Результаты: `app/build/test-results/testDebugUnitTest/TEST-*.xml`; итог фазы v5.24 — 48 suites /
-  257 tests / 0 failures / 0 errors / 0 skipped (см. `docs/FOUNDATION_PHASE_RESULTS.md`).
+- Результаты: `app/build/test-results/testDebugUnitTest/TEST-*.xml`; итог v5.24 — 49 suites /
+  261 tests / 0 failures / 0 errors / 0 skipped (см. `docs/FOUNDATION_PHASE_RESULTS.md`), итог v5.25 —
+  53 suites / 308 tests / 0 failures / 0 errors / 0 skipped (см. `docs/MUSIC_AUTOSTART_RESULTS.md`).
 - Проверка кириллицы: `Select-String -Path <файл> -Pattern ... -Encoding utf8` или тесты (консоль
   Windows PowerShell может искажать вывод).
 
-### 9.2 Эмуляторный smoke (AVD `C207_GT7HPro`)
+### 10.2 Эмуляторный smoke (AVD `C207_GT7HPro`)
 
 ```powershell
 $adb = '<platform-tools>\adb.exe'
@@ -347,7 +527,7 @@ Start-Process $emu -ArgumentList '-avd','C207_GT7HPro','-no-snapshot-save'
 
 ---
 
-## 10. Сборка и подпись platform-APK
+## 11. Сборка и подпись platform-APK
 
 ```powershell
 $env:JAVA_HOME = '<jdk-17>'
@@ -377,7 +557,7 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
 
 ---
 
-## 11. Что требует проверки на машине (car-only)
+## 12. Что требует проверки на машине (car-only)
 
 Без туннеля до ГУ (`172.16.6.2:5555`) и реального CAN1 эти пункты не проверяются на эмуляторе:
 
@@ -414,6 +594,11 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
   меняется), экспорт дампа/бэкапа, `learnedL100` из реальной истории.
 - Настройки: экспорт/импорт `Download/c207_settings_backup.json` (схемы 1..4), откат хост-импорта,
   импорт никогда не включает `wifiAdbAutoStart`.
+- Автозапуск Яндекс Музыки (v5.25): холодный старт/ACC-пробуждение → скрытый старт и `PLAYING`;
+  ручная пауза → короткий ACC-сон → тишина, ≥20 мин → сброс; полный ребут сбрасывает латч; Play/пауза
+  с дока/виджета/кнопок/приложения; звонок не ставит латч; медиа-зона/fullscreen подхватывают тёплый
+  таск без второго экземпляра; ACC-сон освобождает `C207_music_warm`; чек-лист —
+  `docs/MUSIC_AUTOSTART_RESULTS.md`.
 - Оболочка/окна на ГУ: порядок окон и z-order, freeform-fallback и VD-режим, жесты, фокус, DPAD/крутилка,
   OEM-камера/COMAND, системный приоритет и ACC-сон (мигание и устаревший запас хода гаснут).
 - Вне рамок фазы (не-цели): CAN2/CAN3 дамп (решение владельца №1), заднее водительское стекло при
