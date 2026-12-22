@@ -853,7 +853,7 @@ class VirtualDisplayZoneHost(
 
         // If the app already has a task on display 0 or another display, attempt to move it first
         // so singleTask/singleTop apps appear cleanly on this VirtualDisplay.
-        tryMoveExistingTaskToDisplay(packageName, vdId)
+        TaskDisplayMover.moveExistingTaskToDisplay(packageName, vdId)
 
         val options = ActivityOptions.makeBasic()
         options.launchDisplayId = vdId
@@ -870,53 +870,6 @@ class VirtualDisplayZoneHost(
         }.onFailure {
             holder.lastError = "launch:${it.javaClass.simpleName}"
         }.getOrDefault(false)
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun tryMoveExistingTaskToDisplay(packageName: String, targetDisplayId: Int) {
-        runCatching {
-            val atmClass = Class.forName("android.app.ActivityTaskManager")
-            val service = atmClass.getMethod("getService").invoke(null) ?: return
-            val getTasks = runCatching {
-                service.javaClass.getMethod(
-                    "getTasks",
-                    Int::class.javaPrimitiveType,
-                    Boolean::class.javaPrimitiveType,
-                    Boolean::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType
-                )
-            }.getOrNull() ?: return
-            val rawTasks = getTasks.invoke(service, 40, false, false, -1) as? List<*> ?: return
-            val moveMethod = service.javaClass.getMethod(
-                "moveRootTaskToDisplay",
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            )
-            for (info in rawTasks) {
-                if (info == null) continue
-                val basePkg = runCatching {
-                    (info.javaClass.getField("baseActivity").get(info) as? android.content.ComponentName)?.packageName
-                }.getOrNull()
-                if (basePkg != packageName) continue
-                val tid = info.javaClass.getField("taskId").getInt(info)
-                val curDisplay = runCatching { info.javaClass.getField("displayId").getInt(info) }.getOrDefault(-1)
-                val curMode = runCatching {
-                    val cfg = info.javaClass.getField("configuration").get(info)
-                    val wc = cfg?.javaClass?.getField("windowConfiguration")?.get(cfg)
-                    wc?.javaClass?.getMethod("getWindowingMode")?.invoke(wc) as? Int
-                }.getOrNull()
-                if (curMode == 5) {
-                    // Task was previously opened in Freeform mode (e.g. from legacy 0.1 launcher):
-                    // removing it lets startActivity relaunch it cleanly FULLSCREEN on the VD
-                    // with zero caption bar.
-                    android.util.Log.d("ZoneHost", "Removing stale freeform task $tid for $packageName before VD launch")
-                    runCatching { service.javaClass.getMethod("removeTask", Int::class.javaPrimitiveType).invoke(service, tid) }
-                } else if (curDisplay != targetDisplayId) {
-                    runCatching { moveMethod.invoke(service, tid, targetDisplayId) }
-                }
-                break
-            }
-        }
     }
 
     private fun forwardTouch(holder: ZoneHolder, event: MotionEvent): Boolean {
