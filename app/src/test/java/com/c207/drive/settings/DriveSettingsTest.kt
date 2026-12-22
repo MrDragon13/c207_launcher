@@ -8,6 +8,8 @@ import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.ui.theme.CockpitAppearance
 import com.c207.drive.ui.theme.CockpitTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DriveSettingsTest {
@@ -201,6 +203,13 @@ class DriveSettingsTest {
         assertEquals(s, DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(s)))
         val clamped = DriveSettingsCodec.fromJson("""{"vdDpi":999}""")
         assertEquals(300, clamped.vdDpi)
+    }
+
+    @Test fun musicAutostartDefaultsOnAndRoundTripsDisabled() {
+        assertTrue(DriveSettings().musicAutostart)
+        val decoded = DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(DriveSettings(musicAutostart = false)))
+        assertFalse(decoded.musicAutostart)
+        assertTrue(DriveSettingsCodec.fromJson("{}").musicAutostart)
     }
 
     @Test fun `steering threshold steps cycle and wrap`() {

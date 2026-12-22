@@ -2539,6 +2539,7 @@ class MainActivity : AppCompatActivity() {
         val blur = panel.findViewById<Switch>(R.id.switchMusicArtworkBlur)
         val center = panel.findViewById<Switch>(R.id.switchMusicArtworkCenter)
         val texture = panel.findViewById<Switch>(R.id.switchMusicBackgroundTexture)
+        val musicAutostartSwitch = panel.findViewById<Switch>(R.id.switchMusicAutostart)
         val previewBg = panel.findViewById<ImageView>(R.id.ivMusicPreviewBg)
         val previewTexture = panel.findViewById<View>(R.id.ivMusicPreviewTexture)
         val previewArt = panel.findViewById<ImageView>(R.id.ivMusicPreviewArt)
@@ -2602,6 +2603,7 @@ class MainActivity : AppCompatActivity() {
         blur.isEnabled = background.isChecked
         center.isChecked = settings.showCenteredMusicArtwork
         texture.isChecked = settings.musicBackgroundTexture
+        musicAutostartSwitch.isChecked = settings.musicAutostart
         background.setOnClickListener {
             blur.isEnabled = background.isChecked
             saveMusicOptions(settings.copy(musicArtworkBackground = background.isChecked))
@@ -2609,6 +2611,9 @@ class MainActivity : AppCompatActivity() {
         blur.setOnClickListener { saveMusicOptions(settings.copy(musicArtworkBlur = blur.isChecked)) }
         center.setOnClickListener { saveMusicOptions(settings.copy(musicArtworkCenter = center.isChecked)) }
         texture.setOnClickListener { saveMusicOptions(settings.copy(musicBackgroundTexture = texture.isChecked)) }
+        musicAutostartSwitch.setOnClickListener {
+            saveMusicOptions(settings.copy(musicAutostart = musicAutostartSwitch.isChecked))
+        }
         val artworkSeek = panel.findViewById<SeekBar>(R.id.seekArtworkMotion)
         val artworkValue = panel.findViewById<TextView>(R.id.tvArtworkMotionVal)
         val artworkAccent = android.content.res.ColorStateList.valueOf(

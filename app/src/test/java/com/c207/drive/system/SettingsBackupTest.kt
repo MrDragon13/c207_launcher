@@ -62,6 +62,23 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun exportAndStrictImportPreserveMusicAutostartAndRejectNonBoolean() {
+        val offFile = File.createTempFile("c207_music_off", ".json").apply { deleteOnExit() }
+        val offJson = SettingsBackup.exportToFile(DriveSettings(musicAutostart = false), offFile)
+            .getOrThrow().readText(Charsets.UTF_8)
+        assertFalse(SettingsBackup.importStrictFromJson(offJson).getOrThrow().musicAutostart)
+
+        val onFile = File.createTempFile("c207_music_on", ".json").apply { deleteOnExit() }
+        val onJson = SettingsBackup.exportToFile(DriveSettings(), onFile)
+            .getOrThrow().readText(Charsets.UTF_8)
+        assertTrue(onJson.contains("\"musicAutostart\":true"))
+        assertTrue(
+            SettingsBackup.importStrictFromJson(onJson.replace("\"musicAutostart\":true", "\"musicAutostart\":\"yes\""))
+                .isFailure
+        )
+    }
+
+    @Test
     fun strictImportRejectsInvalidTypesEnumsSchemaOnlyAndOutOfRangePercent() {
         assertTrue(SettingsBackup.importStrictFromJson("{}").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4}""").isFailure)

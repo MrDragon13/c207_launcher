@@ -190,7 +190,7 @@
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12px" android:orientation="horizontal"><Button android:tag="cockpit:quickAction|primary" android:id="@+id/btnToggleAccent" android:layout_width="0dp" android:layout_height="82px" android:layout_weight="1" android:background="@drawable/bg_tile_oem" android:focusable="true" android:text="Акцент" android:textAllCaps="false" android:textColor="@color/text_primary" android:textSize="16sp" /></LinearLayout>
         </LinearLayout>
 
-        <!-- 2. Музыка (4 независимых переключателя + живое превью) -->
+        <!-- 2. Музыка (5 независимых переключателей + живое превью) -->
         <LinearLayout
             android:id="@+id/settingsPageMusic"
             android:layout_width="match_parent"
@@ -260,6 +260,21 @@
                     android:paddingEnd="22px"
                     android:switchPadding="12px"
                     android:text="Текстура фона"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+
+                <Switch android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/switchMusicAutostart"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="10px"
+                    android:background="@drawable/bg_tile_oem"
+                    android:gravity="center_vertical"
+                    android:paddingStart="22px"
+                    android:paddingEnd="22px"
+                    android:switchPadding="12px"
+                    android:text="Автозапуск Яндекс Музыки"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
             </LinearLayout>

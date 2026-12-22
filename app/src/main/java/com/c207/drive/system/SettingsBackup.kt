@@ -294,6 +294,7 @@ object SettingsBackup {
             musicArtworkBlur = if (entries.containsKey("musicArtworkBlur")) reqBool("musicArtworkBlur") else fallback.musicArtworkBlur,
             musicArtworkCenter = if (entries.containsKey("musicArtworkCenter")) reqBool("musicArtworkCenter") else fallback.musicArtworkCenter,
             musicBackgroundTexture = reqBool("musicBackgroundTexture") ?: fallback.musicBackgroundTexture,
+            musicAutostart = reqBool("musicAutostart") ?: fallback.musicAutostart,
             activeZoneApps = activeZones,
             windowHostMode = reqEnumName("windowHostMode", WindowHostMode.values())?.let(WindowHostMode::valueOf) ?: fallback.windowHostMode,
             vdDpi = vdDpi,

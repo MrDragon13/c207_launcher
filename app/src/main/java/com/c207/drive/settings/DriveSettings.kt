@@ -41,6 +41,7 @@ data class DriveSettings(
     val musicArtworkBlur: Boolean? = null,
     val musicArtworkCenter: Boolean? = null,
     val musicBackgroundTexture: Boolean = false,
+    val musicAutostart: Boolean = true,
     val activeZoneApps: Set<String> = emptySet(),
     val windowHostMode: WindowHostMode = WindowHostMode.VIRTUAL_DISPLAY,
     val vdDpi: Int = 300,
@@ -121,6 +122,7 @@ object DriveSettingsCodec {
         s.musicArtworkBlur?.let { append(",\"musicArtworkBlur\":").append(it) }
         s.musicArtworkCenter?.let { append(",\"musicArtworkCenter\":").append(it) }
         append(",\"musicBackgroundTexture\":").append(s.musicBackgroundTexture)
+        append(",\"musicAutostart\":").append(s.musicAutostart)
         append(",\"activeZoneApps\":\"").append(escape(s.activeZoneApps.sorted().joinToString(","))).append('"')
         append(",\"windowHostMode\":\"").append(s.windowHostMode.name).append('"')
         append(",\"vdDpi\":").append(if (s.vdDpi == 240) 240 else 300)
@@ -204,6 +206,7 @@ object DriveSettingsCodec {
             musicArtworkBlur = map["musicArtworkBlur"]?.toBooleanStrictOrNull() ?: fallback.musicArtworkBlur,
             musicArtworkCenter = map["musicArtworkCenter"]?.toBooleanStrictOrNull() ?: fallback.musicArtworkCenter,
             musicBackgroundTexture = map["musicBackgroundTexture"]?.toBooleanStrictOrNull() ?: fallback.musicBackgroundTexture,
+            musicAutostart = map["musicAutostart"]?.toBooleanStrictOrNull() ?: fallback.musicAutostart,
             activeZoneApps = map["activeZoneApps"]
                 ?.split(',')
                 ?.map(String::trim)
