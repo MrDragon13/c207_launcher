@@ -17,13 +17,14 @@ internal class McuLogObserver(
 ) {
     @Volatile var highRateWheelEnabled: Boolean = false
     private val main = Handler(Looper.getMainLooper())
-    private class Session {
+    private inner class Session {
         @Volatile var active = true
         @Volatile var process: Process? = null
-        val pending = LinkedHashMap<Int, RawCanC207Decoder.Reading>()
-        val delivered = HashMap<Int, RawCanC207Decoder.Reading>()
-        var wheelTimestampMs: Long? = null
-        var flushScheduled = false
+        val coalescer = CanFrameCoalescer(
+            deliver = { batch -> active && onRawCanBatch(batch) },
+            observe = { observations, timestampMs -> if (active) onRawCanObservation(observations, timestampMs) },
+            schedule = { delayMs, task -> main.postDelayed({ if (active) task() }, delayMs) }
+        )
     }
     private var session: Session? = null
 
@@ -54,7 +55,7 @@ internal class McuLogObserver(
                                 if (id == 0x203 && highRateWheelEnabled && reading is RawCanC207Decoder.Reading.WheelSpeeds) {
                                     if (timestamp != null) main.post { if (current.active && highRateWheelEnabled) onHighRateWheelSpeeds?.invoke(reading, timestamp) }
                                 }
-                                enqueue(current, id, reading, timestamp)
+                                main.post { if (current.active) current.coalescer.enqueue(id, reading, timestamp) }
                             } else if (isSupportedFrame(frame)) {
                                 if (lastByCmd[cmd]?.contentEquals(frame) == true) continue
                                 lastByCmd[cmd] = frame
@@ -73,50 +74,9 @@ internal class McuLogObserver(
         }, "C207-MCU-log").apply { isDaemon = true; start() }
     }
 
-    private fun enqueue(current: Session, id: Int, reading: RawCanC207Decoder.Reading, timestampMs: Long?) {
-        val urgentBlinker = id == 0x045 && synchronized(current) {
-            val prev = current.delivered[id] as? RawCanC207Decoder.Reading.DriverControls
-            val next = reading as? RawCanC207Decoder.Reading.DriverControls
-            next != null && (prev == null || prev.leftBlinker != next.leftBlinker || prev.rightBlinker != next.rightBlinker)
-        }
-        val immediate = urgentBlinker || isIndependentReading(reading)
-        synchronized(current) {
-            if (!current.active) return
-            current.pending[id] = reading
-            if (id == 0x203) current.wheelTimestampMs = timestampMs
-            if (immediate) {
-                current.delivered[id] = reading
-            } else {
-                if (current.flushScheduled) return
-                current.flushScheduled = true
-            }
-        }
-        if (immediate) {
-            main.post {
-                if (current.active) onRawCanBatch(mapOf(id to reading))
-            }
-            return
-        }
-        main.postDelayed({
-            val (observations, batch, wheelTimestamp) = synchronized(current) {
-                current.flushScheduled = false
-                val observed = current.pending.toMap()
-                val changed = current.pending.filter { (key, value) -> current.delivered[key] != value }
-                current.pending.clear()
-                current.delivered.putAll(changed)
-                val timestamp = current.wheelTimestampMs
-                current.wheelTimestampMs = null
-                Triple(observed, changed, timestamp)
-            }
-            if (current.active && observations.isNotEmpty()) onRawCanObservation(observations, wheelTimestamp)
-            if (current.active && batch.isNotEmpty() && !onRawCanBatch(batch)) {
-                synchronized(current) { current.delivered.clear() }
-            }
-        }, 100L)
-    }
-
     @Synchronized fun stop() {
         session?.let { it.active = false; it.process?.destroy() }
+        session?.coalescer?.reset()
         session = null
     }
 
