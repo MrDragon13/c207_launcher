@@ -89,9 +89,11 @@ object JournalExporter {
         appendLine("<p>Экспорт: ${dateFmt.format(Date())} · Пробег: ${s.odometerKm?.let { "%.1f км".format(Locale.US, it) } ?: "—"} · Моточасы: ${"%.1f ч".format(Locale.US, s.engineHours)}</p>")
         appendLine("<h2>Поездки (${s.recentTrips.size})</h2><table><tr><th>Дата</th><th>Пробег</th><th>Длительность</th><th>Расход (оценка)</th></tr>")
         s.recentTrips.forEach { appendLine("<tr><td>${dateFmt.format(Date(it.startedAtMs))}</td><td>${it.distanceKm} км</td><td>${it.durationSec / 60} мин</td><td>${it.avgL100 ?: "—"}</td></tr>") }
-        appendLine("</table><h2>Расходы</h2><table><tr><th>Период</th><th>Пробег</th><th>Топливо</th><th>ТО</th><th>Прочее</th></tr>")
+        appendLine("</table><h2>Расходы</h2><table><tr><th>Период</th><th>Пробег (одометр)</th><th>Топливо</th><th>ТО</th><th>Прочее</th><th>Покупка</th><th>Эксплуатация</th><th>₽/км</th></tr>")
         listOf("30 дней" to s.monthStats, "365 дней" to s.yearStats, "Вся история" to s.allStats).forEach { (period, stats) ->
-            appendLine("<tr><td>$period</td><td>${stats.distanceKm}</td><td>${stats.fuelCost}</td><td>${stats.serviceCost}</td><td>${stats.otherCost}</td></tr>")
+            val mileage = stats.mileageKm?.let { "%.0f км".format(Locale.US, it) } ?: "нет покрытия"
+            val perKm = stats.costPerKm?.let { "%.1f".format(Locale.US, it) } ?: "—"
+            appendLine("<tr><td>$period</td><td>$mileage</td><td>${stats.fuelCost}</td><td>${stats.serviceCost}</td><td>${stats.otherCost}</td><td>${stats.purchaseCost}</td><td>${stats.operatingCost}</td><td>$perKm</td></tr>")
         }
         appendLine("</table><h2>Наблюдения АКБ</h2><table><tr><th>Дата</th><th>Пуск В</th><th>Температура</th></tr>")
         s.recentCranks.forEach { appendLine("<tr><td>${dateFmt.format(Date(it.timestampMs))}</td><td>${it.minCrankVoltageV ?: "—"}</td><td>${it.outsideTempC ?: "—"}</td></tr>") }

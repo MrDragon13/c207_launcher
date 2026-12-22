@@ -111,6 +111,8 @@ data class VehicleState(
     val climate: VehicleSignal<ClimateState> = VehicleSignal.unavailable("no_air_data_decoder"),
     val camera360Active: VehicleSignal<Boolean> = VehicleSignal.unavailable("zxw_360_cam"),
     val rawCanHex: VehicleSignal<String> = VehicleSignal.unavailable("zxw_mcu_can"),
+    val vinMasked: VehicleSignal<String> = VehicleSignal.unavailable("c207_0x0204_vin"),
+    val vinMatchesHistory: VehicleSignal<Boolean> = VehicleSignal.unavailable("c207_0x0204_vin_history"),
     val weatherTempC: Int? = null,
     val weatherLabel: String = ""
 )

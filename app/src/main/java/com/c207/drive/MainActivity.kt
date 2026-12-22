@@ -5206,6 +5206,12 @@ class MainActivity : AppCompatActivity() {
             appendLine(iEventServiceBridge.summaryStatus())
             appendLine("Gear: " + latestVehicleState.gearLabel.value + " [" + latestVehicleState.gearLabel.quality + "] | belt: " + latestVehicleState.seatbeltAlert.value + " [" + latestVehicleState.seatbeltAlert.quality + "] | light: " + latestVehicleState.lights.value)
             appendLine("Range km: " + latestVehicleState.rangeKm.value + " | fuel raw: " + latestVehicleState.rawFuel.value + " | consumption raw: " + latestVehicleState.rawConsumption.value)
+            appendLine("VIN: " + (latestVehicleState.vinMasked.value ?: "—") + " [" + latestVehicleState.vinMasked.quality + "]" +
+                when (latestVehicleState.vinMatchesHistory.value) {
+                    true -> " · совпадает с историей"
+                    false -> " · не совпадает с историей"
+                    null -> ""
+                })
             if (rawClimate != null && rawClimate.rawHex.isNotEmpty()) {
                 appendLine("Climate[" + (if (rawClimate.verified) "VALID" else "UNVERIFIED") + "]: L=${rawClimate.leftTempC ?: rawClimate.leftLimit} R=${rawClimate.rightTempC ?: rawClimate.rightLimit} fan=${rawClimate.fanLevel} hex=${rawClimate.rawHex.take(40)}")
             }

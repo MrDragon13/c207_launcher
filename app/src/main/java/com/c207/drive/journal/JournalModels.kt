@@ -298,10 +298,14 @@ data class JournalPeriodStats(
     val fuelCost: Float = 0f,
     val serviceCost: Float = 0f,
     val otherCost: Float = 0f,
+    val purchaseCost: Float = 0f,
+    val mileageKm: Float? = null,
     val firstTripMs: Long? = null
 ) {
-    val totalCost: Float get() = fuelCost + serviceCost + otherCost
-    val costPerKm: Float? get() = if (distanceKm > 0f && totalCost > 0f) totalCost / distanceKm else null
+    val operatingCost: Float get() = fuelCost + serviceCost + otherCost
+    val totalCost: Float get() = operatingCost + purchaseCost
+    val hasMileageCoverage: Boolean get() = mileageKm != null && mileageKm > 0f
+    val costPerKm: Float? get() = if (hasMileageCoverage && operatingCost > 0f) operatingCost / mileageKm!! else null
 }
 
 data class JournalSummarySnapshot(

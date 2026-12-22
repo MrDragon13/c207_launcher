@@ -3,6 +3,7 @@ package com.c207.drive.journal
 import com.c207.drive.vehicle.FactoryMcuFrame
 import com.c207.drive.vehicle.McuLogObserver
 import com.c207.drive.vehicle.RawCanC207Decoder
+import com.c207.drive.vehicle.VinAccumulator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -53,6 +54,8 @@ class RealCanLogReplayTest {
         var seenBattery14V = false
         var refuelCount = 0
         var lastTs = 0L
+        val vinAccumulator = VinAccumulator(OwnerHistorySeed.VIN_SHA256)
+        var vinObservation: VinAccumulator.Observation? = null
 
         realLogFile.useLines(Charsets.UTF_16LE) { lines ->
             for (line in lines) {
@@ -93,6 +96,9 @@ class RealCanLogReplayTest {
                     is RawCanC207Decoder.Reading.WheelSpeeds -> {
                         lastSpeed = (reading.frontLeftKmh + reading.frontRightKmh + reading.rearLeftKmh + reading.rearRightKmh) / 4f
                     }
+                    is RawCanC207Decoder.Reading.VinFragment -> {
+                        vinAccumulator.onFragment(reading.index, reading.text)?.let { vinObservation = it }
+                    }
                     else -> Unit
                 }
 
@@ -125,6 +131,9 @@ class RealCanLogReplayTest {
         assertTrue("Expected realistic odometer (~120700 km), got $lastOdo", lastOdo!! in 120_000f..122_000f)
         assertEquals("Steady full-tank log must not invent spurious refuels", 0, refuelCount)
         assertTrue("Outside temp must be finite", lastTemp == null || lastTemp!!.isFinite())
+        assertNotNull("Expected multiplexed 0x204 VIN fragments in the real capture", vinObservation)
+        assertEquals(OwnerHistorySeed.VIN_MASK, vinObservation!!.masked)
+        assertTrue("Real VIN should match the owner history seed without exposing it", vinObservation!!.matchesHistory)
     }
 
     @Test

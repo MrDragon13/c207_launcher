@@ -48,7 +48,7 @@ internal class McuLogObserver(
                             val cmd = frame[4].toInt() and 255
                             if (cmd == 0x1D) {
                                 val (id, payload) = FactoryMcuFrame.rawCan1D(frame) ?: continue
-                                if (id !in SUPPORTED_CAN_IDS) continue
+                                if (!isSupportedCanId(id)) continue
                                 val reading = RawCanC207Decoder.decode(id, payload) ?: continue
                                 val timestamp = if (id == 0x203) sourceTimestampMs(line) else null
                                 if (id == 0x203 && highRateWheelEnabled && reading is RawCanC207Decoder.Reading.WheelSpeeds) {
@@ -77,20 +77,21 @@ internal class McuLogObserver(
         val urgentBlinker = id == 0x045 && synchronized(current) {
             val prev = current.delivered[id] as? RawCanC207Decoder.Reading.DriverControls
             val next = reading as? RawCanC207Decoder.Reading.DriverControls
-            next != null && (prev?.leftBlinker != next.leftBlinker || prev?.rightBlinker != next.rightBlinker)
+            next != null && (prev == null || prev.leftBlinker != next.leftBlinker || prev.rightBlinker != next.rightBlinker)
         }
+        val immediate = urgentBlinker || isIndependentReading(reading)
         synchronized(current) {
             if (!current.active) return
             current.pending[id] = reading
             if (id == 0x203) current.wheelTimestampMs = timestampMs
-            if (urgentBlinker) {
+            if (immediate) {
                 current.delivered[id] = reading
             } else {
                 if (current.flushScheduled) return
                 current.flushScheduled = true
             }
         }
-        if (urgentBlinker) {
+        if (immediate) {
             main.post {
                 if (current.active) onRawCanBatch(mapOf(id to reading))
             }
@@ -128,9 +129,17 @@ internal class McuLogObserver(
         }
         private val SUPPORTED_CAN_IDS = setOf(
             0x001, 0x002, 0x003, 0x004, 0x006, 0x007, 0x02f, 0x045,
-            0x069, 0x0bb, 0x0bc, 0x105, 0x10c, 0x10d, 0x10e, 0x19f, 0x203, 0x205,
+            0x069, 0x0bb, 0x0bc, 0x105, 0x10c, 0x10d, 0x10e, 0x19f, 0x203, 0x204, 0x205,
             0x20b, 0x2ee, 0x31f, 0x34d, 0x369, 0x375, 0x388, 0x3d1, 0x41f
         )
+        internal fun isSupportedCanId(id: Int): Boolean = id in SUPPORTED_CAN_IDS
+        /**
+         * Multiplexed `0x204` VIN fragments arrive 20–30 ms apart inside one 100 ms batch
+         * window; coalescing pending readings by CAN ID would drop b0=0 and b0=1, so each
+         * fragment is delivered immediately (like blinker edges).
+         */
+        internal fun isIndependentReading(reading: RawCanC207Decoder.Reading): Boolean =
+            reading is RawCanC207Decoder.Reading.VinFragment
         fun isSupportedFrame(frame: ByteArray): Boolean =
             FactoryMcuFrame.driverDoor(frame) != null ||
                 FactoryMcuFrame.controls(frame) != null ||

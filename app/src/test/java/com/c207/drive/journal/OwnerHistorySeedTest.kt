@@ -21,6 +21,11 @@ class OwnerHistorySeedTest {
         assertEquals(1_903_510.0, grandTotal, 0.5)
         val oilUpdate = OwnerHistorySeed.serviceUpdates.first { it.matchNameContains.contains("масло") }
         assertEquals(113_319f, oilUpdate.odometerKm, 0.5f)
+        assertEquals("2025-08-21", oilUpdate.dateIso)
+        val oilEntries = OwnerHistorySeed.entries.filter { it.odometerKm in setOf(103_843f, 106_894f, 113_319f) }
+        assertEquals(3, oilEntries.size)
+        assertEquals(listOf("2023-11-29", "2024-06-21", "2025-08-21"), oilEntries.map { it.dateIso })
+        assertTrue(oilEntries.none { it.details?.contains("Дата не указана") == true })
         assertTrue(OwnerHistorySeed.toJournalEntries().all { it.timestampMs > 1_500_000_000_000L })
     }
 }

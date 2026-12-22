@@ -6,8 +6,8 @@ import java.util.TimeZone
 
 /**
  * Immutable historical service & ownership log for Mercedes-Benz E 300 Coupé
- * (C207, `207.355`, `WDD2073551F237426`), imported from the owner's spreadsheet
- * (`2020-09-15` at `70 510 km` through `2023-05-05` at `99 679 km`).
+ * (C207, `207.355`, VIN `WDD…237426`), imported from the owner's spreadsheet
+ * (`2020-09-15` at `70 510 km` through `2025-08-21` at `113 319 km`).
  *
  * Seeded **at most once** when `journal_entries` is empty. Subsequent app updates,
  * user edits, and backup restores are never overwritten.
@@ -15,8 +15,14 @@ import java.util.TimeZone
 object OwnerHistorySeed {
     const val SEED_KV_KEY = "owner_history_seeded_v1"
 
+    /** Masked VIN for diagnostics/UI (`WDD…` + last 6); the full VIN is never stored or logged. */
+    const val VIN_MASK = "WDD…237426"
+
+    /** SHA-256 (lowercase hex) of the full VIN; used only for silent `0x0204` cross-check. */
+    const val VIN_SHA256 = "6a2e018a38fca5da44f875780f2fa9835b5773fa36d0bfcdd05cceee27c1d741"
+
     data class SeedEntry(
-        val dateIso: String?,
+        val dateIso: String,
         val odometerKm: Float,
         val category: String, // "purchase" | "service" | "cost" | "note"
         val title: String,
@@ -100,13 +106,13 @@ object OwnerHistorySeed {
         SeedEntry("2023-04-16", 99451f, "service", "Переобувка на лето", 3600f),
         SeedEntry("2023-05-05", 99679f, "service", "Замена масла", 5000f),
         SeedEntry("2023-05-05", 99679f, "service", "Замена воздушного фильтра ДВС", 3000f, "Mann"),
-        SeedEntry(null, 103843f, "service", "Замена масла ДВС", null, "Дата не указана — добавлено по пробегу"),
-        SeedEntry(null, 106894f, "service", "Замена масла ДВС", null, "Дата не указана — добавлено по пробегу"),
-        SeedEntry(null, 113319f, "service", "Замена масла ДВС", null, "Дата не указана — добавлено по пробегу")
+        SeedEntry("2023-11-29", 103843f, "service", "Замена масла ДВС", null),
+        SeedEntry("2024-06-21", 106894f, "service", "Замена масла ДВС", null),
+        SeedEntry("2025-08-21", 113319f, "service", "Замена масла ДВС", null)
     )
 
     val serviceUpdates: List<SeedServiceUpdate> = listOf(
-        SeedServiceUpdate("Моторное масло", null, 113319f),
+        SeedServiceUpdate("Моторное масло", "2025-08-21", 113319f),
         SeedServiceUpdate("Воздушный и салонный", "2023-05-05", 99679f),
         SeedServiceUpdate("Тормозная жидкость", "2020-10-11", 71400f),
         SeedServiceUpdate("Свечи зажигания", "2020-10-22", 71600f),
@@ -133,13 +139,10 @@ object OwnerHistorySeed {
         )
     )
 
-    fun toJournalEntries(): List<JournalEntry> {
-        var undatedOffset = 1L
-        val baseUndatedMs = parseDateMs("2023-05-05")
-        return entries.map { e ->
-            val ts = e.dateIso?.let { parseDateMs(it) } ?: (baseUndatedMs + undatedOffset++ * 86_400_000L)
+    fun toJournalEntries(): List<JournalEntry> =
+        entries.map { e ->
             JournalEntry(
-                timestampMs = ts,
+                timestampMs = parseDateMs(e.dateIso),
                 odometerKm = e.odometerKm,
                 category = e.category,
                 code = "HISTORY_IMPORT",
@@ -148,5 +151,4 @@ object OwnerHistorySeed {
                 cost = e.cost?.takeIf { it > 0f }
             )
         }
-    }
 }

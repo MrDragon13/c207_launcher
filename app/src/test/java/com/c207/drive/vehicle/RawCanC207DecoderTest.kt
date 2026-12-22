@@ -214,6 +214,23 @@ class RawCanC207DecoderTest {
 
         val decoded = RawCanC207Decoder.decode(parsed.first, parsed.second) as RawCanC207Decoder.Reading.BatteryVoltage
         assertEquals(14.8f, decoded.volts, 0.01f)
+
+        // 0x0204 VIN fragment arrives inside the same 0x1D raw CAN envelope.
+        val vinBody = intArrayOf(
+            0xF2, 0x00, 0xA1, 0x10, 0x1D,
+            0x00, 0x00,
+            0x02, 0x04, // CAN ID 0x204 (VIN part 0)
+            0x00, 0x00, 0x08,
+            0x00, 0x57, 0x44, 0x44, 0x32, 0x30, 0x37, 0x33 // b0=0, "WDD2073"
+        )
+        val vinCsum = 0xFF - (vinBody.drop(1).sum() and 0xFF)
+        val vinFrame = (vinBody + vinCsum).map { it.toByte() }.toByteArray()
+        val vinParsed = FactoryMcuFrame.rawCan1D(vinFrame)!!
+        assertEquals(0x204, vinParsed.first)
+        assertEquals(
+            RawCanC207Decoder.Reading.VinFragment(0, "WDD2073"),
+            RawCanC207Decoder.decode(vinParsed.first, vinParsed.second)
+        )
     }
 
     @Test
@@ -428,5 +445,43 @@ class RawCanC207DecoderTest {
         assertNull(state.pdcFrontRight.value)
         assertNull(state.pdcRearLeft.value)
         assertNull(state.pdcRearRight.value)
+    }
+
+    @Test
+    fun decodesMultiplexedVinFragmentsAndKeepsFullVinOutOfState() {
+        // Real capture payloads (2026-12-21): b0 selects the 7+7+3 character chunk, 0xFF pads part 2.
+        val part0 = RawCanC207Decoder.decode(0x204, bytes(0x00, 0x57, 0x44, 0x44, 0x32, 0x30, 0x37, 0x33))
+        val part1 = RawCanC207Decoder.decode(0x204, bytes(0x01, 0x35, 0x35, 0x31, 0x46, 0x32, 0x33, 0x37))
+        val part2 = RawCanC207Decoder.decode(0x204, bytes(0x02, 0x34, 0x32, 0x36, 0xff, 0xff, 0xff, 0xff))
+        assertEquals(RawCanC207Decoder.Reading.VinFragment(0, "WDD2073"), part0)
+        assertEquals(RawCanC207Decoder.Reading.VinFragment(1, "551F237"), part1)
+        assertEquals(RawCanC207Decoder.Reading.VinFragment(2, "426"), part2)
+        assertNull(RawCanC207Decoder.decode(0x204, bytes(0x03, 0x57, 0x44, 0x44, 0x32, 0x30, 0x37, 0x33)))
+        assertNull(RawCanC207Decoder.decode(0x204, bytes(0x00, 0x57, 0x44)))
+        assertNull(RawCanC207Decoder.decode(0x204, bytes(0x02, 0x34, 0x32, 0xff, 0xff, 0xff, 0xff, 0xff)))
+
+        val repo = VehicleStateRepository(clockMs = { 11_000L })
+        var state = repo.onRawCanFrame(0x204, bytes(0x02, 0x34, 0x32, 0x36, 0xff, 0xff, 0xff, 0xff))
+        assertNull(state.vinMasked.value)
+        state = repo.onRawCanFrame(0x204, bytes(0x00, 0x57, 0x44, 0x44, 0x32, 0x30, 0x37, 0x33))
+        assertNull(state.vinMasked.value)
+        state = repo.onRawCanFrame(0x204, bytes(0x01, 0x35, 0x35, 0x31, 0x46, 0x32, 0x33, 0x37))
+        assertEquals("WDD…237426", state.vinMasked.value)
+        assertEquals(SignalQuality.VALID, state.vinMasked.quality)
+        assertEquals(true, state.vinMatchesHistory.value)
+        assertEquals(SignalQuality.VALID, state.vinMatchesHistory.quality)
+        // The full 17-character VIN must never be stored in UI state.
+        val asText = state.toString()
+        assertTrue(asText.contains("WDD…237426"))
+        assertFalse(asText.contains("WDD2073" + "551F237" + "426"))
+        assertEquals("WDD…237426", state.vinMasked.value)
+
+        // A different valid VIN is still masked (first 3 + last 6) and flagged as not matching history.
+        val other = VehicleStateRepository(clockMs = { 12_000L })
+        other.onRawCanFrame(0x204, bytes(0x00, 0x57, 0x44, 0x42, 0x31, 0x32, 0x33, 0x34))
+        other.onRawCanFrame(0x204, bytes(0x01, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x31))
+        val mismatch = other.onRawCanFrame(0x204, bytes(0x02, 0x32, 0x33, 0x34, 0xff, 0xff, 0xff, 0xff))
+        assertEquals("WDB…901234", mismatch.vinMasked.value)
+        assertEquals(false, mismatch.vinMatchesHistory.value)
     }
 }

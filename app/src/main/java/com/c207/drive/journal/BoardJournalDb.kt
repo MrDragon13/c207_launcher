@@ -418,12 +418,68 @@ class BoardJournalDb(context: Context) :
             FROM trips WHERE started_at_ms >= ? AND id != ?
         """.trimIndent(), args).use { c ->
             c.moveToFirst()
-            JournalPeriodStats(c.getInt(0), c.getFloat(1), c.getLong(2), if (c.isNull(3)) null else c.getFloat(3),
-                firstTripMs = if (c.isNull(4)) null else c.getLong(4))
+            JournalPeriodStats(
+                count = c.getInt(0),
+                distanceKm = c.getFloat(1),
+                durationSec = c.getLong(2),
+                avgL100 = if (c.isNull(3)) null else c.getFloat(3),
+                firstTripMs = if (c.isNull(4)) null else c.getLong(4)
+            )
         }
-        val fuelCost = readableDatabase.rawQuery("SELECT COALESCE(SUM(total_cost),0) FROM refuels WHERE timestamp_ms >= ?", arrayOf(sinceMs.toString())).use { c -> c.moveToFirst(); c.getFloat(0) }
-        val costs = readableDatabase.rawQuery("SELECT COALESCE(SUM(CASE WHEN category='service' THEN cost END),0), COALESCE(SUM(CASE WHEN category!='service' THEN cost END),0) FROM journal_entries WHERE timestamp_ms >= ?", arrayOf(sinceMs.toString())).use { c -> c.moveToFirst(); c.getFloat(0) to c.getFloat(1) }
-        return base.copy(fuelCost = fuelCost, serviceCost = costs.first, otherCost = costs.second)
+        val sinceArg = arrayOf(sinceMs.toString())
+        val costEntries = readableDatabase.rawQuery(
+            "SELECT timestamp_ms, odometer_km, category, cost FROM journal_entries WHERE timestamp_ms >= ?",
+            sinceArg
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(JournalCostAccounting.EntryRow(
+                        timestampMs = c.getLong(0),
+                        odometerKm = c.optFloat("odometer_km"),
+                        category = c.getString(2),
+                        cost = c.optFloat("cost")
+                    ))
+                }
+            }
+        }
+        val costRefuels = readableDatabase.rawQuery(
+            "SELECT timestamp_ms, odometer_km, total_cost FROM refuels WHERE timestamp_ms >= ?",
+            sinceArg
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(JournalCostAccounting.RefuelRow(
+                        timestampMs = c.getLong(0),
+                        odometerKm = c.optFloat("odometer_km"),
+                        totalCost = c.optFloat("total_cost")
+                    ))
+                }
+            }
+        }
+        val costTrips = readableDatabase.rawQuery(
+            "SELECT started_at_ms, ended_at_ms, start_odo_km, end_odo_km FROM trips " +
+                "WHERE id != ? AND (started_at_ms >= ? OR ended_at_ms >= ?)",
+            arrayOf(excludedTripId.toString(), sinceMs.toString(), sinceMs.toString())
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(JournalCostAccounting.TripRow(
+                        startedAtMs = c.getLong(0),
+                        endedAtMs = c.optLong("ended_at_ms"),
+                        startOdoKm = c.optFloat("start_odo_km"),
+                        endOdoKm = c.optFloat("end_odo_km")
+                    ))
+                }
+            }
+        }
+        val cost = JournalCostAccounting.summarize(sinceMs, costEntries, costRefuels, costTrips)
+        return base.copy(
+            fuelCost = cost.fuelCost,
+            serviceCost = cost.serviceCost,
+            otherCost = cost.otherCost,
+            purchaseCost = cost.purchaseCost,
+            mileageKm = cost.mileageKm
+        )
     }
 
     fun updateClusterStatistics(clusterId: Long) {

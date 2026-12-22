@@ -4,6 +4,7 @@ import com.c207.drive.SpeedSource
 import com.c207.drive.core.model.SignalQuality
 import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState
+import com.c207.drive.journal.OwnerHistorySeed
 
 sealed interface CanReading {
     data class Dashboard(val speedKmh: Int?, val rpm: Int?, val outsideTempC: Float?,
@@ -41,6 +42,8 @@ class VehicleStateRepository(
     // Last 0x010d driver-side aggregate (front OR rear window open); the rear
     // window state is derived from it plus the driver-front signal.
     private var driverSideAggregateOpen: Boolean? = null
+    // Multiplexed 0x0204 VIN assembler; only the masked identity leaves it.
+    private val vinAccumulator = VinAccumulator(OwnerHistorySeed.VIN_SHA256)
 
     fun currentState(): VehicleState {
         refreshStaleness(clockMs())
@@ -355,6 +358,13 @@ class VehicleStateRepository(
                 climateTempPassengerC = applyIfNotValid(state.climateTempPassengerC, reading.passengerTempC, verified = true),
                 climateAutoCan1 = applyMultiSource(state.climateAutoCan1, reading.autoOn, "_0x00bb", "_0x020b")
             )
+            is RawCanC207Decoder.Reading.VinFragment -> vinAccumulator.onFragment(reading.index, reading.text)
+                ?.let { obs ->
+                    state.copy(
+                        vinMasked = VehicleSignal.valid(obs.masked, tag, now, RawCanC207Decoder.DECODER_VERSION),
+                        vinMatchesHistory = VehicleSignal.valid(obs.matchesHistory, tag, now, RawCanC207Decoder.DECODER_VERSION)
+                    )
+                } ?: state
         }
         // Driver front window comes from two frames (0x0002.b3, 0x03d1); the
         // driver rear window has no dedicated bit and is derived: rear open

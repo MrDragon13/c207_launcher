@@ -485,7 +485,12 @@ class BoardJournalOverlay(
     private fun renderOverview(s: JournalSummarySnapshot) {
         val row1 = hRow()
         row1.addView(kpiCard("ПРОБЕГ В ЖУРНАЛЕ", String.format(Locale.US, "%.1f км", s.totalDistanceKm), "${s.tripCount} поездок · ср. ${String.format(Locale.US, "%.1f км", s.avgTripKm)}", strong = true))
-        row1.addView(kpiCard("СРЕДНИЙ РАСХОД", s.avgL100?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—", s.costPerKm?.let { String.format(Locale.US, "Учтено %.1f ₽/км", it) } ?: "Накопление данных"))
+        val costSubtitle = when {
+            s.costPerKm != null -> String.format(Locale.US, "Эксплуатация %.1f ₽/км", s.costPerKm)
+            s.allStats.operatingCost > 0f -> "Учтённые расходы"
+            else -> "Накопление данных"
+        }
+        row1.addView(kpiCard("СРЕДНИЙ РАСХОД", s.avgL100?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—", costSubtitle))
         row1.addView(kpiCard("АКБ · ПРОГНОЗ 0 °C", s.battery.projected0cCrankV?.let { String.format(Locale.US, "%.2f В", it) } ?: "—", s.battery.warning ?: "Накопление данных", valueColor = if (s.battery.warning != null) statusWarn else textPrimary))
         val oilTracked = s.serviceItems.any { it.useAssyst && it.lastDateMs != null }
         row1.addView(kpiCard("МАСЛО · ОЦЕНКА", if (oilTracked) String.format(Locale.US, "×%.2f", s.assystOilFactor) else "—", if (oilTracked) "Расчётный коэффициент износа" else "Укажите последнее ТО", last = true))
@@ -516,10 +521,15 @@ class BoardJournalOverlay(
 
         val costs = sectionCard("Учтённые расходы на автомобиль")
         listOf("30 дней" to s.monthStats, "365 дней" to s.yearStats, "Вся история" to s.allStats).forEach { (period, stats) ->
+            val mileage = stats.mileageKm?.let { String.format(Locale.US, "%.0f км", it) } ?: "пробег за период не учтён"
+            val perKm = stats.costPerKm?.let { String.format(Locale.US, " · %.1f ₽/км", it) } ?: ""
             costs.addView(bodyText(String.format(Locale.US,
-                "%s · %.0f км · топливо %.0f ₽ · ТО %.0f ₽ · прочее %.0f ₽ · всего %.0f ₽%s",
-                period, stats.distanceKm, stats.fuelCost, stats.serviceCost, stats.otherCost, stats.totalCost,
-                stats.costPerKm?.let { String.format(Locale.US, " · %.1f ₽/км", it) } ?: "")))
+                "%s · %s · топливо %.0f ₽ · ТО %.0f ₽ · прочее %.0f ₽ · эксплуатация %.0f ₽%s",
+                period, mileage, stats.fuelCost, stats.serviceCost, stats.otherCost, stats.operatingCost, perKm)))
+            if (stats.purchaseCost > 0f) {
+                costs.addView(bodyText(String.format(Locale.US,
+                    "%s · покупка (разово, в ₽/км не входит): %.0f ₽", period, stats.purchaseCost)))
+            }
         }
         contentContainer.addView(costs)
 

@@ -172,6 +172,13 @@ object RawCanC207Decoder {
 
         /** 0x041f (CAN1, ~1 Hz): b5 bit 7 (0x80) = brake pedal pressed (0x10 → 0x90). Confirmed by Antigravity capture. */
         data class BrakePedalCan1(val pressed: Boolean) : Reading
+
+        /**
+         * 0x0204 (CAN1, ~1 Hz): VIN split into 3 multiplexed ASCII frames, `b0` = 0/1/2 →
+         * 7/7/3 characters in `b1..b7` (`0xFF` padding). The full VIN must never be logged
+         * or shown; [VinAccumulator] reduces it to `WDD…last6` plus a history match flag.
+         */
+        data class VinFragment(val index: Int, val text: String) : Reading
     }
 
     private const val MPH_BIT_TO_KMH = 0.0375f * 1.609344f
@@ -401,6 +408,23 @@ object RawCanC207Decoder {
             0x041f -> if (data.size >= 6) {
                 Reading.BrakePedalCan1(pressed = (b(5) and 0x80) != 0)
             } else null
+
+            0x204 -> {
+                val index = b(0)
+                if (data.size < 8 || index !in 0..2) null
+                else {
+                    val chars = StringBuilder(7)
+                    var valid = true
+                    for (i in 1..7) {
+                        val c = b(i)
+                        if (c == 0xFF || c == 0x00) break
+                        if (c !in 0x20..0x7E) { valid = false; break }
+                        chars.append(c.toChar())
+                    }
+                    val expected = if (index == 2) 3 else 7
+                    if (!valid || chars.length != expected) null else Reading.VinFragment(index, chars.toString())
+                }
+            }
 
             0x10c -> if (data.size >= 2) {
                 val liters = b(1)
