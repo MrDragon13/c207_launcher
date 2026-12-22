@@ -25,10 +25,11 @@ internal interface AutostartScheduler {
 /**
  * Pure orchestration state machine for music autostart.
  *
- * One attempt runs per launcher activation (rearmed only by [onAccSleepStarted]).
- * The flow is: start delay -> hidden launch (or resume existing paused session) ->
- * wait for the session -> play() -> wait for PLAYING, with one background-play
- * fallback if the session never appears. All guards are re-checked at fire time.
+ * One attempt runs per launcher activation, rearmed by [onAccSleepStarted] or after a
+ * mid-wait abort caused by a transient guard failure. The flow is: start delay -> hidden
+ * launch (or resume existing paused session) -> wait for the session -> play() -> wait for
+ * PLAYING, with one background-play fallback if the session never appears. All guards are
+ * re-checked at fire time.
  */
 internal class MusicAutostartController(
     private val settingsEnabled: () -> Boolean,
@@ -51,7 +52,6 @@ internal class MusicAutostartController(
     private var sessionPollsLeft = 0
     private var playPollsLeft = 0
     private var fallbackPlayed = false
-    private var accSleepActive = false
     private var pendingKind = PENDING_NONE
     private var lastOutcome = "idle"
 
@@ -65,10 +65,6 @@ internal class MusicAutostartController(
     }
 
     fun onAccSleepStarted() {
-        // Edge-triggered: repeated signals for the same sleep must not overwrite
-        // the recorded sleep start (the policy stores it unconditionally).
-        if (accSleepActive) return
-        accSleepActive = true
         policy.onAccSleepStarted()
         scheduler.cancelAll()
         startScheduled = false
@@ -141,7 +137,6 @@ internal class MusicAutostartController(
         if (attemptInFlightOrDone) return
         attemptInFlightOrDone = true
         inFlight = true
-        accSleepActive = false
         fallbackPlayed = false
 
         if (!session.isListenerGranted()) {
@@ -267,6 +262,7 @@ internal class MusicAutostartController(
         log("aborted")
         lastOutcome = "aborted"
         inFlight = false
+        attemptInFlightOrDone = false
         pendingKind = PENDING_NONE
         sessionPollsLeft = 0
         playPollsLeft = 0

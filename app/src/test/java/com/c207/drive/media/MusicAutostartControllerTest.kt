@@ -479,28 +479,44 @@ class MusicAutostartControllerTest {
     }
 
     @Test
-    fun `repeated acc sleep signal records sleep start only once per transition`() {
+    fun `acc sleep after skipped wake attempt records new sleep start and cancels pending timer`() {
         val h = Harness()
-        val t0 = h.wallMs
 
-        h.controller.onAccSleepStarted()
-        assertEquals(t0, h.store.value.accSleepStartedAtMs)
-        assertEquals(1, h.warm.released)
-
-        h.wallMs += 60_000L
-        h.controller.onAccSleepStarted()
-        assertEquals(t0, h.store.value.accSleepStartedAtMs)
-        assertEquals(1, h.warm.released)
-
-        h.session.active = TARGET_PACKAGE
-        h.session.playing = true
-        h.controller.onLauncherReady()
-        h.scheduler.runNext()
-
-        h.wallMs += 5_000L
+        // Sleep #1.
         h.controller.onAccSleepStarted()
         assertEquals(h.wallMs, h.store.value.accSleepStartedAtMs)
+        assertEquals(1, h.warm.released)
+
+        // Wake, but the delayed attempt fires while the guard is closed: it must not consume
+        // the activation.
+        h.wallMs += 30_000L
+        h.canAttempt = false
+        h.controller.onLauncherReady()
+        assertEquals(10L, h.scheduler.pending?.first)
+        h.scheduler.runNext()
+        assertTrue(h.warm.launched.isEmpty())
+        assertNull(h.scheduler.pending)
+
+        // Sleep #2 after another launcher-ready: must overwrite the sleep start, cancel the
+        // pending timer and release the warm display again.
+        h.controller.onLauncherReady()
+        assertEquals(10L, h.scheduler.pending?.first)
+        h.wallMs += 60_000L
+        val secondSleepAt = h.wallMs
+        h.controller.onAccSleepStarted()
+        assertEquals(secondSleepAt, h.store.value.accSleepStartedAtMs)
         assertEquals(2, h.warm.released)
+        assertNull(h.scheduler.pending)
+        assertEquals(2, h.logs.count { it == "acc_sleep" })
+
+        // A later wake with the guard open launches normally.
+        h.canAttempt = true
+        h.wallMs += 5_000L
+        h.controller.onLauncherReady()
+        assertEquals(10L, h.scheduler.pending?.first)
+        h.scheduler.runNext()
+        assertEquals(listOf(TARGET_PACKAGE), h.warm.launched)
+        assertNotNull(h.scheduler.pending)
     }
 
     @Test
@@ -627,7 +643,7 @@ class MusicAutostartControllerTest {
     }
 
     @Test
-    fun `mid attempt guard failure aborts without scheduling further`() {
+    fun `mid attempt guard failure aborts and re-arms for retry`() {
         val h = Harness()
 
         h.controller.onLauncherReady()
@@ -640,13 +656,18 @@ class MusicAutostartControllerTest {
         assertNull(h.scheduler.pending)
         assertTrue(h.logs.contains("aborted"))
         assertTrue(h.controller.diagnosticsSummary().contains("last=aborted"))
+        assertTrue(h.controller.diagnosticsSummary().contains("attempt=idle"))
         assertEquals(0, h.session.playCalls)
         assertEquals(0, h.session.backgroundPlayCalls)
 
         h.canAttempt = true
         h.controller.onLauncherReady()
-        assertNull(h.scheduler.pending)
+        assertEquals(10L, h.scheduler.pending?.first)
+        h.scheduler.runNext()
+        assertEquals(2, h.warm.launched.size)
+        assertNotNull(h.scheduler.pending)
 
+        // Play-wait abort also re-arms and resumes the existing session.
         val p = Harness()
         p.session.active = TARGET_PACKAGE
         p.controller.onLauncherReady()
@@ -657,6 +678,33 @@ class MusicAutostartControllerTest {
         assertNull(p.scheduler.pending)
         assertTrue(p.logs.contains("aborted"))
         assertEquals(1, p.session.playCalls)
+
+        p.enabled = true
+        p.controller.onLauncherReady()
+        assertEquals(10L, p.scheduler.pending?.first)
+        p.scheduler.runNext()
+        assertTrue(p.warm.launched.isEmpty())
+        assertEquals(2, p.session.playCalls)
+        assertNotNull(p.scheduler.pending)
+    }
+
+    @Test
+    fun `session appearing already playing during wait finishes with playing`() {
+        val h = Harness()
+
+        h.controller.onLauncherReady()
+        h.scheduler.runNext()
+        assertEquals(listOf(TARGET_PACKAGE), h.warm.launched)
+        assertNotNull(h.scheduler.pending)
+
+        h.session.active = TARGET_PACKAGE
+        h.session.playing = true
+        h.scheduler.runNext()
+
+        assertNull(h.scheduler.pending)
+        assertEquals(0, h.session.playCalls)
+        assertTrue(h.logs.contains("playing"))
+        assertTrue(h.controller.diagnosticsSummary().contains("last=playing"))
     }
 
     @Test
