@@ -5,7 +5,8 @@
 **База фазы (до Task 1):** `83db997` (v5.23 owner oil-date repair; 37 suites / 173 tests)
 **База Task 14:** `ae4cbe6f1c1a60ead075abe3d61666d247d5ec01` (refactor: group root-package files into feature packages)
 **Коммит документации и логов:** `3ae9b83` (docs: commit canonical project logs and architecture overview)
-**Финальный коммит:** HEAD — `chore: v5.24 foundation build script and verification results` (родитель `3ae9b83`)
+**Финальный коммит Task 14:** `2a2f390` (chore: v5.24 foundation build script and verification results); докфикс `3a40bf1`
+**Финальная фикс-волна после whole-branch ревью:** `8b0ba2a`, `48831b5`, `54c1753` (2 Important исправлены, scoped re-review чистый; APK пересобран, отчёт обновлён)
 **Спецификация:** `docs/superpowers/specs/2026-12-22-foundation-burndown-design.md`
 **Архитектура:** `docs/ARCHITECTURE.md`
 
@@ -30,7 +31,11 @@
 | `1a824d3` | 12 | chore: remove unused legacy navigation/telemetry helpers |
 | `ae4cbe6` | 13 | refactor: group root-package files into feature packages |
 | `3ae9b83` | 14 | docs: commit canonical project logs and architecture overview |
-| HEAD | 14 | chore: v5.24 foundation build script and verification results |
+| `2a2f390` | 14 | chore: v5.24 foundation build script and verification results |
+| `3a40bf1` | 14 (fix round 1) | docs: correct steering-threshold tab location in architecture |
+| `8b0ba2a` | final fix wave 1 | fix(telemetry): emit HUD updates on fuel range expiry and restore |
+| `48831b5` | final fix wave 2 | fix(journal): limit boot-delay flag to the first trip after boot |
+| `54c1753` | final fix wave 2 (follow-up) | fix(journal): show boot-delay note from the displayed trip flag |
 
 ---
 
@@ -72,20 +77,23 @@ gradle --offline clean testDebugUnitTest assembleDebug
 
 | Метрика | База (до Task 1) | Итог v5.24 |
 |---|---|---|
-| Suites | 37 | **48** |
-| Tests | 173 | **257** |
+| Suites | 37 | **49** |
+| Tests | 173 | **261** |
 | Failures / Errors / Skipped | 0 / 0 / 0 | **0 / 0 / 0** |
 
 Итог получен суммированием `app/build/test-results/testDebugUnitTest/TEST-*.xml` после чистого
-прогона (`clean` + `--offline`). Прирост: +11 suites, +84 теста.
+прогона (`clean` + `--offline`) и перепроверен после финальной фикс-волны (`54c1753`, 49 suites /
+261 tests / 0 failures / 0 errors / 0 skipped). Прирост: +12 suites, +88 тестов, в том числе
+фикс-волна: `BootStartGateTest` (3 теста) и второй тест в `TelemetryControllerFreshnessTest`.
+Итоговый APK пересобран скриптом уже с этими исправлениями (§4).
 
-Robolectric-тесты (3 suites / 9 тестов, все зелёные offline):
+Robolectric-тесты (3 suites / 10 тестов, все зелёные offline):
 
 | Suite | Тестов | Что покрывает |
 |---|---|---|
 | `journal/BoardJournalDbRobolectricTest` | 5 | round-trip поездки; миграция v4→v5 и флаг `started_after_boot_delay`; восстановление v4-бэкапа с дефолтом `false`; сид только точных сервисных элементов; decoy-элемент с подстрокой «Моторное масло» |
 | `TelemetryControllerObservedTest` | 3 | `0x045` stale→fresh переход; `0x10c` не влияет на свежесть поворотников; `suspended` не отмечает свежесть |
-| `TelemetryControllerFreshnessTest` | 1 | истечение свежести топлива (`FUEL_FRESH_MS = 30_000L`) |
+| `TelemetryControllerFreshnessTest` | 2 | истечение свежести топлива (`FUEL_FRESH_MS = 30_000L`); emit в HUD при истечении оценки и её восстановлении по steady-наблюдению |
 
 ### Итог Robolectric-спайка
 
@@ -115,8 +123,8 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
 | Параметр | Значение |
 |---|---|
 | Путь | `D:\GT7\C207Drive\E-Coupe-v5.24-foundation-platform.apk` (корень репозитория, gitignored `*.apk`) |
-| Размер | **38 505 040 байт** |
-| SHA-256 APK | `7a4f923f4ab47b2bb24a250f357100d23549b8c5532d3117fd95f5004959cf04` |
+| Размер | **38 509 136 байт** (пересобран после финальной фикс-волны `54c1753`; первый прогон Task 14 — 38 505 040 байт) |
+| SHA-256 APK | `ab0df760a76de1be2c43ca2a56a90921cec46495015b9a7f576e714f06e4444e` (первый прогон Task 14 — `7a4f923f4ab47b2bb24a250f357100d23549b8c5532d3117fd95f5004959cf04`) |
 | Сертификат подписанта SHA-256 | `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8` (совпадает с эталоном ГУ) |
 | Сертификат DN | `EMAILADDRESS=android@android.com, CN=Android, OU=Android, O=Android, L=Mountain View, ST=California, C=US` |
 | versionName / versionCode | `5.24` / `2` |
@@ -137,6 +145,11 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
 2400×896, 300 dpi, x86_64; ускорение WHPX), загрузился с первой попытки
 (`sys.boot_completed = 1`). Все команды выполнялись только к `-s emulator-5554`; постороннее
 устройство `192.168.1.92:5555` не затрагивалось.
+
+После финальной фикс-волны пересобранный APK (`ab0df760…`) установлен на тот же `emulator-5554`
+повторно: `adb install -r` → **Success**; `am force-stop` + `am start -W` → `LaunchState: COLD`,
+`TotalTime: 954 ms`, `pidof = 4723`, `logcat -d -b crash` пуст, `FATAL EXCEPTION|AndroidRuntime`
+в main нет, `versionName=5.24`, `versionCode=2`.
 
 | Шаг | Команда / действие | Результат |
 |---|---|---|
@@ -195,6 +208,19 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
 
 ## 6. Отклонения, ограничения и примечания
 
+- **Финальная фикс-волна после whole-branch ревью.** Финальное ревью (`8cda715..3a40bf1`) дало
+  вердикт «With fixes» с 2 Important: (1) истечение свежести топлива очищало репозиторий, но не
+  обновляло HUD; (2) sticky-решение `BootStartDetector` переразмечало `startedAfterBootDelay = true`
+  у следующих поездок в той же ACC-сессии. Исправлено: `8b0ba2a` (emit в HUD на переходе оценки при
+  истечении/восстановлении; `TelemetryControllerFreshnessTest` — 2 теста) и `48831b5` + `54c1753`
+  (`BootStartGate`: одноразовая отметка + перевзвод на OFF/ACC, `BootStartGateTest` — 3 теста;
+  заметка в `BoardJournalOverlay` читает флаг показываемой поездки). Scoped re-review фикс-волны:
+  все находки ADDRESSED, новых Critical/Important нет. Полный прогон после фиксов: 49 suites /
+  261 tests / 0 failures.
+- **Откат на v5.23 при БД v5.** Открытие `c207_journal.db` версии 5 сборкой v5.23 (DB v4) приведёт к
+  `SQLiteOpenHelper` onDowngrade-исключению; журнал в этой сборке будет недоступен до очистки данных
+  приложения или повторной установки v5.24. Осознанно: `versionCode = 2` сохранён по требованию
+  владельца для отката установки; поведение унаследовано от прежних повышений `DB_VERSION`.
 - **Расположение кнопки порога руля.** В плане/задаче указано «Настройки → Оформление», но Task 10
   разместил `btnSteeringThreshold` рядом с `btnToggleWheelArtwork` в `settingsPageCar` — это вкладка
   **«Автомобиль»**. Кнопка работает и проверена там (15° → 20° → … → 15°); скриншоты обеих вкладок
