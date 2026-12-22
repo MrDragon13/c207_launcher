@@ -93,6 +93,8 @@ internal data class VehicleAppearance(
             passenger = status.passengerDoorOpen == true,
             trunk = status.trunkOpen == true,
             hood = status.hoodOpen == true,
+            mirrorsFolded = status.mirrorsFolded == true,
+            brake = status.brakeActive == true,
             reverse = status.gearLabel == "R" && status.ignitionState != "OFF",
             rearFog = status.rearFogOn == true,
             steering = if (showSteering) steeringStep(status.steeringAngleDeg, previousSteering, steeringThresholdDeg) else 0

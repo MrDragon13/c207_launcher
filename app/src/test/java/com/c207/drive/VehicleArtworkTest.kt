@@ -53,4 +53,14 @@ class VehicleArtworkTest {
         assertEquals(listOf("brake_reverse"), layers)
         assertFalse(VehicleAppearance().layers(true).contains("low"))
     }
+
+    @Test fun `from fills folded mirrors and brake lights into appearance layers`() {
+        val status = VehicleStatus(speed = null, speedFromGps = false, rpm = null, mirrorsFolded = true, brakeActive = true)
+        val appearance = VehicleAppearance.from(status)
+        assertTrue(appearance.mirrorsFolded); assertTrue(appearance.brake)
+        val side = appearance.layers(false)
+        assertTrue("mirrors_folded" in side); assertTrue("brake" in side)
+        assertTrue("mirrors_folded" in VehicleAppearance(mirrorsFolded = true).layers(true))
+        assertFalse("mirrors_folded" in VehicleAppearance(mirrorsFolded = true, driver = true).layers(true))
+    }
 }

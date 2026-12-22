@@ -377,6 +377,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleAccent: Button
     private lateinit var btnToggleSpeedSource: Button
     private lateinit var btnToggleWheelArtwork: Button
+    private lateinit var btnSteeringThreshold: Button
     private lateinit var btnBlinkerSpeed: Button
     private lateinit var btnToggleWindowHost: Button
     private lateinit var btnToggleVdDpi: Button
@@ -1128,6 +1129,7 @@ class MainActivity : AppCompatActivity() {
         btnToggleAccent = findViewById(R.id.btnToggleAccent)
         btnToggleSpeedSource = findViewById(R.id.btnToggleSpeedSource)
         btnToggleWheelArtwork = findViewById(R.id.btnToggleWheelArtwork)
+        btnSteeringThreshold = findViewById(R.id.btnSteeringThreshold)
         btnBlinkerSpeed = findViewById(R.id.btnBlinkerSpeed)
         btnToggleWindowHost = findViewById(R.id.btnToggleWindowHost)
         btnToggleVdDpi = findViewById(R.id.btnToggleVdDpi)
@@ -2313,15 +2315,11 @@ class MainActivity : AppCompatActivity() {
             settingsStore.save(settings)
             applyThemeAndLabels()
         }
-        btnToggleWheelArtwork.setOnLongClickListener {
-            val steps = listOf(10, 15, 20, 25, 30, 45)
-            val cur = steps.indexOf(settings.steeringThresholdDeg)
-            val next = steps[(cur + 1) % steps.size]
+        btnSteeringThreshold.setOnClickListener {
+            val next = SteeringThresholdSteps.next(settings.steeringThresholdDeg)
             settings = settings.copy(steeringThresholdDeg = next)
             settingsStore.save(settings)
             applyThemeAndLabels()
-            android.widget.Toast.makeText(this, "Порог поворота колёс: ${next}°", android.widget.Toast.LENGTH_SHORT).show()
-            true
         }
         btnBlinkerSpeed.setOnClickListener {
             val steps = listOf(500, 333, 250, 200, 700)
@@ -4082,6 +4080,7 @@ class MainActivity : AppCompatActivity() {
             val hz = 500f / settings.blinkerHalfPeriodMs.coerceAtLeast(1)
             btnBlinkerSpeed.text = "Поворотники: %.1f Гц (%d мс)".format(hz, settings.blinkerHalfPeriodMs)
         }
+        if (::btnSteeringThreshold.isInitialized) btnSteeringThreshold.text = "Порог поворота руля: ${settings.steeringThresholdDeg}°"
         renderBlinker()
         updateTopBarHeightLabel()
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)

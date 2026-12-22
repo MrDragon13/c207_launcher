@@ -86,6 +86,12 @@ data class DriveSettings(
     }
 }
 
+/** Selectable steering-angle thresholds; [next] cycles through [STEPS] and wraps. */
+object SteeringThresholdSteps {
+    val STEPS: List<Int> = listOf(10, 15, 20, 25, 30, 45)
+    fun next(currentDeg: Int): Int = STEPS[(STEPS.indexOf(currentDeg) + 1) % STEPS.size]
+}
+
 object DriveSettingsCodec {
     private const val REMOVED_DRIVE_PRESET = "drive_80_20"
 

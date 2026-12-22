@@ -199,4 +199,11 @@ class DriveSettingsTest {
         val clamped = DriveSettingsCodec.fromJson("""{"vdDpi":999}""")
         assertEquals(300, clamped.vdDpi)
     }
+
+    @Test fun `steering threshold steps cycle and wrap`() {
+        assertEquals(15, SteeringThresholdSteps.next(10))
+        assertEquals(45, SteeringThresholdSteps.next(30))
+        assertEquals(10, SteeringThresholdSteps.next(45))
+        assertEquals(10, SteeringThresholdSteps.next(99))
+    }
 }

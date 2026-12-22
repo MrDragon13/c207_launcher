@@ -521,6 +521,19 @@
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnSteeringThreshold"
+                    android:layout_width="0dp"
+                    android:layout_height="82px"
+                    android:layout_marginStart="14px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="Порог поворота руля"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <LinearLayout
