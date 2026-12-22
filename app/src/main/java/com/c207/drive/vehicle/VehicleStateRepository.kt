@@ -1,10 +1,10 @@
 package com.c207.drive.vehicle
 
-import com.c207.drive.SpeedSource
 import com.c207.drive.core.model.SignalQuality
 import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.journal.OwnerHistorySeed
+import com.c207.drive.settings.SpeedSource
 
 sealed interface CanReading {
     data class Dashboard(val speedKmh: Int?, val rpm: Int?, val outsideTempC: Float?,

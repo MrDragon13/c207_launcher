@@ -1,7 +1,7 @@
 package com.c207.drive.vehicle
 
-import com.c207.drive.SpeedSource
 import com.c207.drive.core.model.SignalQuality
+import com.c207.drive.settings.SpeedSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -1,6 +1,6 @@
 package com.c207.drive.system
 
-import com.c207.drive.DriveSettings
+import com.c207.drive.settings.DriveSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,7 +18,7 @@ class SettingsBackupTest {
             wifiAdbAutoStart = true,
             thirdPartyMediaBroadcast = true,
             customPrimaryPercent = 65,
-            fullCatalogTab = com.c207.drive.FullCatalogTab.ALPHA,
+            fullCatalogTab = com.c207.drive.settings.FullCatalogTab.ALPHA,
             favoritePackages = (1..9).map { "com.example.app" + it }
         )
         val exported = SettingsBackup.exportToFile(original, tmp)

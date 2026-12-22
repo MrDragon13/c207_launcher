@@ -1,7 +1,5 @@
 package com.c207.drive.media
 
-import com.c207.drive.MediaSessionMapper
-
 /**
  * Pure state machine for waking background music through one acknowledged path.
  *

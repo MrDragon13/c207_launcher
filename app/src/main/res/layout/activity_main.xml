@@ -387,7 +387,7 @@
                     android:layout_height="268px"
                     android:layout_marginTop="6px">
 
-                    <com.c207.drive.CarRenderView android:tag="cockpit:carWidget|"
+                    <com.c207.drive.ui.art.CarRenderView android:tag="cockpit:carWidget|"
                         android:id="@+id/ivZone3Car"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"

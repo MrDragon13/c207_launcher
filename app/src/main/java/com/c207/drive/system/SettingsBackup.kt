@@ -5,17 +5,17 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
-import com.c207.drive.AccentTheme
-import com.c207.drive.CockpitAppearance
-import com.c207.drive.CockpitTheme
-import com.c207.drive.DriveSettings
-import com.c207.drive.DriveSettingsCodec
-import com.c207.drive.SpeedSource
-import com.c207.drive.StartupMode
-import com.c207.drive.WindowHostMode
 import com.c207.drive.core.model.BuiltInProfiles
 import com.c207.drive.core.model.SceneContent
+import com.c207.drive.settings.AccentTheme
+import com.c207.drive.settings.DriveSettings
+import com.c207.drive.settings.DriveSettingsCodec
+import com.c207.drive.settings.SpeedSource
+import com.c207.drive.settings.StartupMode
+import com.c207.drive.settings.WindowHostMode
 import com.c207.drive.shell.v3.MotionMode
+import com.c207.drive.ui.theme.CockpitAppearance
+import com.c207.drive.ui.theme.CockpitTheme
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -301,8 +301,8 @@ object SettingsBackup {
             // Security invariant: never enable remote debugging from an imported backup.
             wifiAdbAutoStart = false,
             preferredWifiAutoConnect = reqBool("preferredWifiAutoConnect") ?: fallback.preferredWifiAutoConnect,
-            catalogSort = reqEnumName("catalogSort", com.c207.drive.AppSort.values())?.let(com.c207.drive.AppSort::valueOf) ?: fallback.catalogSort,
-            fullCatalogTab = reqEnumName("fullCatalogTab", com.c207.drive.FullCatalogTab.values())?.let(com.c207.drive.FullCatalogTab::valueOf) ?: fallback.fullCatalogTab,
+            catalogSort = reqEnumName("catalogSort", com.c207.drive.catalog.AppSort.values())?.let(com.c207.drive.catalog.AppSort::valueOf) ?: fallback.catalogSort,
+            fullCatalogTab = reqEnumName("fullCatalogTab", com.c207.drive.settings.FullCatalogTab.values())?.let(com.c207.drive.settings.FullCatalogTab::valueOf) ?: fallback.fullCatalogTab,
             favoritePackages = reqString("favoritePackages")?.split(',')?.filter(String::isNotBlank)?.distinct()?.also { packages -> packages.forEach { validatePackage("favoritePackages", it) } } ?: fallback.favoritePackages,
             thirdPartyMediaBroadcast = reqBool("thirdPartyMediaBroadcast") ?: fallback.thirdPartyMediaBroadcast,
             artworkTransitionMs = reqInt("artworkTransitionMs")?.also { ms ->

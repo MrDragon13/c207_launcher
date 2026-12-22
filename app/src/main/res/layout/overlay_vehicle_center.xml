@@ -127,7 +127,7 @@
             android:orientation="vertical"
             android:paddingEnd="8px">
 
-            <com.c207.drive.CarRenderView
+            <com.c207.drive.ui.art.CarRenderView
                 android:id="@+id/vehicleHeroCar"
                 android:tag="cockpit:car|"
                 android:layout_width="match_parent"

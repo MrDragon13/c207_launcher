@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.c207.drive.ScenePickerLayout android:tag="cockpit:sceneMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
+<com.c207.drive.ui.panels.ScenePickerLayout android:tag="cockpit:sceneMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/scenePickerPanel"
     android:layout_width="560px"
     android:layout_height="wrap_content"
@@ -219,4 +219,4 @@
             android:textSize="14sp" />
     </LinearLayout>
 
-</com.c207.drive.ScenePickerLayout>
+</com.c207.drive.ui.panels.ScenePickerLayout>

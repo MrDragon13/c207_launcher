@@ -1,6 +1,5 @@
 package com.c207.drive.media
 
-import com.c207.drive.MediaSessionMapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

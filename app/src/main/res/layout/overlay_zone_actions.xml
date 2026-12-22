@@ -87,7 +87,7 @@
         android:textSize="13sp"
         android:visibility="gone" />
 
-    <com.c207.drive.AdaptivePaneLayout android:tag="cockpit:actionPair|"
+    <com.c207.drive.ui.panels.AdaptivePaneLayout android:tag="cockpit:actionPair|"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
@@ -118,5 +118,5 @@
             android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:visibility="gone" />
-    </com.c207.drive.AdaptivePaneLayout>
+    </com.c207.drive.ui.panels.AdaptivePaneLayout>
 </LinearLayout>

@@ -9,8 +9,6 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.Trace
-import com.c207.drive.TaskGeometryResolver
-import com.c207.drive.TaskSummary
 import com.c207.drive.shell.v3.ObservedVisibility
 
 class FreeformTaskController : AppTaskController {

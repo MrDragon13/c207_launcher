@@ -1,5 +1,7 @@
 package com.c207.drive
 
+import com.c207.drive.settings.SpeedSource
+import com.c207.drive.telemetry.TelemetryController
 import com.c207.drive.vehicle.RawCanC207Decoder
 import com.c207.drive.vehicle.VehicleStateRepository
 import org.junit.Assert.assertFalse
