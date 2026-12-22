@@ -60,6 +60,24 @@ class MusicAutostartPolicyTest {
         assertEquals(0L, store.value.accSleepStartedAtMs)
     }
 
+    @Test fun `boot count read failure preserves manual pause latch`() {
+        assertTrue(policy.onLauncherReady(7))
+        policy.onUserPaused()
+        val savesBefore = store.saves
+
+        assertFalse(policy.onLauncherReady(-1))
+        assertTrue(store.value.manualPause)
+        assertEquals(7, store.value.bootCount)
+        assertEquals(savesBefore, store.saves)
+    }
+
+    @Test fun `boot count read failure with fresh state keeps unknown boot and allows autostart`() {
+        assertTrue(policy.onLauncherReady(-1))
+        assertEquals(-1, store.value.bootCount)
+        assertFalse(store.value.manualPause)
+        assertEquals(0, store.saves)
+    }
+
     @Test fun `cold boot clears manual pause regardless of idle time`() {
         assertTrue(policy.onLauncherReady(7))
         policy.onUserPaused()

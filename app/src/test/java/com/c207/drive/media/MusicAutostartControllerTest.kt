@@ -449,6 +449,36 @@ class MusicAutostartControllerTest {
     }
 
     @Test
+    fun `acc sleep during fallback wait cancels fallback and prevents late play`() {
+        val h = Harness()
+        h.session.active = null
+
+        h.controller.onLauncherReady()
+        h.scheduler.runNext()
+        repeat(3) { h.scheduler.runNext() }
+        assertEquals(1, h.session.backgroundPlayCalls)
+        assertTrue(h.logs.contains("session_timeout_fallback"))
+        assertNotNull(h.scheduler.pending)
+        assertEquals(0, h.warm.released)
+
+        h.controller.onAccSleepStarted()
+
+        assertEquals(1, h.warm.released)
+        assertNull(h.scheduler.pending)
+        assertEquals(0, h.session.playCalls)
+        assertEquals(1, h.session.backgroundPlayCalls)
+        assertTrue(h.logs.contains("acc_sleep"))
+        assertTrue(h.controller.diagnosticsSummary().contains("last=acc_sleep"))
+        assertTrue(h.controller.diagnosticsSummary().contains("pending=none"))
+
+        // A session appearing afterwards must not receive a late fallback play().
+        h.session.active = TARGET_PACKAGE
+        h.session.playing = false
+        assertNull(h.scheduler.pending)
+        assertEquals(0, h.session.playCalls)
+    }
+
+    @Test
     fun `acc sleep during start delay and play wait cancels pending work`() {
         val duringDelay = Harness()
         duringDelay.controller.onLauncherReady()

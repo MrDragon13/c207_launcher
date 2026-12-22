@@ -31,8 +31,11 @@ internal class MusicAutostartPolicy(
     fun onLauncherReady(bootCount: Int): Boolean {
         val cur = store.load()
         val now = clockMs()
+        // A negative boot count means the read failed; keep the stored value so a
+        // transient failure never looks like a new boot and clears the manual-pause latch.
+        val effectiveBootCount = if (bootCount >= 0) bootCount else cur.bootCount
         val next: MusicAutostartState = when {
-            cur.bootCount != bootCount -> MusicAutostartState(bootCount = bootCount)
+            cur.bootCount != effectiveBootCount -> MusicAutostartState(bootCount = effectiveBootCount)
             cur.manualPause && cur.accSleepStartedAtMs > 0L && now - cur.accSleepStartedAtMs >= idleResetMs ->
                 cur.copy(manualPause = false, accSleepStartedAtMs = 0L)
             cur.accSleepStartedAtMs != 0L -> cur.copy(accSleepStartedAtMs = 0L)

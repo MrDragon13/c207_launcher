@@ -49,6 +49,7 @@ import com.c207.drive.core.model.SceneContent
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.core.model.WorkspaceProfile
 import com.c207.drive.core.model.WorkspaceValidator
+import com.c207.drive.media.AccSleepSessionGate
 import com.c207.drive.media.AutostartScheduler
 import com.c207.drive.media.MediaSessionController
 import com.c207.drive.media.MediaUiState
@@ -138,6 +139,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var warmMusicHost: WarmMusicDisplayHost
     private lateinit var musicAutostart: MusicAutostartController
     private lateinit var eventBridge: EventCenterBridge
+    private val accSleepStartGate = AccSleepSessionGate()
     private val updateFilePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) verifyAndInstallSelectedApk(uri)
     }
@@ -491,6 +493,7 @@ class MainActivity : AppCompatActivity() {
             onKnobRotateKey = ::handleKnobRotateKey,
             onTouchInteraction = ::clearKnobFocusVisuals)
         oemGate = OemActionGate(this)
+        accSleepStartGate.sync(oemGate.accSleeping() == true)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
         bindViews()
@@ -667,7 +670,7 @@ class MainActivity : AppCompatActivity() {
         mediaController.start()
         eventBridge.start()
         iEventServiceBridge.start()
-        oemGate.accSleeping()?.let { cockpitStore.dispatch(ShellEvent.AccSleepChanged(it)) }
+        syncOemAccSleeping()
         telemetryController.start(accSleeping = cockpitStore.state.accSleeping)
         telemetryRunning = true
         if (!cockpitStore.state.accSleeping) mcuLogObserver.start()
@@ -720,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         cockpitStarted = true
         displayManager.registerDisplayListener(displayListener, snapBackHandler)
         refreshCockpitDisplayState()
-        oemGate.accSleeping()?.let { cockpitStore.dispatch(ShellEvent.AccSleepChanged(it)) }
+        syncOemAccSleeping()
         refreshComandDisplayOwnership()
         eventBridge.refreshCallStatus()
         if (waitingForDisplayReturn || cockpitStore.state.windowChangesSuspended) {
@@ -737,6 +740,12 @@ class MainActivity : AppCompatActivity() {
         syncZoneFrames()
     }
 
+    private fun syncOemAccSleeping() {
+        val sleeping = oemGate.accSleeping() ?: return
+        accSleepStartGate.sync(sleeping)
+        cockpitStore.dispatch(ShellEvent.AccSleepChanged(sleeping))
+    }
+
     private fun applySystemPriority(previous: ShellStateV3?, state: ShellStateV3) {
         if (::telemetryController.isInitialized && state.accSleeping != previous?.accSleeping) {
             gearObservationGeneration++
@@ -747,15 +756,10 @@ class MainActivity : AppCompatActivity() {
                 if (state.accSleeping) mcuLogObserver.stop() else mcuLogObserver.start()
                 iEventServiceBridge.setCanGatherStreamEnabled(!state.accSleeping)
             }
-            if (::musicAutostart.isInitialized) {
-                if (state.accSleeping) {
-                    // Only an observed false->true edge records the sleep start; a first
-                    // emission with accSleeping already true (activity recreated mid-sleep)
-                    // must not overwrite the persisted sleep timestamp and restart the window.
-                    if (previous?.accSleeping == false) musicAutostart.onAccSleepStarted()
-                } else {
-                    musicAutostart.onLauncherReady()
-                }
+            // Sleep starts are recorded only by AccSleepSessionGate from observed OEM
+            // broadcasts, not from startup state reconciliation.
+            if (::musicAutostart.isInitialized && !state.accSleeping) {
+                musicAutostart.onLauncherReady()
             }
         }
         val wasSuspended = previous?.windowChangesSuspended == true
@@ -1292,7 +1296,7 @@ class MainActivity : AppCompatActivity() {
             onStateChanged = { state -> renderMedia(state) },
             onUserPaused = { if (::musicAutostart.isInitialized) musicAutostart.onUserPaused() },
             onPlaybackStarted = { if (::musicAutostart.isInitialized) musicAutostart.onPlaybackStarted() },
-            isPauseExempt = { cockpitStore.state.systemCallActive || cockpitStore.state.accSleeping }
+            isPauseExempt = { cockpitStore.state.windowChangesSuspended }
         )
         warmMusicHost = WarmMusicDisplayHost(this)
         val autostartStore = MusicAutostartStore(this)
@@ -1360,6 +1364,9 @@ class MainActivity : AppCompatActivity() {
             },
             onCanUpdated = ::receiveVehicleReading,
             onAccSleepChanged = { sleeping ->
+                if (accSleepStartGate.onOemAccSleepState(sleeping) && ::musicAutostart.isInitialized) {
+                    musicAutostart.onAccSleepStarted()
+                }
                 cockpitStore.dispatch(ShellEvent.AccSleepChanged(sleeping))
             },
             onSystemCallChanged = { active ->
