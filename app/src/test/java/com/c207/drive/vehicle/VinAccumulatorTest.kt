@@ -26,6 +26,18 @@ class VinAccumulatorTest {
     }
 
     @Test
+    fun `stale partial fragments are discarded before a new group`() {
+        var now = 1_000L
+        val acc = VinAccumulator(VinAccumulator.sha256Hex("WDB12345678901234")) { now }
+        assertNull(acc.onFragment(0, "WDB1234"))
+        assertNull(acc.onFragment(1, "5678901"))
+        now += VinAccumulator.STALE_FRAGMENT_MS + 1
+        assertNull(acc.onFragment(2, "234"))          // old 0/1 discarded: incomplete
+        assertNull(acc.onFragment(0, "WDB1234"))      // fresh same-time group
+        assertEquals("WDB…901234", acc.onFragment(1, "5678901")!!.masked)
+    }
+
+    @Test
     fun `rejects malformed fragments without corrupting good ones`() {
         val acc = VinAccumulator(VinAccumulator.sha256Hex(syntheticVin))
         assertNull(acc.onFragment(0, "WDB12348")) // wrong length for part 0

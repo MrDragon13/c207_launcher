@@ -8,11 +8,18 @@ import java.security.MessageDigest
  * Privacy contract: the full 17-character VIN never leaves this class. Callers receive only
  * the masked form (`WDD…last6`) and a boolean match against the owner's history seed SHA-256.
  * Nothing here logs.
+ *
+ * Fragments older than [STALE_FRAGMENT_MS] since the last accepted fragment start a new
+ * group, so a partial stream interrupted by a dropout cannot mix with the next VIN read.
  */
-class VinAccumulator(private val expectedSha256: String) {
+class VinAccumulator(
+    private val expectedSha256: String,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L }
+) {
     data class Observation(val masked: String, val matchesHistory: Boolean)
 
     private val parts = arrayOfNulls<String>(3)
+    private var lastFragmentAtMs = Long.MIN_VALUE
     private var lastMasked: String? = null
     private var lastMatches: Boolean? = null
 
@@ -24,6 +31,11 @@ class VinAccumulator(private val expectedSha256: String) {
         if (index !in parts.indices) return null
         if (text.length != EXPECTED_LENGTHS[index]) return null
         if (text.any { it !in VIN_ALPHABET }) return null
+        val now = clockMs()
+        if (lastFragmentAtMs != Long.MIN_VALUE && now - lastFragmentAtMs > STALE_FRAGMENT_MS) {
+            parts.fill(null)
+        }
+        lastFragmentAtMs = now
         parts[index] = text
         val full = (parts[0] ?: return null) + (parts[1] ?: return null) + (parts[2] ?: return null)
         val masked = mask(full)
@@ -38,6 +50,9 @@ class VinAccumulator(private val expectedSha256: String) {
         // ISO 3779 VIN alphabet: digits + A-Z without I, O, Q.
         private const val VIN_ALPHABET = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789"
         private val EXPECTED_LENGTHS = intArrayOf(7, 7, 3)
+
+        /** Max gap between accepted fragments of one VIN group before partial parts are dropped. */
+        const val STALE_FRAGMENT_MS = 500L
 
         /** `WDD…237426`: first 3 characters, ellipsis, last 6 characters. */
         fun mask(vin: String): String =

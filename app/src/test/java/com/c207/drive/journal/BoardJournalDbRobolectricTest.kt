@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,6 +106,51 @@ class BoardJournalDbRobolectricTest {
         db.restoreBackup(backup)
         val restored = db.queryTrip(id)!!
         assertFalse(restored.startedAfterBootDelay)
+        db.close()
+        context.deleteDatabase("c207_journal.db")
+    }
+
+    @Test fun `seed updates only exact default service items and ignores decoy substring`() {
+        val context = RuntimeEnvironment.getApplication()
+        context.deleteDatabase("c207_journal.db")
+        val db = BoardJournalDb(context)
+        val decoyId = db.upsertServiceItem(
+            ServiceItem(name = "Моторное масло премиум-дубль", category = "oil")
+        )
+        db.seedOwnerHistoryIfEmpty()
+        val items = db.queryServiceItems()
+        val oil = items.first { it.name == "Моторное масло и фильтр" }
+        assertEquals(OwnerHistorySeed.parseDateMs("2025-08-21"), oil.lastDateMs)
+        assertEquals(113319f, oil.lastOdoKm!!, 0.001f)
+        val decoy = items.first { it.id == decoyId }
+        assertNull(decoy.lastDateMs)
+        assertNull(decoy.lastOdoKm)
+        val brake = items.first { it.name == "Тормозная жидкость" }
+        assertEquals(OwnerHistorySeed.parseDateMs("2020-10-11"), brake.lastDateMs)
+        assertEquals(71400f, brake.lastOdoKm!!, 0.001f)
+        db.close()
+        context.deleteDatabase("c207_journal.db")
+    }
+
+    @Test fun `seed skips an earlier decoy substring item when the exact item comes later`() {
+        val context = RuntimeEnvironment.getApplication()
+        context.deleteDatabase("c207_journal.db")
+        val db = BoardJournalDb(context)
+        db.writableDatabase.delete("service_items", "name = ?", arrayOf("Моторное масло и фильтр"))
+        val decoyId = db.upsertServiceItem(
+            ServiceItem(name = "Моторное масло премиум-дубль", category = "oil")
+        )
+        val exactId = db.upsertServiceItem(
+            ServiceItem(name = "Моторное масло и фильтр", category = "oil")
+        )
+        db.seedOwnerHistoryIfEmpty()
+        val items = db.queryServiceItems()
+        val exact = items.first { it.id == exactId }
+        assertEquals(OwnerHistorySeed.parseDateMs("2025-08-21"), exact.lastDateMs)
+        assertEquals(113319f, exact.lastOdoKm!!, 0.001f)
+        val decoy = items.first { it.id == decoyId }
+        assertNull(decoy.lastDateMs)
+        assertNull(decoy.lastOdoKm)
         db.close()
         context.deleteDatabase("c207_journal.db")
     }

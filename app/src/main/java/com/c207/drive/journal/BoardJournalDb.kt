@@ -267,7 +267,7 @@ class BoardJournalDb(context: Context) :
                     }
                     val currentItems = queryServiceItems()
                     OwnerHistorySeed.serviceUpdates.forEach { upd ->
-                        val match = currentItems.firstOrNull { it.name.contains(upd.matchNameContains) } ?: return@forEach
+                        val match = currentItems.firstOrNull { it.name == upd.serviceItemName } ?: return@forEach
                         val updated = match.copy(
                             lastDateMs = OwnerHistorySeed.parseDateMs(upd.dateIso),
                             lastOdoKm = upd.odometerKm

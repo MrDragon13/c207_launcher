@@ -87,5 +87,6 @@ class OwnerHistorySeedRepairTest {
         assertNull(OwnerHistorySeed.legacyOilServiceItemDateMs(legacyItem.copy(lastOdoKm = 120000f)))
         assertNull(OwnerHistorySeed.legacyOilServiceItemDateMs(legacyItem.copy(lastOdoKm = null)))
         assertNull(OwnerHistorySeed.legacyOilServiceItemDateMs(legacyItem.copy(name = "Воздушный и салонный фильтры")))
+        assertNull(OwnerHistorySeed.legacyOilServiceItemDateMs(legacyItem.copy(name = "Моторное масло премиум-дубль")))
     }
 }

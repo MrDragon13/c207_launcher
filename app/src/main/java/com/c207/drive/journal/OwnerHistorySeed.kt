@@ -32,8 +32,11 @@ object OwnerHistorySeed {
         val details: String? = null
     )
 
+    /** Exact default service-item name updated with the latest real oil service. */
+    const val OIL_SERVICE_ITEM_NAME = "Моторное масло и фильтр"
+
     data class SeedServiceUpdate(
-        val matchNameContains: String,
+        val serviceItemName: String,
         val dateIso: String,
         val odometerKm: Float
     )
@@ -114,12 +117,12 @@ object OwnerHistorySeed {
     )
 
     val serviceUpdates: List<SeedServiceUpdate> = listOf(
-        SeedServiceUpdate("Моторное масло", "2025-08-21", 113319f),
-        SeedServiceUpdate("Воздушный и салонный", "2023-05-05", 99679f),
+        SeedServiceUpdate("Моторное масло и фильтр", "2025-08-21", 113319f),
+        SeedServiceUpdate("Воздушный и салонный фильтры", "2023-05-05", 99679f),
         SeedServiceUpdate("Тормозная жидкость", "2020-10-11", 71400f),
-        SeedServiceUpdate("Свечи зажигания", "2020-10-22", 71600f),
+        SeedServiceUpdate("Свечи зажигания (M276)", "2020-10-22", 71600f),
         SeedServiceUpdate("Сезонный шиномонтаж", "2023-04-16", 99451f),
-        SeedServiceUpdate("Страховка", "2021-09-20", 83700f)
+        SeedServiceUpdate("Страховка (ОСАГО / КАСКО)", "2021-09-20", 83700f)
     )
 
     /**
@@ -167,9 +170,9 @@ object OwnerHistorySeed {
      * Returns the real date only when the item is still in exactly that untouched state.
      */
     fun legacyOilServiceItemDateMs(item: ServiceItem): Long? {
-        if (!item.name.contains("Моторное масло")) return null
+        if (item.name != OIL_SERVICE_ITEM_NAME) return null
         if (item.lastDateMs != null || item.lastOdoKm != 113319f) return null
-        val upd = serviceUpdates.firstOrNull { it.matchNameContains == "Моторное масло" } ?: return null
+        val upd = serviceUpdates.firstOrNull { it.serviceItemName == OIL_SERVICE_ITEM_NAME } ?: return null
         return parseDateMs(upd.dateIso)
     }
 
