@@ -759,7 +759,7 @@ class MainActivity : AppCompatActivity() {
                 iEventServiceBridge.setMonitoringEnabled(false)
                 if (::preferredWifi.isInitialized) preferredWifi.stop()
                 restoreAfterPriority = restoreAfterPriority && settings.autoRestoreAfterAcc
-                mediaController.pause()
+                mediaController.pauseForSuspend()
                 // ACC sleep pauses playback without a guaranteed MediaSession render;
                 // clear the third-party broadcast explicitly if it was announced active.
                 if (settings.thirdPartyMediaBroadcast && lastThirdPartyMediaActive == true) {
@@ -1264,7 +1264,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupCoreControllers() {
-        mediaController = MediaSessionController(this) { state -> renderMedia(state) }
+        mediaController = MediaSessionController(this, onStateChanged = { state -> renderMedia(state) })
         telemetryController = TelemetryController(
             context = this,
             speedSource = settings.speedSource,

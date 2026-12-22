@@ -31,13 +31,17 @@ data class MediaUiState(
 
 class MediaSessionController(
     private val context: Context,
-    private val onStateChanged: (MediaUiState) -> Unit
+    private val onStateChanged: (MediaUiState) -> Unit,
+    private val onUserPaused: () -> Unit = {},
+    private val onPlaybackStarted: () -> Unit = {},
+    isPauseExempt: () -> Boolean = { false }
 ) {
     private val sessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val listenerComponent = ComponentName(context, MusicNotificationListener::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val wakePlanner = MediaWakePlanner()
     private val wakeTimeout = Runnable { executeWakeActions(wakePlanner.onTimeout()) }
+    private val playbackTracker = PlaybackTransitionTracker(isPauseExempt)
 
     private var activeController: MediaController? = null
     private var cachedMetadata: MediaMetadata? = null
@@ -59,7 +63,7 @@ class MediaSessionController(
             emitState()
         }
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            cachedPlaybackState = state
+            handlePlaybackState(state)
             emitState()
         }
         override fun onSessionDestroyed() {
@@ -89,6 +93,8 @@ class MediaSessionController(
 
     fun isListenerGranted(): Boolean = listenerGranted
     fun activePackage(): String? = activeController?.packageName
+    fun isPlaying(): Boolean = cachedPlaybackState?.state == PlaybackState.STATE_PLAYING
+    fun isPlayingPackage(packageName: String): Boolean = activePackage() == packageName && isPlaying()
 
     fun play() {
         val c = activeController
@@ -98,6 +104,17 @@ class MediaSessionController(
 
     fun pause() {
         activeController?.transportControls?.pause()
+    }
+
+    fun pauseForSuspend() {
+        if (activeController != null) {
+            playbackTracker.noteInternalPause()
+            activeController?.transportControls?.pause()
+        }
+    }
+
+    fun requestBackgroundPlay() {
+        startWake()
     }
 
     fun togglePlayPause() {
@@ -198,7 +215,8 @@ class MediaSessionController(
         activeController = target
         target.registerCallback(callback, mainHandler)
         cachedMetadata = target.metadata
-        cachedPlaybackState = target.playbackState
+        playbackTracker.reset()
+        handlePlaybackState(target.playbackState)
         emitState()
     }
 
@@ -210,6 +228,20 @@ class MediaSessionController(
         cachedPlaybackState = null
         likeAction = null
         dislikeAction = null
+        playbackTracker.reset()
+    }
+
+    private fun handlePlaybackState(state: PlaybackState?) {
+        cachedPlaybackState = state
+        val event = playbackTracker.onState(
+            isPlaying = state?.state == PlaybackState.STATE_PLAYING,
+            isPaused = state?.state == PlaybackState.STATE_PAUSED
+        )
+        when (event) {
+            PlaybackEvent.PLAYBACK_STARTED -> onPlaybackStarted()
+            PlaybackEvent.USER_PAUSED -> onUserPaused()
+            null -> Unit
+        }
     }
 
     private fun emitState() {
