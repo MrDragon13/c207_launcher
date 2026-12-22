@@ -178,4 +178,19 @@ class VehicleStateRepositoryTest {
         assertEquals(610, status.rangeKm)
         assertFalse(status.rangeKmIsEstimate)
     }
+
+    @Test fun `climate airflow stores both direction nibbles and max defrost merges from 020b`() {
+        val repo = VehicleStateRepository { 1_000L }
+        repo.onRawCanFrame(0x0bb, byteArrayOf(0x36, 0x80.toByte(), 0x6f)) // driver 3, passenger 6, MAX defrost
+        var st = repo.currentState()
+        assertEquals(3, st.climateDirCode.value); assertEquals(6, st.climatePassengerDirCode.value)
+        assertTrue(st.frontDefrost.value == true)
+        assertEquals(6, VehicleStatus.from(st, 1_000L).climatePassengerDirCode)
+        repo.onRawCanFrame(0x020b, byteArrayOf(0x5A, 0x6E, 0x00, 0x00, 0x07)) // 20.0 / 22.0, AUTO+MAX
+        st = repo.currentState()
+        assertEquals(20.0f, st.climateTempDriverC.value!!, 0.01f)
+        assertEquals(22.0f, st.climateTempPassengerC.value!!, 0.01f)
+        assertTrue(st.climateAutoCan1.value == true)
+        assertTrue(st.frontDefrost.value == true)
+    }
 }

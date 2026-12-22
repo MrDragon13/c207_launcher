@@ -219,7 +219,7 @@
                 android:layout_width="420px"
                 android:layout_height="5px"
                 android:layout_marginTop="9px"
-                android:max="5"
+                android:max="12"
                 android:progressBackgroundTint="#22FFFFFF"
                 android:progressTint="@color/ecoupe_accent_primary" />
         </LinearLayout>

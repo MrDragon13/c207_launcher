@@ -107,13 +107,17 @@ class RawCanC207DecoderTest {
         val seatPassVent3 = RawCanC207Decoder.decode(0x369, bytes(0x03, 0xcc)) as RawCanC207Decoder.Reading.SeatComfort
         assertEquals(0, seatPassVent3.passengerHeat); assertEquals(3, seatPassVent3.passengerVent)
 
-        // Climate airflow 0x0bb (7 directions + AUTO + MAX Defrost)
+        // Climate airflow 0x0bb (7 directions per side + AUTO + MAX Defrost)
         val airGlassAutoMax = RawCanC207Decoder.decode(0x0bb, bytes(0xcc, 0x8c, 0x6f, 0x57, 0x00)) as RawCanC207Decoder.Reading.ClimateAirflow
-        assertEquals(0xC, airGlassAutoMax.dirCode); assertTrue(airGlassAutoMax.autoOn); assertTrue(airGlassAutoMax.maxDefrost)
+        assertEquals(0xC, airGlassAutoMax.driverDirCode); assertEquals(0xC, airGlassAutoMax.passengerDirCode)
+        assertTrue(airGlassAutoMax.autoOn); assertTrue(airGlassAutoMax.maxDefrost)
         val airFaceFeet = RawCanC207Decoder.decode(0x0bb, bytes(0x88, 0x80, 0x6d, 0x27, 0x00)) as RawCanC207Decoder.Reading.ClimateAirflow
-        assertEquals(0x8, airFaceFeet.dirCode); assertFalse(airFaceFeet.autoOn); assertFalse(airFaceFeet.maxDefrost)
+        assertEquals(0x8, airFaceFeet.driverDirCode); assertEquals(0x8, airFaceFeet.passengerDirCode)
+        assertFalse(airFaceFeet.autoOn); assertFalse(airFaceFeet.maxDefrost)
         val airAll3 = RawCanC207Decoder.decode(0x0bb, bytes(0x33, 0x80, 0x6d, 0x27, 0x00)) as RawCanC207Decoder.Reading.ClimateAirflow
-        assertEquals(0x3, airAll3.dirCode)
+        assertEquals(0x3, airAll3.driverDirCode); assertEquals(0x3, airAll3.passengerDirCode)
+        val asym = RawCanC207Decoder.decode(0x0bb, bytes(0x36, 0x80, 0x6d, 0x27, 0x00)) as RawCanC207Decoder.Reading.ClimateAirflow
+        assertEquals(0x3, asym.driverDirCode); assertEquals(0x6, asym.passengerDirCode)
 
         // Climate ZONE 0x0bc
         assertTrue((RawCanC207Decoder.decode(0x0bc, bytes(0xff, 0xff, 0xff, 0x11, 0x1f, 0x02, 0x2d)) as RawCanC207Decoder.Reading.ClimateZone).zoneSplit)

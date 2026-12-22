@@ -73,7 +73,8 @@ data class VehicleStatus(
     val ignitionState: String? = null,
     val climate: ClimateState? = null,
     val rangeKmIsEstimate: Boolean = false,
-    val rangeBasisL100: Float? = null
+    val rangeBasisL100: Float? = null,
+    val climatePassengerDirCode: Int? = null
 ) {
     val displaySpeed: Int? get() = speed ?: staleSpeed
     val displayRpm: Int? get() = (rpm ?: staleRpm)?.let {
@@ -138,6 +139,7 @@ data class VehicleStatus(
             passengerSeatHeat = state.passengerSeatHeat.value.takeIf { state.passengerSeatHeat.isUsable() },
             passengerSeatVent = state.passengerSeatVent.value.takeIf { state.passengerSeatVent.isUsable() },
             climateDirCode = state.climateDirCode.value.takeIf { state.climateDirCode.isUsable() },
+            climatePassengerDirCode = state.climatePassengerDirCode.value.takeIf { state.climatePassengerDirCode.isUsable() },
             climateZoneSplit = state.climateZoneSplit.value.takeIf { state.climateZoneSplit.isUsable() },
             climateTempDriverC = state.climateTempDriverC.value.takeIf { state.climateTempDriverC.isUsable() },
             climateTempPassengerC = state.climateTempPassengerC.value.takeIf { state.climateTempPassengerC.isUsable() },

@@ -70,6 +70,9 @@ import com.c207.drive.system.WifiAdbController
 import com.c207.drive.ui.BlinkerAnimator
 import com.c207.drive.ui.RangeFormatter
 import com.c207.drive.ui.SportCockpitView
+import com.c207.drive.ui.climate.ClimateCanInput
+import com.c207.drive.ui.climate.ClimateComposer
+import com.c207.drive.ui.climate.ZoneMode
 import com.c207.drive.vehicle.CanReading
 import com.c207.drive.vehicle.KnobAction
 import com.c207.drive.vehicle.IEventServiceBridge
@@ -4378,8 +4381,6 @@ class MainActivity : AppCompatActivity() {
         view.text = text
         motion.revealContent(view, cockpitStore.state.motionMode, 130L)
     }
-    private fun climateLabel(value: Float?, limit: String?): String =
-        limit ?: value?.let { if (it % 1f == 0f) it.toInt().toString() + "°" else "%.1f°".format(it) } ?: "—°"
 
     private fun renderBlinker(nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
         if (isDestroyed || !::vehicleArtworkRenderer.isInitialized) return
@@ -4411,7 +4412,15 @@ class MainActivity : AppCompatActivity() {
         val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
         // The selector rests in P when no gear frame has arrived yet.
         val gearTxtShort = status.gearLabel ?: "P"
-        val verifiedClim = status.climate?.takeIf { it.hasVerifiedReading() }
+        val factoryClimate = status.climate?.takeIf { it.hasVerifiedReading() }
+        val climate = ClimateComposer.compose(
+            ClimateCanInput(
+                status.climateDirCode, status.climatePassengerDirCode, status.climateAutoCan1,
+                status.frontDefrost, status.climateZoneSplit, status.climateTempDriverC,
+                status.climateTempPassengerC
+            ),
+            factoryClimate
+        )
         // Event-driven CAN goes quiet while parked, so last known values stay
         // visible with a stale marker instead of blinking out after 2.5s.
         val shownRpm = status.displayRpm
@@ -4472,20 +4481,15 @@ class MainActivity : AppCompatActivity() {
         // Climate strip slides in/out instead of popping in a single frame.
         motion.animateVisibility(
             zone3ClimateContainer,
-            verifiedClim != null,
+            climate.available,
             cockpitStore.state.motionMode
         )
-        if (verifiedClim != null) {
-            updateClimateText(tvZone3ClimL, climateLabel(verifiedClim.leftTempC, verifiedClim.leftLimit))
-            updateClimateText(tvZone3ClimR, climateLabel(verifiedClim.rightTempC, verifiedClim.rightLimit))
-            val flags = listOfNotNull(
-                "AC".takeIf { verifiedClim.acOn == true },
-                "AUTO".takeIf { verifiedClim.autoOn == true || verifiedClim.fanAuto == true || verifiedClim.rightFanAuto == true },
-                "ECO".takeIf { verifiedClim.ecoOn == true },
-                "DUAL".takeIf { verifiedClim.dualOn == true }
-            ).joinToString(" · ").ifEmpty { "ВЕНТ. ${verifiedClim.fanLevel ?: "—"}" }
-            tvZone3ClimStatus.text = flags
-            pbZone3ClimFan.progress = (verifiedClim.fanLevel ?: 0).coerceIn(0, 12)
+        if (climate.available) {
+            updateClimateText(tvZone3ClimL, ClimateComposer.tempLabel(climate.driverTemp))
+            updateClimateText(tvZone3ClimR, ClimateComposer.tempLabel(climate.passengerTemp))
+            tvZone3ClimStatus.text = ClimateComposer.modeFlags(climate).joinToString(" · ")
+                .ifEmpty { climate.fanLevel?.let { "ВЕНТ. $it" } ?: "" }
+            pbZone3ClimFan.progress = (climate.fanLevel ?: 0).coerceIn(0, ClimateComposer.FAN_LEVEL_MAX)
         }
         // Compact sculpted semantic status pills (active bronze / warning amber / danger red).
         val enginePill: Pair<String, Int>? = when {
@@ -4628,7 +4632,6 @@ class MainActivity : AppCompatActivity() {
         tvOutsideUnderTitle.text = "За бортом ${outsideStr ?: "—"}"
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
 
-        val clim = verifiedClim
         val odoText = status.odometerKm?.let { km ->
             val whole = kotlin.math.round(km).toLong()
             "%,d км".format(java.util.Locale.US, whole).replace(',', ' ')
@@ -4651,39 +4654,36 @@ class MainActivity : AppCompatActivity() {
                 motion.toggleNative(tvVehicleStatus, false, metricMode, 150L)
             }
         }
-        motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), clim != null, metricMode, 180L)
-        if (clim != null) {
-            updateClimateText(tvClimateTempLeft, climateLabel(clim.leftTempC, clim.leftLimit))
-            updateClimateText(tvClimateTempRight, climateLabel(clim.rightTempC, clim.rightLimit))
-            tvClimateModes.text = if (clim.powerOn == false) "Климат выключен" else listOfNotNull(
-                "AUTO".takeIf { clim.autoOn == true || clim.fanAuto == true || clim.rightFanAuto == true }, "A/C".takeIf { clim.acOn == true },
-                "ECO".takeIf { clim.ecoOn == true },
-                "SYNC".takeIf { clim.sync == true }, "DUAL".takeIf { clim.dualOn == true },
-                "Рециркуляция".takeIf { clim.recircOn == true }
+        motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), climate.available, metricMode, 180L)
+        if (climate.available) {
+            updateClimateText(tvClimateTempLeft, ClimateComposer.tempLabel(climate.driverTemp))
+            updateClimateText(tvClimateTempRight, ClimateComposer.tempLabel(climate.passengerTemp))
+            tvClimateModes.text = if (climate.powerOn == false) "Климат выключен" else listOfNotNull(
+                "AUTO".takeIf { climate.autoOn == true },
+                "A/C".takeIf { climate.acOn == true },
+                "ECO".takeIf { climate.ecoOn == true },
+                when (climate.zoneMode) {
+                    ZoneMode.ZONE -> "ZONE"
+                    ZoneMode.DUAL -> "DUAL"
+                    ZoneMode.SYNC -> "SYNC"
+                    else -> null
+                },
+                "Рециркуляция".takeIf { climate.recircOn == true }
             ).joinToString("  ·  ")
-            val canDirLabel = when (status.climateDirCode) {
-                0x1 -> "Стекло · Лицо"
-                0x3 -> "Стекло · Лицо · Ноги"
-                0x5 -> "Стекло · Ноги"
-                0x6 -> "Ноги"
-                0x8 -> "Лицо · Ноги"
-                0x9 -> "Лицо"
-                0xC -> "Стекло"
-                else -> null
+            val airflow = when {
+                climate.driverAirflow == climate.passengerAirflow -> climate.driverAirflow
+                climate.driverAirflow != null && climate.passengerAirflow != null ->
+                    "Вод.: ${climate.driverAirflow} · Пасс.: ${climate.passengerAirflow}"
+                else -> climate.driverAirflow ?: climate.passengerAirflow
             }
             tvClimateStatus.text = listOfNotNull(
-                canDirLabel ?: listOfNotNull(
-                    "Стекло".takeIf { clim.frontDefrost == true || ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 4 != 0 },
-                    "Лицо".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 2 != 0 },
-                    "Ноги".takeIf { ((clim.airflowMode ?: 0) or (clim.rightAirflowMode ?: 0)) and 1 != 0 }
-                ).joinToString(" · ").takeIf { it.isNotEmpty() },
-                "MAX".takeIf { status.frontDefrost == true },
-                "Обогрев".takeIf { status.rearDefrost == true || clim.rearDefrost == true },
-                "ZONE".takeIf { status.climateZoneSplit == true },
-                ("Вент. " + (clim.fanLevel ?: "—") + "/" + clim.rightFanLevel).takeIf { clim.rightFanLevel != null && clim.rightFanLevel != clim.fanLevel }
+                airflow,
+                "MAX".takeIf { climate.maxDefrost },
+                "Обогрев".takeIf { climate.rearDefrost == true },
+                ("Вент. ${factoryClimate?.fanLevel} / ${factoryClimate?.rightFanLevel}").takeIf { climate.fanSidesDiffer }
             ).joinToString(" · ")
-            pbClimateFan.visibility = if (clim.fanLevel != null && clim.powerOn != false) View.VISIBLE else View.GONE
-            pbClimateFan.progress = clim.fanLevel ?: 0
+            pbClimateFan.visibility = if (climate.fanLevel != null && climate.powerOn != false) View.VISIBLE else View.GONE
+            pbClimateFan.progress = (climate.fanLevel ?: 0).coerceIn(0, ClimateComposer.FAN_LEVEL_MAX)
         }
 
         sportCockpitGauge.updateMetrics(

@@ -268,8 +268,9 @@ class VehicleStateRepository(
                 passengerSeatVent = applyIfNotValid(state.passengerSeatVent, reading.passengerVent, verified = true)
             )
             is RawCanC207Decoder.Reading.ClimateAirflow -> state.copy(
-                climateDirCode = applyIfNotValid(state.climateDirCode, reading.dirCode, verified = true),
-                frontDefrost = applyIfNotValid(state.frontDefrost, reading.maxDefrost, verified = true),
+                climateDirCode = applyIfNotValid(state.climateDirCode, reading.driverDirCode, verified = true),
+                climatePassengerDirCode = applyIfNotValid(state.climatePassengerDirCode, reading.passengerDirCode, verified = true),
+                frontDefrost = applyMultiSource(state.frontDefrost, reading.maxDefrost, "_0x00bb", "_0x020b"),
                 climateAutoCan1 = applyMultiSource(state.climateAutoCan1, reading.autoOn, "_0x00bb", "_0x020b")
             )
             is RawCanC207Decoder.Reading.ClimateZone -> state.copy(
@@ -366,6 +367,7 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.ClimateTempSetpoints -> state.copy(
                 climateTempDriverC = applyIfNotValid(state.climateTempDriverC, reading.driverTempC, verified = true),
                 climateTempPassengerC = applyIfNotValid(state.climateTempPassengerC, reading.passengerTempC, verified = true),
+                frontDefrost = applyMultiSource(state.frontDefrost, reading.maxDefrost, "_0x00bb", "_0x020b"),
                 climateAutoCan1 = applyMultiSource(state.climateAutoCan1, reading.autoOn, "_0x00bb", "_0x020b")
             )
             is RawCanC207Decoder.Reading.VinFragment -> vinAccumulator.onFragment(reading.index, reading.text)

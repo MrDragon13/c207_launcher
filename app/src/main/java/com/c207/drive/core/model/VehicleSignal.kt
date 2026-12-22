@@ -115,5 +115,6 @@ data class VehicleState(
     val vinMatchesHistory: VehicleSignal<Boolean> = VehicleSignal.unavailable("c207_0x0204_vin_history"),
     val weatherTempC: Int? = null,
     val weatherLabel: String = "",
-    val rangeBasisL100: VehicleSignal<Float> = VehicleSignal.unavailable("c207_trip_calc")
+    val rangeBasisL100: VehicleSignal<Float> = VehicleSignal.unavailable("c207_trip_calc"),
+    val climatePassengerDirCode: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x00bb_dir")
 )
