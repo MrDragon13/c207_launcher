@@ -422,6 +422,17 @@ class VehicleStateRepository(
             if (value == null || old.isUsable()) old else VehicleSignal.provisional(value, "trip_cache", now, "cached_v2")
         if (!snapshot.speedFromGps) canSpeed = cached(snapshot.speed?.let(BroadcastSanitizer::sanitizeSpeed), canSpeed)
         val climate = snapshot.climate?.takeIf { it.hasVerifiedReading() }
+        val cachedRange = snapshot.rangeKm?.takeIf { it in 1..2000 }
+        val rangeSignal = when {
+            state.rangeKm.isUsable() -> state.rangeKm
+            cachedRange == null -> state.rangeKm
+            else -> VehicleSignal.provisional(
+                cachedRange,
+                if (snapshot.rangeKmIsEstimate) "trip_cache_estimate" else "trip_cache",
+                now,
+                "cached_v2"
+            )
+        }
         state = state.copy(
             gearLabel = cached(Ntg45TelemetrySanitizer.sanitizeGearLabel(snapshot.gearLabel), state.gearLabel),
             rpm = cached(snapshot.rpm?.let(BroadcastSanitizer::sanitizeRpm), state.rpm),
@@ -430,7 +441,8 @@ class VehicleStateRepository(
             coolantTempC = cached(Ntg45TelemetrySanitizer.sanitizeCoolantTempC(snapshot.coolantTempC), state.coolantTempC),
             batteryVoltage = cached(Ntg45TelemetrySanitizer.sanitizeBatteryVoltage(snapshot.batteryVoltage), state.batteryVoltage),
             fuelPercent = cached(snapshot.fuelPercent?.takeIf { it in 0..100 }, state.fuelPercent),
-            rangeKm = cached(snapshot.rangeKm?.takeIf { it in 1..2000 }, state.rangeKm),
+            rangeKm = rangeSignal,
+            rangeBasisL100 = cached(snapshot.rangeBasisL100?.takeIf { it.isFinite() && it in 3f..35f }, state.rangeBasisL100),
             parkGear = cached(snapshot.parkGear, state.parkGear),
             climateTempDriverC = cached(snapshot.climateTempDriverC?.takeIf { it.isFinite() && it in -20f..60f }, state.climateTempDriverC),
             climateTempPassengerC = cached(snapshot.climateTempPassengerC?.takeIf { it.isFinite() && it in -20f..60f }, state.climateTempPassengerC),
@@ -454,14 +466,24 @@ class VehicleStateRepository(
         return recomputeSpeed()
     }
 
-    fun onTripFuelMetrics(tripDistanceKm: Float?, avgL100: Float?, estimatedRangeKm: Int?): VehicleState {
+    fun onTripFuelMetrics(
+        tripDistanceKm: Float?,
+        avgL100: Float?,
+        estimatedRangeKm: Int?,
+        rangeBasisL100: Float? = null
+    ): VehicleState {
         val now = clockMs()
         state = state.copy(
             tripDistanceKm = tripDistanceKm?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: VehicleSignal.unavailable("c207_trip_calc"),
             avgConsumptionL100 = avgL100?.let { VehicleSignal.provisional(it, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION) } ?: VehicleSignal.unavailable("c207_trip_calc"),
             rangeKm = if (estimatedRangeKm != null && state.rangeKm.quality != SignalQuality.VALID) {
                 VehicleSignal.provisional(estimatedRangeKm, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION)
-            } else if (estimatedRangeKm == null && state.rangeKm.source == "c207_trip_calc") VehicleSignal.unavailable("c207_trip_calc") else state.rangeKm
+            } else if (estimatedRangeKm == null && state.rangeKm.source in setOf("c207_trip_calc", "trip_cache_estimate")) {
+                VehicleSignal.unavailable("c207_trip_calc")
+            } else state.rangeKm,
+            rangeBasisL100 = if (estimatedRangeKm != null && rangeBasisL100 != null) {
+                VehicleSignal.provisional(rangeBasisL100, "c207_trip_calc", now, RawCanC207Decoder.DECODER_VERSION)
+            } else VehicleSignal.unavailable("c207_trip_calc")
         )
         return state
     }

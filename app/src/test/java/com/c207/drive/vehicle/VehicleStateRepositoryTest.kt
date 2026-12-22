@@ -150,4 +150,32 @@ class VehicleStateRepositoryTest {
         repo.onDecodedCanFrame(0x0001, RawCanC207Decoder.Reading.Ignition(RawCanC207Decoder.IgnitionState.ON, brakePedalPressed = false))
         assertEquals(false, repo.currentState().brakePedalCan1.value)
     }
+
+    @Test
+    fun `trip fuel metrics mark calc range as estimate and clear both calc and cached estimate on null`() {
+        val repo = VehicleStateRepository { 1_000L }
+        repo.onTripFuelMetrics(tripDistanceKm = 0f, avgL100 = null, estimatedRangeKm = 528, rangeBasisL100 = 12.5f)
+        val status = VehicleStatus.from(repo.currentState(), 1_000L)
+        assertEquals(528, status.rangeKm)
+        assertTrue(status.rangeKmIsEstimate)
+        assertEquals(12.5f, status.rangeBasisL100!!, 0.001f)
+        repo.onTripFuelMetrics(null, null, null, null)
+        assertNull(VehicleStatus.from(repo.currentState(), 1_000L).rangeKm)
+
+        // A cached estimate is also cleared when live fuel freshness lapses.
+        repo.restoreSnapshot(VehicleStatus(speed = null, speedFromGps = false, rpm = null, rangeKm = 500, rangeKmIsEstimate = true))
+        assertEquals(500, VehicleStatus.from(repo.currentState(), 1_000L).rangeKm)
+        repo.onTripFuelMetrics(null, null, null, null)
+        assertNull(VehicleStatus.from(repo.currentState(), 1_000L).rangeKm)
+    }
+
+    @Test
+    fun `valid oem range is never marked or overwritten as estimate`() {
+        val repo = VehicleStateRepository { 1_000L }
+        repo.onCanReading(CanReading.Dashboard(speedKmh = null, rpm = null, outsideTempC = null, rangeKm = 610, rangeProvided = true))
+        repo.onTripFuelMetrics(0f, null, 528, 12.5f)
+        val status = VehicleStatus.from(repo.currentState(), 1_000L)
+        assertEquals(610, status.rangeKm)
+        assertFalse(status.rangeKmIsEstimate)
+    }
 }

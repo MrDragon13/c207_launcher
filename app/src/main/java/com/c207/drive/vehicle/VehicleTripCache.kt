@@ -57,6 +57,8 @@ class VehicleTripCache(context: Context) {
             add("voltage", status.batteryVoltage)
             add("fuel", status.fuelPercent)
             add("range", status.rangeKm)
+            add("rangeEst", if (status.rangeKmIsEstimate) 1 else null)
+            add("rangeBasis", status.rangeBasisL100)
             add("park", status.parkGear)
             // Volatile warnings (belts, doors, hood/trunk, turn signals, interior
             // light, PDC obstacles, pedals, steering) are deliberately NOT cached:
@@ -129,7 +131,9 @@ class VehicleTripCache(context: Context) {
             repo.restoreSnapshot(VehicleStatus(
                 speed = int("speed"), speedFromGps = false, rpm = int("rpm"), gearLabel = map["gear"],
                 outsideTempC = float("outside"), odometerKm = float("odo"), coolantTempC = int("coolant"), batteryVoltage = float("voltage"),
-                fuelPercent = int("fuel"), rangeKm = int("range"), parkGear = bool("park"),
+                fuelPercent = int("fuel"), rangeKm = int("range"),
+                rangeKmIsEstimate = int("rangeEst") == 1, rangeBasisL100 = float("rangeBasis"),
+                parkGear = bool("park"),
                 climateTempDriverC = float("climTempDrv"), climateTempPassengerC = float("climTempPass"),
                 climateAutoCan1 = bool("climAutoCan1"),
                 gearFromCan1 = map["gearCan1"],

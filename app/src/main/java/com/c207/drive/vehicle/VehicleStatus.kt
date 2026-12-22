@@ -71,7 +71,9 @@ data class VehicleStatus(
     val frontFogOn: Boolean? = null,
     val rearFogOn: Boolean? = null,
     val ignitionState: String? = null,
-    val climate: ClimateState? = null
+    val climate: ClimateState? = null,
+    val rangeKmIsEstimate: Boolean = false,
+    val rangeBasisL100: Float? = null
 ) {
     val displaySpeed: Int? get() = speed ?: staleSpeed
     val displayRpm: Int? get() = (rpm ?: staleRpm)?.let {
@@ -166,7 +168,10 @@ data class VehicleStatus(
             frontFogOn = state.frontFog.value.takeIf { state.frontFog.isUsable() },
             rearFogOn = state.rearFog.value.takeIf { state.rearFog.isUsable() },
             ignitionState = state.ignitionState.value.takeIf { state.ignitionState.isUsable() },
-            climate = state.climate.value.takeIf { state.climate.isUsable() && it?.hasVerifiedReading() == true }
+            climate = state.climate.value.takeIf { state.climate.isUsable() && it?.hasVerifiedReading() == true },
+            rangeKmIsEstimate = state.rangeKm.isUsable() &&
+                state.rangeKm.source in setOf("c207_trip_calc", "trip_cache_estimate"),
+            rangeBasisL100 = state.rangeBasisL100.value.takeIf { state.rangeBasisL100.isUsable() }
         )
     }
 }

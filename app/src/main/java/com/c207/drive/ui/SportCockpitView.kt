@@ -33,7 +33,7 @@ class SportCockpitView @JvmOverloads constructor(
         val speed: Int? = null, val rpm: Int? = null, val gear: String? = null,
         val speedStale: Boolean = false, val rpmStale: Boolean = false,
         val gas: Int? = null, val coolant: Int? = null, val voltage: Float? = null,
-        val fuel: Int? = null, val range: Int? = null
+        val fuel: Int? = null, val range: Int? = null, val rangeEstimated: Boolean = false
     )
     private enum class Metric { COOLANT, BATTERY, FUEL, RANGE }
 
@@ -174,9 +174,10 @@ class SportCockpitView @JvmOverloads constructor(
 
     fun updateMetrics(
         speed: Int?, rpm: Int?, gear: String?, speedStale: Boolean, rpmStale: Boolean,
-        gas: Int?, coolant: Int?, voltage: Float?, fuel: Int?, range: Int?
+        gas: Int?, coolant: Int?, voltage: Float?, fuel: Int?, range: Int?,
+        rangeEstimated: Boolean = false
     ) {
-        val next = Readings(speed, rpm, gear, speedStale, rpmStale, gas, coolant, voltage, fuel, range)
+        val next = Readings(speed, rpm, gear, speedStale, rpmStale, gas, coolant, voltage, fuel, range, rangeEstimated)
         if (next == readings) return
         readings = next
         speedLabel = speed?.toString() ?: "—"
@@ -190,7 +191,7 @@ class SportCockpitView @JvmOverloads constructor(
         metricLabels[Metric.COOLANT.ordinal] = coolant?.let { "$it °C" }.orEmpty()
         metricLabels[Metric.BATTERY.ordinal] = voltage?.let { "%.1f В".format(it) }.orEmpty()
         metricLabels[Metric.FUEL.ordinal] = fuel?.let { "$it %" }.orEmpty()
-        metricLabels[Metric.RANGE.ordinal] = range?.let { "$it км" }.orEmpty()
+        metricLabels[Metric.RANGE.ordinal] = range?.let { if (rangeEstimated) "~$it км" else "$it км" }.orEmpty()
         val animate = isShown && motionMode != MotionMode.OFF
         rpmMotion.retarget(rpm?.coerceIn(0, 7000)?.div(7000f), animate)
         gasMotion.retarget(gas?.coerceIn(0, 100)?.div(100f), animate)
@@ -201,7 +202,7 @@ class SportCockpitView @JvmOverloads constructor(
         contentDescription = listOfNotNull(
             speed?.let { "$it км/ч" }, rpm?.let { "$it об/мин" }, gear?.let { "Передача $it" },
             gas?.let { "Газ $it%" }, coolant?.let { "ОЖ $it °C" }, voltage?.let { "АКБ $it В" },
-            fuel?.let { "Топливо $it%" }, range?.let { "Запас хода $it км" }
+            fuel?.let { "Топливо $it%" }, range?.let { "Запас хода " + (if (rangeEstimated) "~" else "") + "$it км" }
         ).joinToString(", ")
         invalidate()
     }

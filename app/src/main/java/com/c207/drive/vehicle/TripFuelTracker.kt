@@ -32,7 +32,9 @@ class TripFuelTracker(
     data class Snapshot(
         val tripDistanceKm: Float? = null,
         val avgLitersPer100Km: Float? = null,
-        val estimatedRangeKm: Int? = null
+        val estimatedRangeKm: Int? = null,
+        val rangeBasisL100: Float? = null,
+        val rangeSource: RangeSource? = null
     )
 
     private var tripStartOdoKm: Float? = null
@@ -44,7 +46,7 @@ class TripFuelTracker(
     private var lastSavedRaw: String? = null
     private var lastSaveMs = 0L
 
-    fun update(odometerKm: Float?, fuelLiters: Int?): Snapshot {
+    fun update(odometerKm: Float?, fuelLiters: Int?, learnedL100: Float? = null): Snapshot {
         if (!restored) {
             restore()
             restored = true
@@ -92,7 +94,7 @@ class TripFuelTracker(
         }
 
         if (changed && (lastSaveMs == 0L || System.currentTimeMillis() - lastSaveMs >= checkpointIntervalMs)) persist()
-        return currentSnapshot(fuel)
+        return currentSnapshot(fuel, learnedL100)
     }
 
     fun startNewTrip() {
@@ -103,7 +105,10 @@ class TripFuelTracker(
 
     fun flush() { if (restored) persist() }
 
-    fun currentSnapshot(currentFuelLiters: Int? = lastFuelLiters): Snapshot {
+    fun currentSnapshot(
+        currentFuelLiters: Int? = lastFuelLiters,
+        learnedL100: Float? = null
+    ): Snapshot {
         val tripKm = if (tripStartOdoKm != null && lastOdoKm != null) {
             (lastOdoKm!! - tripStartOdoKm!!).coerceAtLeast(0f)
         } else null
@@ -113,15 +118,23 @@ class TripFuelTracker(
             if (raw in MIN_VALID_L100..MAX_VALID_L100) raw else null
         } else null
 
-        val effectiveAvg = avg ?: DEFAULT_L100
-        val range = if (currentFuelLiters != null && currentFuelLiters >= 0) {
-            ((currentFuelLiters * 100f) / effectiveAvg).roundToInt().coerceIn(0, 1500)
+        val (effective, source) = when {
+            avg != null -> avg to RangeSource.LIVE_TRIP_AVG
+            learnedL100 != null && learnedL100.isFinite() && learnedL100 in MIN_VALID_L100..MAX_VALID_L100 ->
+                learnedL100 to RangeSource.LEARNED_HISTORY
+            else -> DEFAULT_L100 to RangeSource.DEFAULT_ESTIMATE
+        }
+        val hasFuel = currentFuelLiters != null && currentFuelLiters in 0..72
+        val range = if (hasFuel) {
+            ((currentFuelLiters!! * 100f) / effective).roundToInt().coerceIn(0, 1500)
         } else null
 
         return Snapshot(
             tripDistanceKm = tripKm,
             avgLitersPer100Km = avg,
-            estimatedRangeKm = range
+            estimatedRangeKm = range,
+            rangeBasisL100 = if (hasFuel) effective else null,
+            rangeSource = if (hasFuel) source else null
         )
     }
 
@@ -164,3 +177,5 @@ class TripFuelTracker(
         const val DEFAULT_L100 = 12.5f
     }
 }
+
+enum class RangeSource { LIVE_TRIP_AVG, LEARNED_HISTORY, DEFAULT_ESTIMATE }

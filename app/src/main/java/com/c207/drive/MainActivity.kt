@@ -68,6 +68,7 @@ import com.c207.drive.system.SensorProbe
 import com.c207.drive.system.SettingsBackup
 import com.c207.drive.system.WifiAdbController
 import com.c207.drive.ui.BlinkerAnimator
+import com.c207.drive.ui.RangeFormatter
 import com.c207.drive.ui.SportCockpitView
 import com.c207.drive.vehicle.CanReading
 import com.c207.drive.vehicle.KnobAction
@@ -4446,7 +4447,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val temps = listOfNotNull(status.coolantTempC?.let { "$it°" }, status.outsideTempC?.let { "%.0f°".format(it) })
-        val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" }, status.rangeKm?.let { "$it км" })
+        val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" }, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
         tvZone3Temps.text = temps.joinToString("  /  ")
         tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null) 0.55f else 1f
         tvZone3Power.text = power.joinToString("  /  ")
@@ -4574,7 +4575,8 @@ class MainActivity : AppCompatActivity() {
                     isParked = status.gearLabel == "P",
                     isFrost = status.outsideTempC != null && status.outsideTempC <= 3f,
                     alertText = topAlert?.first,
-                    alertLevel = topAlert?.second ?: 0
+                    alertLevel = topAlert?.second ?: 0,
+                    rangeEstimated = status.rangeKmIsEstimate
                 )
             )
         }
@@ -4689,7 +4691,8 @@ class MainActivity : AppCompatActivity() {
             rpm = shownRpm, gear = status.gearLabel,
             speedStale = status.speedMuted, rpmStale = status.rpmMuted,
             gas = status.gasPedalPercent, coolant = status.coolantTempC,
-            voltage = status.batteryVoltage, fuel = status.fuelPercent, range = status.rangeKm
+            voltage = status.batteryVoltage, fuel = status.fuelPercent,
+            range = status.rangeKm, rangeEstimated = status.rangeKmIsEstimate
         )
         tvNightDriveSpeed.text = if (status.speedStale) "— км/ч" else status.speed?.let { "$it км/ч" } ?: "— км/ч"
         if (settings.clockShowsSpeed) updateTopClockAndConn()
@@ -5208,11 +5211,14 @@ class MainActivity : AppCompatActivity() {
         val lastRes = if (useVirtualDisplay) vdHost.lastPlacementResult() else taskController.lastPlacementResult()
         val st = cockpitStore.state
         val rawClimate = latestVehicleState.climate.value
+        val rangeStatus = VehicleStatus.from(latestVehicleState, android.os.SystemClock.elapsedRealtime())
         val diagText = buildString {
             appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbProbe)} | NL: ${mediaController.isListenerGranted()}")
             appendLine(iEventServiceBridge.summaryStatus())
             appendLine("Gear: " + latestVehicleState.gearLabel.value + " [" + latestVehicleState.gearLabel.quality + "] | belt: " + latestVehicleState.seatbeltAlert.value + " [" + latestVehicleState.seatbeltAlert.quality + "] | light: " + latestVehicleState.lights.value)
-            appendLine("Range km: " + latestVehicleState.rangeKm.value + " | fuel raw: " + latestVehicleState.rawFuel.value + " | consumption raw: " + latestVehicleState.rawConsumption.value)
+            appendLine("Range km: " + latestVehicleState.rangeKm.value + " | est=" + rangeStatus.rangeKmIsEstimate +
+                " | basis=" + (RangeFormatter.basisNote(rangeStatus.rangeBasisL100) ?: "—") +
+                " | fuel raw: " + latestVehicleState.rawFuel.value + " | consumption raw: " + latestVehicleState.rawConsumption.value)
             appendLine("VIN: " + (latestVehicleState.vinMasked.value ?: "—") + " [" + latestVehicleState.vinMasked.quality + "]" +
                 when (latestVehicleState.vinMatchesHistory.value) {
                     true -> " · совпадает с историей"

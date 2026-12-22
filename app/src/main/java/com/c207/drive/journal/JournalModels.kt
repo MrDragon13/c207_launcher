@@ -322,6 +322,7 @@ data class JournalSummarySnapshot(
     val avgTripKm: Float = 0f,
     val totalRoadHours: Float = 0f,
     val avgL100: Float? = null,
+    val learnedL100: Float? = null,
     val costPerKm: Float? = null,
     val winterAlertActive: Boolean = false,
     val startedAfterBootDelay: Boolean = false,

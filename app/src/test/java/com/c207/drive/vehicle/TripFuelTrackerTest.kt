@@ -53,4 +53,33 @@ class TripFuelTrackerTest {
         assertNull(s.avgLitersPer100Km)
         assertEquals(448, s.estimatedRangeKm)
     }
+
+    @Test
+    fun `default basis is marked as default estimate`() {
+        val s = TripFuelTracker().update(120_700f, 66, learnedL100 = null)
+        assertEquals(528, s.estimatedRangeKm)
+        assertEquals(12.5f, s.rangeBasisL100!!, 0.001f)
+        assertEquals(RangeSource.DEFAULT_ESTIMATE, s.rangeSource)
+    }
+
+    @Test
+    fun `learned history beats default and live average beats learned`() {
+        val t = TripFuelTracker()
+        val learned = t.update(120_700f, 66, learnedL100 = 11.0f)
+        assertEquals(RangeSource.LEARNED_HISTORY, learned.rangeSource)
+        assertEquals(600, learned.estimatedRangeKm) // 66 / 11 * 100
+
+        // drive 100 km using 10 L → live avg 10.0 wins
+        val live = t.update(120_800f, 56, learnedL100 = 11.0f)
+        assertEquals(RangeSource.LIVE_TRIP_AVG, live.rangeSource)
+        assertEquals(560, live.estimatedRangeKm)
+    }
+
+    @Test
+    fun `no fuel source yields no range estimate`() {
+        val s = TripFuelTracker().update(120_700f, null, learnedL100 = 11f)
+        assertNull(s.estimatedRangeKm)
+        assertNull(s.rangeSource)
+        assertNull(s.rangeBasisL100)
+    }
 }

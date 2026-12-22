@@ -41,7 +41,8 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
         val isParked: Boolean = false,
         val isFrost: Boolean = false,
         val alertText: String? = null,
-        val alertLevel: Int = 0 // 0=none, 1=bronze, 2=amber, 3=danger
+        val alertLevel: Int = 0, // 0=none, 1=bronze, 2=amber, 3=danger
+        val rangeEstimated: Boolean = false
     )
 
     private var state = State()
@@ -282,7 +283,7 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
             ),
             Metric(
                 "ЗАПАС",
-                state.rangeKm?.let { "$it км" } ?: "—",
+                state.rangeKm?.let { RangeFormatter.label(it, state.rangeEstimated) } ?: "—",
                 ((state.rangeKm ?: 0) / 700f).coerceIn(0f, 1f),
                 (state.rangeKm ?: 999) <= 80
             )

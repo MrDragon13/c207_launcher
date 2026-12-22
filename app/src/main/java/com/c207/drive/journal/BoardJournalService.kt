@@ -845,6 +845,9 @@ class BoardJournalService(
         val measuredServiceKm = serviceTrips.sumOf { it.distanceKm.toDouble() }.toFloat()
         val assyst = if (measuredServiceKm > 0) 1f + oilExtraWear / measuredServiceKm else 1f
         val winterAlert = (outsideTempC ?: 20f) <= 3f
+        val learnedL100 = JournalConsumptionBaseline.estimate(
+            db.queryTripsForRegression(200).filter { it.id != activeTripId }, now
+        )
 
         val snap = JournalSummarySnapshot(
             odometerKm = odometerKm,
@@ -859,6 +862,7 @@ class BoardJournalService(
             avgTripKm = avgTrip,
             totalRoadHours = totalRoadH,
             avgL100 = avgL,
+            learnedL100 = learnedL100,
             costPerKm = costPerKm,
             winterAlertActive = winterAlert,
             startedAfterBootDelay = startedAfterBootDelay,

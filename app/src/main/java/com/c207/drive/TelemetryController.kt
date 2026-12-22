@@ -30,6 +30,7 @@ class TelemetryController(
     private val tripFuelTracker = com.c207.drive.vehicle.TripFuelTracker(context)
     var boardJournalService: com.c207.drive.journal.BoardJournalService? = null
     private var lastObservedFuelLiters: Int? = null
+    private val fuelFreshness = com.c207.drive.vehicle.SourceFreshness(FUEL_FRESH_MS)
     private var tripSavePending = false
     private val saveTripSnapshot = Runnable {
         tripSavePending = false
@@ -41,6 +42,13 @@ class TelemetryController(
     private var lastWeatherFetchMs = 0L
     private var publishedState: VehicleState? = null
     private val expireReadings = Runnable { emitState(force = true) }
+    private val fuelExpiryRunnable: Runnable = object : Runnable {
+        override fun run() {
+            val now = clockMs()
+            syncTripFuelStats(now)
+            if (fuelFreshness.isFresh(now)) mainHandler.postDelayed(this, 1_000L)
+        }
+    }
     private var suspended = false
 
     private val gpsListener = LocationListener { loc: Location ->
@@ -81,6 +89,7 @@ class TelemetryController(
         tripFuelTracker.flush()
         if (started && !suspended && tripSavePending) saveTripSnapshot.run()
         started = false
+        mainHandler.removeCallbacks(fuelExpiryRunnable)
         mainHandler.removeCallbacksAndMessages(null)
         ioExecutor.shutdownNow()
         runCatching { locationManager.removeUpdates(gpsListener) }
@@ -95,7 +104,9 @@ class TelemetryController(
         suspended = sleeping
         if (sleeping) {
             lastObservedFuelLiters = null
+            fuelFreshness.reset()
             tripFuelTracker.flush()
+            mainHandler.removeCallbacks(fuelExpiryRunnable)
             mainHandler.removeCallbacks(saveTripSnapshot)
             tripSavePending = false
             tripCache.clear()
@@ -168,8 +179,9 @@ class TelemetryController(
         if (suspended) return
         val reading = com.c207.drive.vehicle.RawCanC207Decoder.decode(canId, data) ?: return
         vehicleRepo.onDecodedCanFrame(canId, reading, bus)
-        if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel && reading.liters != null) {
-            lastObservedFuelLiters = reading.liters
+        if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel) {
+            fuelFreshness.mark(clockMs())
+            reading.liters?.let { lastObservedFuelLiters = it }
         }
         if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.OutsideTemp ||
             reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel
@@ -179,13 +191,28 @@ class TelemetryController(
         emitState()
     }
 
-    /** Returns true only when this observation moves turn-signal freshness from stale to fresh. */
+    /**
+     * Handles per-batch CAN observations, including steady repeated values.
+     * Returns true only when a DriverControls observation moves turn-signal
+     * freshness from stale to fresh.
+     */
     fun onRawCanObserved(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>, nowMs: Long): Boolean {
         if (suspended) return false
-        if (frames.values.none { it is com.c207.drive.vehicle.RawCanC207Decoder.Reading.DriverControls }) return false
-        val wasFresh = vehicleRepo.isTurnSignalSourceFresh(nowMs)
-        vehicleRepo.noteDriverControlsObserved(nowMs)
-        return !wasFresh && vehicleRepo.isTurnSignalSourceFresh(nowMs)
+        var turnSignalFreshEdge = false
+        if (frames.values.any { it is com.c207.drive.vehicle.RawCanC207Decoder.Reading.DriverControls }) {
+            val wasFresh = vehicleRepo.isTurnSignalSourceFresh(nowMs)
+            vehicleRepo.noteDriverControlsObserved(nowMs)
+            turnSignalFreshEdge = !wasFresh && vehicleRepo.isTurnSignalSourceFresh(nowMs)
+        }
+        val fuelReadings = frames.values.filterIsInstance<com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel>()
+        if (fuelReadings.isNotEmpty()) {
+            fuelFreshness.mark(nowMs)
+            fuelReadings.forEach { fuel -> fuel.liters?.let { lastObservedFuelLiters = it } }
+            mainHandler.removeCallbacks(fuelExpiryRunnable)
+            mainHandler.postDelayed(fuelExpiryRunnable, FUEL_FRESH_MS + 250L)
+            syncTripFuelStats(nowMs)
+        }
+        return turnSignalFreshEdge
     }
 
     fun isTurnSignalSourceFresh(nowMs: Long): Boolean = vehicleRepo.isTurnSignalSourceFresh(nowMs)
@@ -195,9 +222,12 @@ class TelemetryController(
         var tripRelevant = false
         frames.forEach { (id, reading) ->
             vehicleRepo.onDecodedCanFrame(id, reading, bus = 1)
-            if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel && reading.liters != null) {
-                lastObservedFuelLiters = reading.liters
-                tripRelevant = true
+            if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Fuel) {
+                fuelFreshness.mark(clockMs())
+                if (reading.liters != null) {
+                    lastObservedFuelLiters = reading.liters
+                    tripRelevant = true
+                }
             } else if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.OutsideTemp) {
                 tripRelevant = true
             }
@@ -206,13 +236,16 @@ class TelemetryController(
         emitState()
     }
 
-    private fun syncTripFuelStats() {
+    private fun syncTripFuelStats(nowMs: Long = clockMs()) {
         val odo = vehicleRepo.currentState().odometerKm.value
-        val snap = tripFuelTracker.update(odo, lastObservedFuelLiters)
+        val freshFuel = lastObservedFuelLiters?.takeIf { fuelFreshness.isFresh(nowMs) }
+        val learnedL100 = boardJournalService?.currentSnapshot()?.learnedL100
+        val snap = tripFuelTracker.update(odo, freshFuel, learnedL100)
         vehicleRepo.onTripFuelMetrics(
             tripDistanceKm = snap.tripDistanceKm,
             avgL100 = snap.avgLitersPer100Km,
-            estimatedRangeKm = snap.estimatedRangeKm
+            estimatedRangeKm = snap.estimatedRangeKm,
+            rangeBasisL100 = snap.rangeBasisL100
         )
     }
 
@@ -279,5 +312,9 @@ class TelemetryController(
                 }
             }
         }
+    }
+
+    companion object {
+        const val FUEL_FRESH_MS = 30_000L
     }
 }

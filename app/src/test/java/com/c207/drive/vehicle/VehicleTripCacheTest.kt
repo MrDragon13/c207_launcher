@@ -1,6 +1,7 @@
 package com.c207.drive.vehicle
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,5 +105,35 @@ class VehicleTripCacheTest {
         assertEquals(-12f, state.steeringAngleDeg.value!!, 0.01f)
         repo.resetVehicleReadings()
         assertEquals(null, repo.currentState().batteryVoltage.value)
+    }
+
+    @Test
+    fun `estimated range and basis survive the cache as an estimate`() {
+        val original = VehicleStatus(
+            speed = null, speedFromGps = false, rpm = 640, rangeKm = 528,
+            rangeKmIsEstimate = true, rangeBasisL100 = 12.5f
+        )
+        val raw = VehicleTripCache.encode(original, bootCount = 42)
+        val repo = VehicleStateRepository(clockMs = { 5000L })
+        VehicleTripCache.applyTo(VehicleTripCache.parse(raw), repo)
+        val restored = VehicleStatus.from(repo.currentState(), 5000L)
+        assertEquals(528, restored.rangeKm)
+        assertTrue(restored.rangeKmIsEstimate)
+        assertEquals(12.5f, restored.rangeBasisL100!!, 0.01f)
+    }
+
+    @Test
+    fun `non-estimated range stays non-estimated after restore`() {
+        val original = VehicleStatus(
+            speed = null, speedFromGps = false, rpm = 640, rangeKm = 520,
+            rangeKmIsEstimate = false
+        )
+        val raw = VehicleTripCache.encode(original, bootCount = 42)
+        val repo = VehicleStateRepository(clockMs = { 5000L })
+        VehicleTripCache.applyTo(VehicleTripCache.parse(raw), repo)
+        val restored = VehicleStatus.from(repo.currentState(), 5000L)
+        assertEquals(520, restored.rangeKm)
+        assertFalse(restored.rangeKmIsEstimate)
+        assertNull(restored.rangeBasisL100)
     }
 }
