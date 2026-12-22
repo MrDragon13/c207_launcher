@@ -55,6 +55,7 @@ class TripAggregator {
     private var lastAltM: Double? = null
     private var startLat: Double? = null; private var startLon: Double? = null
     private var endLat: Double? = null; private var endLon: Double? = null
+    private var bootDelayed: Boolean = false
 
     fun isActive(): Boolean = active
 
@@ -74,22 +75,31 @@ class TripAggregator {
         lat: Double? = null,
         lon: Double? = null,
         altM: Double? = null,
-        gpsAccuracyM: Float? = null
+        gpsAccuracyM: Float? = null,
+        ignition: String? = null
     ): TripRecord? {
+        val phase = EnginePhaseResolver.resolve(ignition, rpm, speedKmh)
         val engineRunning = (rpm ?: 0) > 150 || (speedKmh ?: 0f) > 1f
         if (!active) {
-            if (!engineRunning) return null
+            if (phase != EnginePhase.RUNNING) return null
             val validGps = gpsAccuracyM != null && gpsAccuracyM < 40f
             reset(nowMs, odometerKm, fuelLiters, lat.takeIf { validGps }, lon.takeIf { validGps })
         }
 
+        // ECO Start/Stop at a light and missing-rpm batches freeze the active trip without accrual.
+        if (phase == EnginePhase.IDLE_STOP || phase == EnginePhase.UNKNOWN) {
+            lastTickMs = 0L
+            prevSpeedKmh = null
+            prevSpeedMs = 0L
+            return null
+        }
+
         // A confirmed engine stop ends the engine-start trip; SmartJourney owns multi-leg merging.
-        if (rpm != null && !engineRunning) {
+        if (phase != EnginePhase.RUNNING) {
             val finished = snapshot(endedAtMs = lastActiveSampleMs)
             active = false
             return finished
         }
-        if (!engineRunning) return null
 
         val dtSec = if (lastTickMs > 0L) ((nowMs - lastTickMs) / 1000.0).takeIf { it in 0.0..5.0 } ?: 0.0 else 0.0
         lastTickMs = nowMs
@@ -199,6 +209,10 @@ class TripAggregator {
         return null
     }
 
+    fun markBootDelayedStart() {
+        if (active) bootDelayed = true
+    }
+
     fun finish(endedAtMs: Long): TripRecord? {
         if (!active) return null
         val rec = snapshot(lastActiveSampleMs.takeIf { it > startedAtMs } ?: endedAtMs)
@@ -255,7 +269,8 @@ class TripAggregator {
             elevLossM = elevLossM.takeIf { it > 0.0 }?.toFloat(),
             startLat = startLat, startLon = startLon, endLat = endLat, endLon = endLon,
             acObserved = acTotal >= 60.0 && acTotal >= (movingSec + idleSec) * 0.5,
-            gasObserved = gasCount >= 60.0 && gasCount >= (movingSec + idleSec) * 0.5
+            gasObserved = gasCount >= 60.0 && gasCount >= (movingSec + idleSec) * 0.5,
+            startedAfterBootDelay = bootDelayed
         )
     }
 
@@ -277,6 +292,7 @@ class TripAggregator {
         b0 = 0.0; b1 = 0.0; b30 = 0.0; b60 = 0.0; b90 = 0.0; b120 = 0.0
         elevGainM = 0.0; elevLossM = 0.0; lastAltM = null
         startLat = lat; startLon = lon; endLat = lat; endLon = lon
+        bootDelayed = false
     }
 
     fun restore(record: TripRecord) {
@@ -300,5 +316,6 @@ class TripAggregator {
         b60 = record.speedBins.b60To90.toDouble(); b90 = record.speedBins.b90To120.toDouble(); b120 = record.speedBins.b120Plus.toDouble()
         elevGainM = record.elevGainM?.toDouble() ?: 0.0; elevLossM = record.elevLossM?.toDouble() ?: 0.0
         endLat = record.endLat; endLon = record.endLon
+        bootDelayed = record.startedAfterBootDelay
     }
 }

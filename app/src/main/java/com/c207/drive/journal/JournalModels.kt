@@ -85,7 +85,8 @@ data class TripRecord(
     val routeClusterId: Long? = null,
     val calculationVersion: Int = 2,
     val acObserved: Boolean = false,
-    val gasObserved: Boolean = false
+    val gasObserved: Boolean = false,
+    val startedAfterBootDelay: Boolean = false
 ) {
     val idleShare: Float get() = if (durationSec > 0) (idleSec.toFloat() / durationSec).coerceIn(0f, 1f) else 0f
 }

@@ -1,6 +1,7 @@
 package com.c207.drive.journal
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -148,5 +149,101 @@ class JournalEnginesTest {
         assertEquals(2, snap.segmentCount)
         assertEquals(1, snap.stopCount)
         assertEquals(3.0f, snap.fuelUsedL, 0.1f)
+    }
+
+    @Test
+    fun `idle stop freezes and resumes the same trip`() {
+        val agg = TripAggregator()
+        agg.onSample(0L, 100f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+        agg.onSample(1000L, 100.1f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+        assertNull(agg.onSample(2000L, 100.1f, 0f, 0, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON"))
+        val frozen = agg.snapshot()!!
+        assertEquals(100.1f, frozen.endOdoKm!!, 0.01f)
+        assertEquals(0.1f, frozen.distanceKm, 0.01f)
+        agg.onSample(40_000L, 100.3f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+        val trip = agg.finish(41_000L)!!
+        assertEquals(100.3f, trip.endOdoKm!!, 0.01f)
+        assertEquals(0.3f, trip.distanceKm, 0.01f)
+        assertEquals(0, trip.idleSec)
+    }
+
+    @Test
+    fun `unknown phase freezes active trip while ignition off acc crank or stopped finishes it`() {
+        fun activeTrip() = TripAggregator().apply {
+            onSample(0L, 100f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+            onSample(1000L, 100.1f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+        }
+
+        val unknown = activeTrip()
+        assertNull(unknown.onSample(2000L, 100.2f, 20f, null, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON"))
+        assertTrue(unknown.isActive())
+        val frozen = unknown.snapshot()
+        assertNotNull(frozen)
+        assertNull(frozen!!.endedAtMs)
+        assertEquals(0.1f, frozen.distanceKm, 0.01f)
+        assertNull(unknown.onSample(3000L, 100.3f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON"))
+        assertEquals(0L, unknown.finish(4000L)!!.startedAtMs)
+
+        fun assertFinishes(ignition: String, rpm: Int, speedKmh: Float) {
+            val agg = activeTrip()
+            val finished = agg.onSample(2000L, 100.2f, speedKmh, rpm, 80, 14f, 50, 10f, 0, false, 0f, ignition = ignition)
+            assertNotNull("$ignition/$rpm/$speedKmh must finish the trip", finished)
+            assertEquals(1000L, finished!!.endedAtMs)
+            assertEquals(0.1f, finished.distanceKm, 0.01f)
+            assertFalse(agg.isActive())
+            assertNull(agg.snapshot())
+        }
+        assertFinishes("OFF", 0, 0f)
+        assertFinishes("ACC", 0, 0f)
+        assertFinishes("CRANK", 300, 0f)
+        assertFinishes("ON", 0, 12f)
+    }
+
+    @Test
+    fun `speed alone without rpm does not start a trip`() {
+        assertNull(TripAggregator().onSample(0L, 100f, 20f, 0, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON"))
+        assertNull(TripAggregator().onSample(0L, 100f, 20f, null, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON"))
+    }
+
+    @Test
+    fun `boot delayed mark travels into snapshot restore and finish`() {
+        val agg = TripAggregator()
+        agg.onSample(0L, 100f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+        assertFalse(agg.snapshot()!!.startedAfterBootDelay)
+        agg.markBootDelayedStart()
+        assertTrue(agg.snapshot()!!.startedAfterBootDelay)
+        val saved = agg.finish(1000L)!!
+        assertTrue(saved.startedAfterBootDelay)
+        val restored = TripAggregator().also { it.restore(saved) }
+        assertTrue(restored.snapshot()!!.startedAfterBootDelay)
+    }
+
+    @Test
+    fun `boot delayed mark is ignored while inactive and does not leak into the next trip`() {
+        val agg = TripAggregator()
+        agg.markBootDelayedStart()
+        agg.onSample(0L, 100f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+        assertFalse(agg.snapshot()!!.startedAfterBootDelay)
+        agg.markBootDelayedStart()
+        assertTrue(agg.finish(1000L)!!.startedAfterBootDelay)
+        agg.onSample(2000L, 100f, 20f, 900, 80, 14f, 50, 10f, 0, false, 0f, ignition = "ON")
+        assertFalse(agg.snapshot()!!.startedAfterBootDelay)
+    }
+
+    @Test
+    fun `idle stop keeps smart journey alive without driving time or new stops`() {
+        val j = SmartJourneyTracker()
+        j.onSample(0L, 100f, 40f, 1500, 50)
+        j.onSample(2000L, 100.05f, 40f, 1500, 49)
+        j.onSample(3000L, 100.05f, 0f, 0, 49, idleStop = true)
+        j.onSample(63_000L, 100.1f, 40f, 1500, 49)
+        val s = j.snapshot()
+        assertTrue(s.active)
+        assertEquals(0, s.stopCount)
+        assertEquals(0, s.stopSec)
+        assertEquals(1, s.segmentCount)
+        assertEquals(0.1f, s.distanceKm, 0.001f)
+        assertEquals(1f, s.fuelUsedL, 0.001f)
+        assertTrue("driving time must exclude the idle stop", s.drivingSec <= 2)
     }
 }

@@ -34,18 +34,19 @@ class SmartJourneyTracker {
         odometerKm: Float?,
         speedKmh: Float?,
         rpm: Int?,
-        fuelLiters: Int?
+        fuelLiters: Int?,
+        idleStop: Boolean = false
     ) {
         if (rpm == null && (speedKmh ?: 0f) <= 1f) return
-        val engineRunning = (rpm ?: 0) > 150 || (speedKmh ?: 0f) > 1f
+        val runningNow = (rpm ?: 0) > 150 || (speedKmh ?: 0f) > 1f
         if (!active) {
-            if (!engineRunning) {
+            if (!runningNow) {
                 lastOdoKm = odometerKm ?: lastOdoKm
                 lastFuelL = fuelLiters ?: lastFuelL
                 return
             }
             startNew(nowMs, odometerKm, fuelLiters)
-        } else if (engineRunning && (engineWasOff || nowMs - lastActiveAtMs > MAX_STOP_MERGE_MS)) {
+        } else if (runningNow && (engineWasOff || nowMs - lastActiveAtMs > MAX_STOP_MERGE_MS)) {
             val pauseMs = if (lastActiveAtMs > 0L) (nowMs - lastActiveAtMs).coerceAtLeast(0L) else 0L
             if (pauseMs > MAX_STOP_MERGE_MS) {
                 completed = snapshot()
@@ -63,7 +64,18 @@ class SmartJourneyTracker {
             }
         }
 
-        if (engineRunning) {
+        // ECO Start/Stop keeps the journey alive: refresh last marks and clear engineWasOff
+        // without accruing driving time, distance, fuel, stops or segments.
+        if (idleStop && !runningNow) {
+            lastActiveAtMs = nowMs
+            lastTickMs = nowMs
+            lastOdoKm = odometerKm ?: lastOdoKm
+            lastFuelL = fuelLiters ?: lastFuelL
+            engineWasOff = false
+            return
+        }
+
+        if (runningNow) {
             val dtSec = if (lastTickMs > 0L) ((nowMs - lastTickMs) / 1000.0).takeIf { it in 0.0..5.0 } ?: 0.0 else 0.0
             drivingSec += dtSec
             lastActiveAtMs = nowMs
@@ -87,7 +99,7 @@ class SmartJourneyTracker {
             if (odometerKm != null) lastOdoKm = odometerKm
             if (fuelLiters != null) lastFuelL = fuelLiters
         }
-        engineWasOff = !engineRunning
+        engineWasOff = !runningNow && !idleStop
     }
 
     private fun startNew(nowMs: Long, odo: Float?, fuel: Int?) {
