@@ -3,8 +3,9 @@
 **Дата:** 2026-12-22
 **Ветка:** `v3-living-cockpit`
 **База (до Task 1):** `1710e7f` (v5.24 foundation, 49 suites / 261 tests)
-**Финал:** `HEAD` ветки после Task 7 — `docs: v5.25 music autostart architecture, results and signed build`
-(этот файл входит в коммит)
+**Task 7:** `20aa0a2` — docs: v5.25 music autostart architecture, results and signed build
+**Фикс-волна после whole-branch review:** `b2cdb52` (код + тесты) + этот docs-коммит;
+итог — 54 suites / 317 tests, пересобранный подписанный APK и повторный эмуляторный smoke
 **Спецификация:** `docs/superpowers/specs/2026-12-22-music-autostart-design.md`
 **План:** `docs/superpowers/plans/2026-12-22-music-autostart.md`
 **Архитектура:** `docs/ARCHITECTURE.md` (§8 «Автозапуск Яндекс Музыки»)
@@ -30,7 +31,10 @@
 | `decbb67` | car docs | docs: account for cold-weather ECO Start/Stop unavailability in car checklist |
 | `eeb3a84` | car docs | docs: interactive step-by-step live car session script |
 | `6b2f64b` | car docs | docs: rewrite live car session script phone-friendly with merged check blocks |
-| HEAD (Task 7) | 7 | docs: v5.25 music autostart architecture, results and signed build |
+| `d01502b` | car docs | docs: note continuous full-session log capture and auto-resume in live car script (Task 7 reviewer minor) |
+| `20aa0a2` | 7 | docs: v5.25 music autostart architecture, results and signed build |
+| `b2cdb52` | review fix wave (code + tests) | fix: record ACC sleep start only from observed OEM broadcast edge |
+| HEAD (этот файл) | review fix wave (docs) | docs: update v5.25 results for whole-branch review fixes |
 
 ## 2. Что вошло
 
@@ -42,34 +46,37 @@
 | 4 | `TaskDisplayMover` (вынесен из `VirtualDisplayZoneHost`), `WarmMusicDisplayHost` (скрытый `C207_music_warm`), делегирование в `VirtualDisplayZoneHost.launchOnDisplay` | — (Android/рефлексия-адаптеры; compile + эмулятор) |
 | 5 | Чистый `MusicAutostartController` (порты `MusicSessionPort`, `WarmMusicPort`, `AutostartScheduler`); фикс `7e3bb32`: безусловный `onAccSleepStarted()`, `abort()` перевзводит попытку | `MusicAutostartControllerTest` 25 |
 | 6 | Проводка `MainActivity`: `setupCoreControllers`, `onLauncherReady()` в `onCreate`/`onResume`/`recheckDisplayOwnership`/пробуждении ACC, edge-only `onAccSleepStarted()`, `moveTaskToDisplay` перед fullscreen, `onSettingChanged()` (тумблер и импорт), строка диагностики, `onDestroy` → `cancel()` + `release()`; фикс `168c113`: сон фиксируется только по наблюдённому фронту `false → true` | — (compile + эмулятор) |
-| 7 | `versionName = "5.25"` (`versionCode = 2`), `docs/ARCHITECTURE.md` §8, этот отчёт, platform-APK `E-Coupe-v5.25-music-autostart-platform.apk`, эмуляторный smoke | итог 53 suites / 308 tests |
+| 7 | `versionName = "5.25"` (`versionCode = 2`), `docs/ARCHITECTURE.md` §8, этот отчёт, platform-APK `E-Coupe-v5.25-music-autostart-platform.apk`, эмуляторный smoke | итог Task 7: 53 suites / 308 tests |
+| Review fix wave (`b2cdb52`) | Чистый `AccSleepSessionGate` + проводка в `MainActivity`: старт ACC-сна только по наблюдённому OEM-вещанию (`syncOemAccSleeping()`/`sync()` при старте не запускают сон, `applySystemPriority` только `onLauncherReady()` на пробуждении); `isPauseExempt` → `windowChangesSuspended`; guard `bootCount < 0` в `MusicAutostartPolicy`; регрессионный тест ACC-сна на fallback | `AccSleepSessionGateTest` 6, `MusicAutostartPolicyTest` 10 (+2), `MusicAutostartControllerTest` 26 (+1); итог 54 suites / 317 tests |
 
 ## 3. Тесты
 
-Сборочный скрипт выполнил `gradle --offline clean testDebugUnitTest assembleDebug`:
-**BUILD SUCCESSFUL in 47s** (42 actionable tasks: 42 executed). Новых предупреждений компилятора
-нет; в выводе только давние (`SettingsBackup.kt:404` неиспользуемый `context`,
+Финальный прогон фикс-волны: `gradle --offline testDebugUnitTest --rerun-tasks` — **BUILD SUCCESSFUL in 41s**
+(26 actionable tasks: 26 executed). Сборочный скрипт выполнил
+`gradle --offline clean testDebugUnitTest assembleDebug` — **BUILD SUCCESSFUL in 43s**
+(42 actionable tasks: 42 executed), затем `Platform APK ready.`; новых предупреждений компилятора
+нет (в выводе только давние: `SettingsBackup.kt:404` неиспользуемый `context`,
 `EventCenterBridge.kt` — deprecation/лишние safe call).
 
-| Метрика | База (v5.24) | Итог v5.25 |
-|---|---|---|
-| Suites | 49 | **53** |
-| Tests | 261 | **308** |
-| Failures / Errors / Skipped | 0 / 0 / 0 | **0 / 0 / 0** |
+| Метрика | База (v5.24) | Task 7 | Фикс-волна (итог) |
+|---|---|---|---|
+| Suites | 49 | 53 | **54** |
+| Tests | 261 | 308 | **317** |
+| Failures / Errors / Skipped | 0 / 0 / 0 | 0 / 0 / 0 | **0 / 0 / 0** |
 
-Прирост: +4 suites, +47 тестов. Итог получен суммированием
-`app/build/test-results/testDebugUnitTest/TEST-*.xml` после чистого прогона скрипта; финальная
-проверка `gradle --offline testDebugUnitTest` перед коммитом — **BUILD SUCCESSFUL** (1 с,
-`UP-TO-DATE` после чистого прогона скрипта); принудительный полный перепрогон
-`gradle --offline testDebugUnitTest --rerun-tasks` — **BUILD SUCCESSFUL in 40s** (26 actionable
-tasks: 26 executed), те же 53 suites / 308 tests / 0 failures / 0 errors / 0 skipped.
+Прирост фикс-волны: +1 suite (`AccSleepSessionGateTest`, 6 тестов), +2 теста в
+`MusicAutostartPolicyTest` (сбой чтения `bootCount < 0`), +1 тест в `MusicAutostartControllerTest`
+(ACC-сон на fallback). Итог получен суммированием
+`app/build/test-results/testDebugUnitTest/TEST-*.xml` после чистого прогона скрипта
+(54 файла, 317 тестов, 0 failures / 0 errors / 0 skipped).
 
 | Suite | Тип | Тестов | Что покрывает |
 |---|---|---|---|
-| `media/MusicAutostartPolicyTest` | JVM | 8 | сброс по `bootCount`; порог 20 мин (`>=`): 19:59.999 не сбрасывает, ровно 20:00 сбрасывает; короткий сон сохраняет латч и чистит timestamp; `onPlaybackStarted` снимает латч; прерванный сон; `snapshot()` read-only; повторные переходы не перезаписывают store |
+| `media/AccSleepSessionGateTest` | JVM | 6 | наблюдённый фронт `awake → sleeping` → `true`; повторное `sleeping` → `false`; `sleeping → awake` → `false`, следующий `awake → sleeping` → `true`; `sync(true)` (пересоздание/перезапуск во время сна) не даёт старта и подавляет повторное `sleeping`; `sync(true)` → `sync(false)` → наблюдённый сон → `true`; начальное состояние/`sync(false)` старта не дают |
+| `media/MusicAutostartPolicyTest` | JVM | 10 (+2) | сброс по `bootCount`; сбой чтения `bootCount = -1` сохраняет латч ручной паузы (возврат `false`, `manualPause=true`, `bootCount=7`, без лишней записи) и на свежем состоянии оставляет `-1` без сброса; порог 20 мин (`>=`): 19:59.999 не сбрасывает, ровно 20:00 сбрасывает; короткий сон сохраняет латч и чистит timestamp; `onPlaybackStarted` снимает латч; прерванный сон; `snapshot()` read-only; повторные переходы не перезаписывают store |
 | `media/MusicAutostartStoreTest` | Robolectric | 4 | дефолты; round-trip через новый экземпляр; точные имя prefs/ключи/формат (`boot` строкой, `manualPause` `"1"`/`"0"`, `accSleepAt` Long); устойчивость к мусору; `currentBootCount()` из `Settings.Global.BOOT_COUNT` |
 | `media/PlaybackTransitionTrackerTest` | JVM | 8 | `PLAYING→PAUSED` → `USER_PAUSED`; внутренняя пауза (`noteInternalPause`) и exempt-предикат; следующий ручной цикл снова срабатывает; `PAUSED→PLAYING` → `PLAYBACK_STARTED`; начальный `PAUSED` игнорируется; `STOPPED/NONE`; `reset()` |
-| `media/MusicAutostartControllerTest` | JVM (фейки, ручной планировщик) | 25 | скрытый запуск → сессия → `play()` → `started`; `already_playing`; существующая paused-сессия (`resume_existing`); таймаут сессии → fallback → `started_fallback`/`fallback_timeout`; `play_timeout`; ручная пауза блокирует; границы 19:59/20:00; сброс по boot; одна попытка на активацию и дедуп `onLauncherReady`; отказ guard в `attempt()` не расходует активацию, `aborted` перевзводит; `no_listener`/`not_installed`/disabled; ACC-сон на старт-дилее/ожидании сессии/ожидании play/fallback отменяет таймеры, освобождает VD и исключает поздний `play()`; повторный сон после пропущенного пробуждения пишет новое время; `onUserPaused` отменяет пул; `cancel()`; `onSettingChanged()`; `DEFAULT_TARGET_PACKAGE` |
+| `media/MusicAutostartControllerTest` | JVM (фейки, ручной планировщик) | 26 (+1) | скрытый запуск → сессия → `play()` → `started`; `already_playing`; существующая paused-сессия (`resume_existing`); таймаут сессии → fallback → `started_fallback`/`fallback_timeout`; `play_timeout`; ручная пауза блокирует; границы 19:59/20:00; сброс по boot; одна попытка на активацию и дедуп `onLauncherReady`; отказ guard в `attempt()` не расходует активацию, `aborted` перевзводит; `no_listener`/`not_installed`/disabled; ACC-сон на старт-дилее/ожидании сессии/ожидании play/fallback (включая новый тест: после `session_timeout_fallback` с запланированным fallback-тиком `onAccSleepStarted()` освобождает VD, снимает pending, исключает поздний `play()` и повторный fallback-тик) отменяет таймеры, освобождает VD и исключает поздний `play()`; повторный сон после пропущенного пробуждения пишет новое время; `onUserPaused` отменяет пул; `cancel()`; `onSettingChanged()`; `DEFAULT_TARGET_PACKAGE` |
 | `settings/DriveSettingsTest` | JVM | 18 (+1) | `musicAutostart` по умолчанию `true`, JSON round-trip `false`, отсутствие ключа → `true` |
 | `system/SettingsBackupTest` | JVM | 5 (+1) | экспорт/строгий импорт `musicAutostart` (`false`) и отказ на неверном типе `"yes"` |
 
@@ -87,14 +94,14 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
     -OutFile "E-Coupe-v5.25-music-autostart-platform.apk"
 ```
 
-Скрипт напечатал `BUILD SUCCESSFUL in 47s` и `Platform APK ready.`, код возврата 0; подпись
-подтверждена `apksigner verify --print-certs`.
+Скрипт (после фикс-волны `b2cdb52`) напечатал `BUILD SUCCESSFUL in 43s` и `Platform APK ready.`, код
+возврата 0; подпись подтверждена `apksigner verify --print-certs` (ожидаемый сертификат платформы).
 
 | Параметр | Значение |
 |---|---|
 | Путь | `D:\GT7\C207Drive\E-Coupe-v5.25-music-autostart-platform.apk` (корень репозитория, gitignored `*.apk`) |
-| Размер | **38 550 096 байт** |
-| SHA-256 APK | `058a6bced404bb8255845a417414bbbe0fc7b653cccf0c7a3d22a3837b98db2e` |
+| Размер | **38 554 192 байт** (было 38 550 096 до фикс-волны) |
+| SHA-256 APK | `90826f677569b158948948054bf134fc108e965fb473eedc71255d8e519087c9` (было `058a6bce…8db2e` до фикс-волны) |
 | Сертификат подписанта SHA-256 | `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8` (совпадает с эталоном ГУ) |
 | Сертификат DN | `EMAILADDRESS=android@android.com, CN=Android, OU=Android, O=Android, L=Mountain View, ST=California, C=US` |
 | versionName / versionCode | `5.25` / `2` |
@@ -180,6 +187,31 @@ C207 Drive (PID 7079) на главном экране, тумблер вклю�
 | `08_home_after_warm_launch_attempt.png`, `08_..._dump.xml` | Главный экран при живом `C207_music_warm` (дамп — окно Музыки с display 10) |
 | `09_home_dimmed_by_yandex_anr_dialog.png`, `09b_...png`, `09_home_dump_under_anr_dialog.xml`, `10_home_dimmed_after_back_dialog_still_open.png`, `10_window_dump_with_yandex_anr.txt` | Лаунчер, затемнённый системным ANR-диалогом Яндекс Музыки (подтверждение окна — в дампе window) |
 | `11_final_home_clean.png` | Итоговый чистый главный экран после снятия ANR-диалога |
+| `12_home_after_review_fix.png` | Главный экран после повторного smoke фикс-волны (`b2cdb52`): чистый лаунчер, 2400×896 |
+
+### 5.5 Повторный smoke после фикс-волны (review fix wave, `b2cdb52`)
+
+Все команды снова выполнялись только к `-s emulator-5554`; `192.168.1.92:5555` не затрагивался.
+Эмулятор уже работал (`BOOT_COUNT = 11`, экран 2400×896); AVD не перезапускался.
+
+| Шаг | Результат |
+|---|---|
+| `adb -s emulator-5554 install -r E-Coupe-v5.25-music-autostart-platform.apk` | `Performing Incremental Install` / `Performing Streamed Install` / **Success** (код 0) |
+| `dumpsys package com.c207.drive` | `versionName=5.25`, `versionCode=2`, `minSdk=34`, `targetSdk=34`, `lastUpdateTime=2026-12-22 23:45:46` |
+| `cmd notification allow_listener com.c207.drive/com.c207.drive.media.MusicNotificationListener` | код 0; `enabled_notification_listeners` = `com.c207.drive/com.c207.drive.media.MusicNotificationListener` |
+| `logcat -c`; `am force-stop com.c207.drive`; `am start -W -n com.c207.drive/.MainActivity` | `Status: ok`, `LaunchState: WARM`, `TotalTime: 874 ms`, `WaitTime: 875 ms`; `pidof = 7677` |
+| `logcat -d -s C207AutoStart` (после ~15 с) | `23:45:56.393 warm_launch` → `23:46:06.444 session_timeout_fallback` → `23:46:06.648 fallback_play` → `23:46:09.463 fallback_timeout` (ветка скрытого запуска и fallback; Яндекс Музыка на AVD не авторизована) |
+| `dumpsys display` (grep `C207_music_warm`) | дисплей присутствует: `C207_music_warm`, `displayId 13`, 1280×576, density 240, `state ON`, `owner com.c207.drive (uid 1000)`, `type VIRTUAL`, `FLAG_OWN_CONTENT_ONLY`, `FLAG_DESTROY_CONTENT_ON_REMOVAL`, `FLAG_TRUSTED` |
+| `dumpsys activity activities` | `Display #13`: `Task{331a8ae #338 ... ru.yandex.music ... mode=fullscreen}`, `topResumedActivity=ru.yandex.music/.entry.EntryScreenActivity t338`; процесс `ru.yandex.music` PID 7771; лаунчер — `com.c207.drive/.MainActivity t336` на main display |
+| `dumpsys media_session` | `ru.yandex.music` (PID 7771) `active=true`, `state=PlaybackState {state=ERROR(7), ..., error=Log in to manage music via Android Auto}` — воспроизведение на AVD невозможно; `fallback_play` выполнен один раз |
+| `logcat -d -b crash` | единственная запись — падение самой Яндекс Музыки: `FATAL EXCEPTION: main`, `Process: ru.yandex.music:passport, PID: 6776`, `ForegroundServiceDidNotStartInTimeException ... Media3LibraryService` (23:45:56.586); записей `com.c207.drive`/C207 нет, `FATAL EXCEPTION` в `com.c207.drive` нет |
+| Главный экран | `12_home_after_review_fix.png` — валидный PNG 2400×896 (1 495 760 байт): чистый лаунчер, часы `23:46`, кадров Яндекс Музыки на main display нет, ANR-диалога на экране нет |
+| ACC-сон / пересоздание Activity во сне | на эмуляторе не воспроизводится (нет OEM-свойства `zxw.sys.data.acc_state` и ACC-вещаний); покрыто `AccSleepSessionGateTest`, `MusicAutostartPolicyTest`, `MusicAutostartControllerTest`; живая проверка — car-only (§7) |
+
+Поведение `dumpsys display`/`dumpsys activity`/`C207AutoStart` совпадает с smoke Task 7 (§5.3):
+`C207_music_warm` 1280×576, задача Музыки на тёплом дисплее, `session_timeout_fallback` через ~10 с,
+`fallback_play` и `fallback_timeout` через ~3 с; отличия только в `displayId` (13 вместо 10),
+PID и времени.
 
 ## 6. Отклонения и примечания
 
@@ -188,9 +220,30 @@ C207 Drive (PID 7079) на главном экране, тумблер вклю�
 - **`onAccSleepStarted()` безусловный + edge-guard в `MainActivity`.** В Task 5 (`7e3bb32`) из
   контроллера удалён флаг `accSleepActive`: `onAccSleepStarted()` всегда пишет время сна, отменяет
   таймеры, освобождает VD и перевзводит попытку (исправлен баг серии пропущенных ACC-циклов).
-  Edge-детект перенесён в вызывающую сторону: `MainActivity.applySystemPriority` вызывает хук только
-  при наблюдённом переходе `previous?.accSleeping == false → true` (`168c113`), чтобы пересоздание
-  Activity уже во время сна не перезаписывало `accSleepAt` и не сдвигало 20-минутное окно.
+  Edge-детект перенесён в вызывающую сторону. В Task 6 (`168c113`) это был `previous?.accSleeping == false`
+  в `applySystemPriority`; whole-branch review нашёл, что при пересоздании Activity/перезапуске
+  процесса во время сна синхронный `oemGate.accSleeping()` в `onCreate`/`onStart` создаёт
+  синтетический переход `false → true` и перезаписывает `accSleepAt`. В фикс-волне (`b2cdb52`)
+  введён чистый `AccSleepSessionGate`: baseline синхронизируется системным свойством
+  (`accSleepStartGate.sync(oemGate.accSleeping() == true)` сразу после создания `oemGate`, до
+  приёмников), `syncOemAccSleeping()` в `onCreate`/`onStart` только синхронизирует gate и диспатчит
+  `AccSleepChanged` без старта сна; `EventCenterBridge.onAccSleepChanged` вызывает
+  `accSleepStartGate.onOemAccSleepState(sleeping)`, и только наблюдённый фронт `awake → sleeping`
+  запускает `musicAutostart.onAccSleepStarted()`. `applySystemPriority` сон не запускает — только
+  `onLauncherReady()` при `accSleeping == false`. Пересоздание/перезапуск во сне больше не
+  перезаписывает `accSleepAt` и не сдвигает 20-минутное окно (покрыто `AccSleepSessionGateTest`).
+- **`isPauseExempt` = `windowChangesSuspended`** (фикс-волна `b2cdb52`): вместо
+  `systemCallActive || accSleeping` предикат использует `ShellStateV3.windowChangesSuspended`, который
+  уже покрывает ACC-сон, звонок, OEM-приоритеты (камера 360, COMAND) и погашенный экран — паузы не по
+  воле пользователя не ставят `manualPause` (требование спецификации).
+- **Guard `bootCount < 0`** (фикс-волна `b2cdb52`): `MusicAutostartStore.currentBootCount()` при
+  сбое чтения `Settings.Global.BOOT_COUNT` возвращает -1; `MusicAutostartPolicy.onLauncherReady`
+  игнорирует отрицательный аргумент и использует сохранённый `cur.bootCount`, поэтому транзиентный
+  сбой чтения не выглядит новым boot и не сбрасывает латч ручной паузы. Покрыто тестами
+  `MusicAutostartPolicyTest`.
+- **Fallback-ветка ACC-сна покрыта тестом** (фикс-волна `b2cdb52`): после
+  `session_timeout_fallback` с запланированным fallback-тиком `onAccSleepStarted()` освобождает
+  тёплый дисплей, снимает pending-задачу и исключает поздний `play()`/повторный fallback-тик.
 - **`abort()` перевзводит попытку.** Отказ guard в `sessionTick`/`playTick`/`fallbackTick` логирует
   `aborted` и сбрасывает `attemptInFlightOrDone`, чтобы следующий `onLauncherReady()` повторил
   попытку; отказ guard в `attempt()` (до расхода активации) также не расходует активацию.
@@ -213,19 +266,24 @@ C207 Drive (PID 7079) на главном экране, тумблер вклю�
   («4» → «5» переключателей); live-превью вкладки «Музыка» по-прежнему описывает только оформление.
 - **Эмулятор:** Яндекс Музыка установлена (`ru.yandex.music`), но не авторизована — её
   MediaSession отдаёт `ERROR(7)` «Log in to manage music via Android Auto»; поэтому проверены
-  переключатель и его сохранение, скрытый `C207_music_warm` (1280×576@240, displayId 10), задача
-  `ru.yandex.music` на Display #10, таймаут сессии → fallback → `fallback_timeout`, отсутствие
-  кадров Музыки на main display, освобождение VD при смерти процесса. Реальное воспроизведение,
-  ручная пауза через MediaSession, ACC-сон и перенос задачи в зону/fullscreen — **car-only** (§7).
-- **ANR Яндекс Музыки на эмуляторе** (см. §5.3) — следствие `play()` к неавторизованной Музыке
-  (`startForegroundService` без `startForeground`), не дефект C207 Drive; crash-буфер пуст.
+  переключатель и его сохранение, скрытый `C207_music_warm` (1280×576@240, displayId 10, после
+  фикс-волны — displayId 13), задача `ru.yandex.music` на Display #10/#13, таймаут сессии → fallback
+  → `fallback_timeout`, отсутствие кадров Музыки на main display, освобождение VD при смерти
+  процесса. Реальное воспроизведение, ручная пауза через MediaSession, ACC-сон и перенос задачи в
+  зону/fullscreen — **car-only** (§7). Повторный smoke после фикс-волны (§5.5) дал тот же профиль
+  `warm_launch → session_timeout_fallback → fallback_play → fallback_timeout`; ACC-сон/пересоздание
+  во сне на AVD не воспроизводятся и покрыты юнит-тестами.
+- **ANR/краш Яндекс Музыки на эмуляторе** (см. §5.3) — следствие `play()` к неавторизованной Музыке
+  (`startForegroundService` без `startForeground`), не дефект C207 Drive. В smoke Task 7 crash-буфер
+  был пуст; в повторном smoke §5.5 там только падение процесса `ru.yandex.music:passport` (та же
+  причина), записей `com.c207.drive`/C207 нет.
 - **Запуск на эмуляторе всегда `LaunchState: WARM`** после `am force-stop` (задача остаётся в
   recents, процесс перезапускается с новым PID); `onCreate` и `onResume` при этом выполняются,
   `C207AutoStart` пишет попытку.
 - **Унаследованные ограничения v5.24:** `versionCode = 2` сохранён; откат на v5.23 после обновления
   БД журнала до v5 ломает журнал (`onDowngrade`) — не откатываться; системные разделы не менялись.
-- **Открытых блокеров нет:** сборка, подпись, 53/308 тестов, установка и smoke прошли; замечания
-  выше — ограничения среды и вынесенные на машину проверки.
+- **Открытых блокеров нет:** сборка, подпись, 54/317 тестов, установка и smoke (включая повторный
+  smoke после фикс-волны) прошли; замечания выше — ограничения среды и вынесенные на машину проверки.
 
 ## 7. Ручной чек-лист на машине (car-only)
 

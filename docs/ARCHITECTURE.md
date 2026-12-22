@@ -26,7 +26,7 @@
 | Оболочка v3 | `shell/v3/`: `ShellStateV3`, `ShellReducer`, `CockpitStore`, `Commands`, `CommandRouter`, `CockpitEffectHandler`, `ShellOverlayWindowHost`, `AdaptiveSurfacePolicy`, `MotionChoreographer`, `NativeLayoutMotion`, `ArtworkTransition`, `SceneLayoutDrawable`; `shell/CockpitCoordinator` | Единая точка входа пользовательских интентов, детерминированная state machine сцен/панелей, хосты overlay-окон (Top Command Bar, панели), политика контекстного слота |
 | Оконные хосты | `windowing/`: `AppTaskController`, `FreeformTaskController`, `TaskGeometryResolver`, `VirtualDisplayZoneHost`, `TaskDisplayMover`, `WarmMusicDisplayHost`, `ZoneFrameOverlay`, `ZoneTransitionVeilOverlay` | Размещение чужих приложений в зонах: freeform-задачи (fallback) и VirtualDisplay-хосты, геометрия задач, перенос существующих задач между дисплеями, скрытый тёплый дисплей музыки, рамки/переходы |
 | Настройки и система | `settings/`: `DriveSettings`, `DriveSettingsCodec`, `DriveSettingsStore`; `system/`: `SettingsBackup`, `DiagnosticsExporter`, `NetworkTimeProbe`, `PreferredWifiController`, `WifiAdbController`, `SensorProbe` | Модель настроек, JSON-кодек с клампами, SharedPreferences-хранилище, строгий импорт/экспорт бэкапа, диагностика, Wi-Fi/ADB/время/сенсоры |
-| Медиа | `media/`: `MediaSessionController`, `MediaSessionMapper`, `MediaWakePlanner`, `MusicNotificationListener`; `MusicAutostartPolicy`, `MusicAutostartStore`, `MusicAutostartController`, `PlaybackTransitionTracker` | MediaSession-управление, маппинг пакетов, один подтверждённый путь фонового запуска музыки; автозапуск Яндекс Музыки (сессионная политика, скрытый старт, классификация ручной/автопаузы) |
+| Медиа | `media/`: `MediaSessionController`, `MediaSessionMapper`, `MediaWakePlanner`, `MusicNotificationListener`; `MusicAutostartPolicy`, `MusicAutostartStore`, `MusicAutostartController`, `AccSleepSessionGate`, `PlaybackTransitionTracker` | MediaSession-управление, маппинг пакетов, один подтверждённый путь фонового запуска музыки; автозапуск Яндекс Музыки (сессионная политика, скрытый старт, классификация ручной/автопаузы) |
 | Каталог и лаборатория | `catalog/`: `AppDrawerCatalog`, `CatalogPresentation`; `vdlab/VirtualDisplayLabActivity` | Каталог приложений (поиск/сортировка/категории), лаборатория VirtualDisplay |
 
 Корневой пакет `com.c207.drive` содержит только `MainActivity.kt` (и два телеметрических теста
@@ -285,12 +285,22 @@ flush), а не по `deliver`:
 - **`media/MusicAutostartPolicy.kt`** (чистый, без `android.*`): `MusicAutostartState(bootCount = -1,
   manualPause = false, accSleepStartedAtMs = 0L)`, `MusicAutostartStateStore { load(); save(state) }`,
   `MusicAutostartPolicy(store, clockMs, idleResetMs = IDLE_RESET_MS)`, `IDLE_RESET_MS = 1_200_000L`.
-  `onLauncherReady(bootCount): Boolean` — смена `bootCount` сбрасывает всё состояние на новый boot;
+  `onLauncherReady(bootCount): Boolean` — отрицательный `bootCount` (сбой чтения
+  `Settings.Global.BOOT_COUNT`) игнорируется: берётся сохранённый `cur.bootCount`, поэтому сбой
+  чтения не выглядит как новый boot и не снимает `manualPause` (если и сохранённый `bootCount`
+  равен -1, он остаётся -1); смена `bootCount` сбрасывает всё состояние на новый boot;
   при `manualPause && accSleepStartedAtMs > 0 && now - accSleepStartedAtMs >= idleResetMs` латч
   снимается и timestamp обнуляется; иначе ненулевой timestamp очищается с сохранением латча; возвращает
   `!manualPause`, пишет в store только при изменении. `onAccSleepStarted()` записывает
   `accSleepStartedAtMs = clockMs()`; `onUserPaused()` ставит `manualPause = true`; `onPlaybackStarted()`
   снимает `manualPause`; `snapshot()` — read-only снимок для диагностики и тестов.
+- **`media/AccSleepSessionGate.kt`** (чистый, без `android.*`): сессионный детектор фронта ACC-сна.
+  `sync(sleepingNow)` сверяет baseline с системным свойством (`zxw.sys.data.acc_state`) и никогда не
+  сообщает о начале сна; `onOemAccSleepState(sleepingNow): Boolean` возвращает `true` только на
+  наблюдённом OEM-вещании перехода `awake → sleeping`. Начало сна фиксируется только по такому
+  фронту; синхронизация при старте/пересоздании Activity не запускает и не перезаписывает сон,
+  поэтому пересоздание/перезапуск процесса во время сна не сдвигает сохранённый `accSleepAt` и
+  20-минутное окно.
 - **`media/MusicAutostartStore.kt`** (Android-адаптер): `SharedPreferences("c207_music_autostart")`,
   ключи `boot` (Int строкой; нет/мусор → -1), `manualPause` (`"1"`/`"0"`), `accSleepAt` (Long, 0 —
   нет сна). `currentBootCount()` читает `Settings.Global.BOOT_COUNT` (фолбэк -1). Битые/отсутствующие
@@ -374,15 +384,18 @@ onLauncherReady() ──(2 с, один раз на активацию)──►
 - **Сессия** — от холодного старта ГУ до следующего холодного старта. Состояние хранится в
   `c207_music_autostart` и переживает смерть процесса.
 - **Сброс по boot:** `boot` в store не равен текущему `Settings.Global.BOOT_COUNT` → состояние
-  целиком сбрасывается на новый boot, `manualPause` снят.
+  целиком сбрасывается на новый boot, `manualPause` снят. Отрицательный `bootCount` (сбой чтения
+  `BOOT_COUNT`) политикой игнорируется — используется сохранённый `boot`, поэтому транзиентный сбой
+  не сбрасывает латч ручной паузы.
 - **Сброс по простою:** `onAccSleepStarted()` фиксирует `accSleepAt`; при следующем
   `onLauncherReady()` простой `>= IDLE_RESET_MS` (1 200 000 мс = 20 мин; ровно 20:00 сбрасывает,
   19:59 — нет) снимает `manualPause`. Более короткий сон очищает только `accSleepAt`, латч остаётся.
-- **Ручная пауза:** `PLAYING → PAUSED` без `pauseForSuspend()` и при `!systemCallActive &&
-  !accSleeping` (`isPauseExempt`) → `manualPause = true`. Пауза при `pauseForSuspend()` (ACC-сон) и
-  при `systemCallActive` латч не ставит; пауза из-за перехвата фокуса другим приложением считается
-  ручной (безопасный дефолт). Любой переход в `PLAYING` снимает латч; начальный `PAUSED` при
-  холодном старте — не ручная пауза.
+- **Ручная пауза:** `PLAYING → PAUSED` без `pauseForSuspend()` и при `!windowChangesSuspended`
+  (`isPauseExempt`) → `manualPause = true`. `windowChangesSuspended` покрывает ACC-сон, звонок
+  (`systemCallActive`), OEM-приоритеты (камера 360, COMAND) и погашенный экран (`!displayAwake`),
+  поэтому паузы не по воле пользователя латч не ставят; пауза из-за перехвата фокуса другим
+  приложением считается ручной (безопасный дефолт). Любой переход в `PLAYING` снимает латч;
+  начальный `PAUSED` при холодном старте — не ручная пауза.
 
 ### 8.4 Скрытый дисплей, перенос задач и ACC-сон
 
@@ -397,13 +410,21 @@ onLauncherReady() ──(2 с, один раз на активацию)──►
   `useVirtualDisplay` — fullscreen-запуск поднимает тёплый таск на display 0; (3) в VD-зоне —
   `VirtualDisplayZoneHost.launchOnDisplay` → `TaskDisplayMover` переносит таск на VD зоны. Второй
   экземпляр/дубль сессии не создаётся; после закрытия медиа-зоны играющая музыка продолжает работу.
-- **ACC-сон:** в `MainActivity.applySystemPriority`, в ветке `state.accSleeping` (наблюдаемый переход
-  `false → true`), вызывается `musicAutostart.onAccSleepStarted()` → `warm.release()` (скрытый
-  дисплей и таск снимаются); затем существующая ветка ACC-сна вызывает `mediaController.pauseForSuspend()`
-  вместо `pause()` — пауза помечается внутренней и не ставит `manualPause`. Хук `onAccSleepStarted()`
-  срабатывает только по наблюдаемому фронту `false → true` (`previous?.accSleeping == false`), чтобы
-  пересоздание Activity во время сна не перезаписало сохранённое время начала сна и не сдвинуло
-  20-минутное окно. На пробуждении (`accSleeping true → false`) и в `recheckDisplayOwnership()` после
+- **ACC-сон:** старт сна фиксируется только по наблюдённому OEM-вещанию через
+  `AccSleepSessionGate`. Baseline затравочно синхронизируется в `onCreate` сразу после
+  `oemGate = OemActionGate(this)` (`accSleepStartGate.sync(oemGate.accSleeping() == true)`), до
+  старта приёмников; `syncOemAccSleeping()` (вызывается в конце `onCreate` и в `onStart`) читает
+  `oemGate.accSleeping()`, вызывает `accSleepStartGate.sync(sleeping)` и диспатчит
+  `ShellEvent.AccSleepChanged(sleeping)` — без запуска сна. В `EventCenterBridge.onAccSleepChanged`
+  (`ACTION_ACC_SLEEP` / `ACC_DISCONNECTED`) вызов `accSleepStartGate.onOemAccSleepState(sleeping)`
+  возвращает `true` только на фронте `awake → sleeping`; только тогда вызывается
+  `musicAutostart.onAccSleepStarted()` → `warm.release()` (скрытый дисплей и таск снимаются).
+  `applySystemPriority` сон не запускает: при переходе `accSleeping == false` вызывается только
+  `musicAutostart.onLauncherReady()`. Поэтому пересоздание Activity или перезапуск процесса во время
+  ACC-сна (когда системное свойство уже говорит «спит») не перезаписывает сохранённое время начала
+  сна и не сдвигает 20-минутное окно. Существующая ветка ACC-сна вызывает
+  `mediaController.pauseForSuspend()` вместо `pause()` — пауза помечается внутренней и не ставит
+  `manualPause`. На пробуждении (`accSleeping true → false`) и в `recheckDisplayOwnership()` после
   снятия `waitingForDisplayReturn` вызывается `onLauncherReady()`.
 - **Точки запуска `onLauncherReady()`:** конец `onCreate` (через `decorView.post`), `onResume()`,
   `recheckDisplayOwnership()`, пробуждение ACC. `canAttempt = useVirtualDisplay && cockpitStarted &&
@@ -422,13 +443,22 @@ onLauncherReady() ──(2 с, один раз на активацию)──►
 
 ### 8.5 Тесты и ограничения
 
-- JVM: `media/MusicAutostartPolicyTest` (8), `media/PlaybackTransitionTrackerTest` (8),
-  `media/MusicAutostartControllerTest` (25, фейковые порты и ручной планировщик: полный flow,
+- JVM: `media/AccSleepSessionGateTest` (6: наблюдённый фронт `awake → sleeping`; повторное
+  `sleeping` и `sleeping → awake` не дают старта; `sync(true)` при пересоздании/перезапуске во сне
+  не даёт старта и подавляет повторное `sleeping`; `sync(true) → sync(false)` разрешает следующий
+  наблюдённый сон; начальное состояние/`sync(false)` старта не дают),
+  `media/MusicAutostartPolicyTest` (10: сброс по `bootCount`, сбой чтения `bootCount < 0` сохраняет
+  латч и не перезаписывает state, порог 20 мин (`>=`): 19:59.999 не сбрасывает, ровно 20:00
+  сбрасывает; короткий сон сохраняет латч и чистит timestamp; `onPlaybackStarted` снимает латч;
+  прерванный сон; `snapshot()` read-only; повторные переходы не перезаписывают store),
+  `media/PlaybackTransitionTrackerTest` (8),
+  `media/MusicAutostartControllerTest` (26, фейковые порты и ручной планировщик: полный flow,
   существующая paused-сессия, fallback, таймауты, ручная пауза, границы 19:59/20:00, смена boot,
-  один запуск на активацию, guard-фейлы и `aborted` с перевзводом, ACC-сон на всех стадиях,
-  диагностика, `cancel`, выключение настройки). Robolectric: `media/MusicAutostartStoreTest` (4),
-  `settings/DriveSettingsTest` (18, +1), `system/SettingsBackupTest` (5, +1). Итого 53 suites /
-  308 tests, 0 failures (см. `docs/MUSIC_AUTOSTART_RESULTS.md`).
+  один запуск на активацию, guard-фейлы и `aborted` с перевзводом, ACC-сон на всех стадиях
+  включая fallback, диагностика, `cancel`, выключение настройки). Robolectric:
+  `media/MusicAutostartStoreTest` (4), `settings/DriveSettingsTest` (18, +1),
+  `system/SettingsBackupTest` (5, +1). Итого 54 suites / 317 tests, 0 failures
+  (см. `docs/MUSIC_AUTOSTART_RESULTS.md`).
 - `WarmMusicDisplayHost`/`TaskDisplayMover` — Android/рефлексия-адаптеры без отдельных юнит-тестов:
   проверены компиляцией и эмуляторным smoke (создание `C207_music_warm` 1280×576, таск на display
   тёплого VD, освобождение); живое воспроизведение и ACC-сон — только на машине.
@@ -499,7 +529,7 @@ $env:ANDROID_HOME = '<android-sdk>'   # или sdk.dir в local.properties
   с `--rerun-tasks`). На свежей машине нужен один онлайн-прогон для наполнения кэшей Gradle/Maven.
 - Результаты: `app/build/test-results/testDebugUnitTest/TEST-*.xml`; итог v5.24 — 49 suites /
   261 tests / 0 failures / 0 errors / 0 skipped (см. `docs/FOUNDATION_PHASE_RESULTS.md`), итог v5.25 —
-  53 suites / 308 tests / 0 failures / 0 errors / 0 skipped (см. `docs/MUSIC_AUTOSTART_RESULTS.md`).
+  54 suites / 317 tests / 0 failures / 0 errors / 0 skipped (см. `docs/MUSIC_AUTOSTART_RESULTS.md`).
 - Проверка кириллицы: `Select-String -Path <файл> -Pattern ... -Encoding utf8` или тесты (консоль
   Windows PowerShell может искажать вывод).
 
