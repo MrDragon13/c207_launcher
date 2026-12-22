@@ -70,6 +70,7 @@ import com.c207.drive.system.WifiAdbController
 import com.c207.drive.ui.BlinkerAnimator
 import com.c207.drive.ui.RangeFormatter
 import com.c207.drive.ui.SportCockpitView
+import com.c207.drive.ui.VehicleStatusChips
 import com.c207.drive.ui.climate.ClimateCanInput
 import com.c207.drive.ui.climate.ClimateComposer
 import com.c207.drive.ui.climate.ZoneMode
@@ -4492,61 +4493,7 @@ class MainActivity : AppCompatActivity() {
             pbZone3ClimFan.progress = (climate.fanLevel ?: 0).coerceIn(0, ClimateComposer.FAN_LEVEL_MAX)
         }
         // Compact sculpted semantic status pills (active bronze / warning amber / danger red).
-        val enginePill: Pair<String, Int>? = when {
-            status.ignitionState == "CRANK" -> "Запуск" to 2
-            (status.rpm ?: 0) > 150 -> "Двигатель" to 1
-            status.ignitionState == "ON" -> "Зажигание" to 1
-            status.ignitionState == "ACC" -> "ACC" to 1
-            status.ignitionState == "OFF" -> "Выкл." to 1
-            else -> null
-        }
-        val statusSlots = listOfNotNull(
-            enginePill,
-            ("Ручник" to 1).takeIf { status.parkGear == true },
-            ("HOLD" to 2).takeIf { status.holdActive == true },
-            ("Тормоз" to 1).takeIf { status.brakeActive == true && status.holdActive != true },
-            ("E" to 1).takeIf { status.economyMode == true },
-            ("S/M" to 1).takeIf { status.economyMode == false },
-            ("Обогр. задн." to 1).takeIf { status.rearDefrost == true },
-            ("MAX Обдув" to 1).takeIf { status.frontDefrost == true },
-            status.driverSeatHeat?.takeIf { it > 0 }?.let { "Подогр. вод. $it" to 2 },
-            status.driverSeatVent?.takeIf { it > 0 }?.let { "Обдув вод. $it" to 1 },
-            status.passengerSeatHeat?.takeIf { it > 0 }?.let { "Подогр. пасс. $it" to 2 },
-            status.passengerSeatVent?.takeIf { it > 0 }?.let { "Обдув пасс. $it" to 1 },
-            ("Ремень" to 2).takeIf { status.seatbeltAlert == true },
-            ("Ремень пасс." to 2).takeIf { status.passengerSeatbeltAlert == true },
-            status.climateTempDriverC?.let { "Клим. вод. %.0f°".format(it) to 1 },
-            status.climateTempPassengerC?.let { "Клим. пасс. %.0f°".format(it) to 1 },
-            ("Клим. AUTO" to 1).takeIf { status.climateAutoCan1 == true },
-            ("Тормоз CAN1" to 2).takeIf { status.brakePedalCan1 == true },
-            status.gearFromCan1?.let { "Передача $it" to 1 },
-            ("Окно вод." to 1).takeIf { status.windowDriverFrontOpen == true },
-            ("Окно вод. задн." to 1).takeIf { status.windowDriverRearOpen == true },
-            ("Окно пасс." to 1).takeIf { status.windowPassengerFrontOpen == true },
-            ("Окно пасс. задн." to 1).takeIf { status.windowPassengerRearOpen == true },
-            ("Зеркала слож." to 1).takeIf { status.mirrorsFolded == true },
-            status.wiperStage?.takeIf { it > 0 }?.let { "Дворники $it" to 1 },
-            ("Свет салона" to 1).takeIf { status.interiorLightOn == true },
-            ("ECO Stop" to 1).takeIf { status.ecoStartStop == true },
-            ("LIM" to 1).takeIf { status.limActive == true },
-            ("PDC выкл" to 1).takeIf { status.pdcOff == true },
-            ("Люк откр" to 1).takeIf { status.sunroofState == 1 },
-            ("Люк проветр" to 1).takeIf { status.sunroofState == 2 },
-            listOfNotNull(status.pdcFrontLeft, status.pdcFrontRight, status.pdcRearLeft, status.pdcRearRight)
-                .maxOrNull()?.takeIf { it >= 4 }?.let { "Парктр. $it" to 2 },
-            ("Вод. дверь" to 3).takeIf { status.driverDoorOpen == true },
-            ("Пасс. дверь" to 3).takeIf { status.passengerDoorOpen == true },
-            ("Багажник" to 3).takeIf { status.trunkOpen == true },
-            ("Капот" to 3).takeIf { status.hoodOpen == true },
-            ("Ближний" to 1).takeIf { status.lowBeam == true },
-            ("Дальний" to 1).takeIf { status.highBeam == true },
-            ("ПТФ" to 1).takeIf { status.frontFogOn == true },
-            ("ЗПТФ" to 3).takeIf { status.rearFogOn == true },
-            ("←" to 2).takeIf { status.leftTurn == true },
-            ("→" to 2).takeIf { status.rightTurn == true },
-            status.steeringAngleDeg?.takeIf { kotlin.math.abs(it) >= 1f }?.let { "Руль %.0f°".format(it) to 1 },
-            status.gasPedalPercent?.takeIf { it > 0 }?.let { "Газ $it%" to 1 }
-        )
+        val statusSlots = VehicleStatusChips.build(status).map { it.label to it.level }
         val badges = statusSlots.joinToString("  ·  ") { it.first }
         tvZone3CanStatus.text = badges
         tvVehicleBadges.text = badges
