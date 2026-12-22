@@ -46,8 +46,11 @@ class TelemetryController(
     private val fuelExpiryRunnable: Runnable = object : Runnable {
         override fun run() {
             val now = clockMs()
+            val before = visibleRange()
             syncTripFuelStats(now)
-            if (fuelFreshness.isFresh(now)) mainHandler.postDelayed(this, 1_000L)
+            val stillFresh = fuelFreshness.isFresh(now)
+            if (!stillFresh || visibleRange() != before) emitState()
+            if (stillFresh) mainHandler.postDelayed(this, 1_000L)
         }
     }
     private var suspended = false
@@ -211,7 +214,9 @@ class TelemetryController(
             fuelReadings.forEach { fuel -> fuel.liters?.let { lastObservedFuelLiters = it } }
             mainHandler.removeCallbacks(fuelExpiryRunnable)
             mainHandler.postDelayed(fuelExpiryRunnable, FUEL_FRESH_MS + 250L)
+            val before = visibleRange()
             syncTripFuelStats(nowMs)
+            if (visibleRange() != before) emitState()
         }
         return turnSignalFreshEdge
     }
@@ -235,6 +240,12 @@ class TelemetryController(
         }
         if (tripRelevant) syncTripFuelStats()
         emitState()
+    }
+
+    private fun visibleRange(): Pair<Int?, Float?> {
+        val state = vehicleRepo.currentState()
+        return state.rangeKm.value.takeIf { state.rangeKm.isUsable() } to
+            state.rangeBasisL100.value.takeIf { state.rangeBasisL100.isUsable() }
     }
 
     private fun syncTripFuelStats(nowMs: Long = clockMs()) {
