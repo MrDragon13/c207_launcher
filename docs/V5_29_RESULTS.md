@@ -60,3 +60,13 @@ Honest note: live before/after jank delta cannot be claimed without car data; th
 - ╨Ш╤Б╤В╨╕╨╜╨╜╨░╤П ╨Ю╨Ц, ╨░╨▓╤В╨╛╨╖╨░╨┐╨╕╤А╨░╨╜╨╕╨╡/╨┐╨╛╨╗╤П╤А╨╜╨╛╤Б╤В╤М ╨╖╨░╨╝╨║╨░, ╤Б╨╝╤Л╤Б╨╗ `0x31F.b7`, ╤Б╨╡╨╝╨░╨╜╤В╨╕╨║╨░ PDC `92 F0`, GPS/╨░╨╜╤В╨╡╨╜╨╜╨░ тАФ ╤В╨╛╨╗╤М╨║╨╛ ╨╜╨░ ╨╝╨░╤И╨╕╨╜╨╡.
 - Debug endpoint ╨▓╤Л╨║╨╗╤О╤З╨╡╨╜ ╨┐╨╛ ╤Г╨╝╨╛╨╗╤З╨░╨╜╨╕╤О ╨╕ ╤Б╨╗╤Г╤И╨░╨╡╤В ╤В╨╛╨╗╤М╨║╨╛ loopback; ╤Н╤В╨╛ ╨┤╨╕╨░╨│╨╜╨╛╤Б╤В╨╕╤З╨╡╤Б╨║╨╕╨╣ ╨╕╨╜╤Б╤В╤А╤Г╨╝╨╡╨╜╤В, ╨╜╨╡ ╨║╨░╨╜╨░╨╗ ╤Г╨┐╤А╨░╨▓╨╗╨╡╨╜╨╕╤П.
 - ╨н╨╝╤Г╨╗╤П╤В╨╛╤А╨╜╤Л╨╣ smoke ╨┐╨╛╨┤╤В╨▓╨╡╤А╨╢╨┤╨░╨╡╤В ╨╖╨░╨┐╤Г╤Б╨║/╤Г╤Б╤В╨░╨╜╨╛╨▓╨║╤Г, ╨╜╨╛ ╨╜╨╡ system-signed ╨┐╨╛╨▓╨╡╨┤╨╡╨╜╨╕╨╡ ╨╜╨░ ╤А╨╡╨░╨╗╤М╨╜╨╛╨╝ ╨У╨г.
+
+
+## Post-release rebuild (2026-12-23)
+
+- Post-release commits included in tag/bundle: `8689756` (fix(debug): wire NDJSON recording and harden snapshot server), `12e92d1` (docs: restore V5_29_RESULTS.md UTF-8 after fix-pass encoding corruption), `2c8c847` (debug: add adb intent toggle for http/rec).
+- Tag `v5.29-no-car-foundation` moved to `2c8c847` (HEAD of `v3-living-cockpit` at rebuild time).
+- Bundle rebuilt from `v3-living-cockpit` and verified (`git bundle verify` okay).
+- APK rebuilt from same HEAD with `tools/build-platform-apk.ps1` (platform key, SkipTests after separate test run).
+- Emulator smoke (`emulator-5554` only): install OK, launch OK, `versionName=5.29` confirmed, screenshot `D:\GT7\pass5_final\v529\smoke_postfix.png`.
+- Unit tests (rebuild): **71 suites / 406 tests, 0 failures, 0 errors, 0 skipped** (`:app:testDebugUnitTest --rerun-tasks --offline`).
