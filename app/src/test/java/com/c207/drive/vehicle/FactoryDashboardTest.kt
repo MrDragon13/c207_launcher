@@ -144,4 +144,26 @@ class FactoryDashboardTest {
         assertEquals(8f, repo.currentState().outsideTempC.value)
         assertEquals("zxw_8902_dashboard", repo.currentState().rpm.source)
     }
+
+    @Test
+    fun subtype25ZeroRangeAndFuelNeverCreateFalseEmptyUi() {
+        val repo = VehicleStateRepository { 1000L }
+        // Real fuel from CAN 0x10C: 63 L of 66 L -> 95%.
+        repo.onRawCanFrame(0x10c, byteArrayOf(0x01, 0x3f))
+        assertEquals(95, repo.currentState().fuelPercent.value)
+        // OEM subtype-25 always sends range=0km / fuel=0; the app must ignore both for UI.
+        repo.onCanReading(FactoryDashboard.decode(25, 0, false, 636, "6,0°", "0km", "0", "0m/L")!!)
+        assertEquals(95, repo.currentState().fuelPercent.value)
+        assertNull(repo.currentState().rangeKm.value)
+        assertEquals("0", repo.currentState().rawFuel.value)
+        assertEquals(com.c207.drive.core.model.SignalQuality.UNVERIFIED, repo.currentState().rawFuel.quality)
+        assertEquals(95, VehicleStatus.from(repo.currentState(), 1000L).fuelPercent)
+        // OEM 0x27 low-fuel glitch frame and unconfirmed IDs are never decoded/supported.
+        assertNull(RawCanC207Decoder.decode(0x27, byteArrayOf(0x04, 0x00, 0x00)))
+        assertFalse(McuLogObserver.isSupportedCanId(0x339))
+        assertFalse(McuLogObserver.isSupportedCanId(0x00c))
+        assertFalse(McuLogObserver.isSupportedCanId(0x1e9))
+        assertFalse(McuLogObserver.isSupportedCanId(0x37b))
+        assertFalse(McuLogObserver.isSupportedCanId(0x62f))
+    }
 }
