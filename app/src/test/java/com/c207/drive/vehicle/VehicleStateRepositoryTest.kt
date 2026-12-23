@@ -237,7 +237,7 @@ class VehicleStateRepositoryTest {
         now += 100
         repo.onRawCanFrame(0x031f, lowPulse)
         assertEquals(true, repo.currentState().interiorLightOn.value) // held
-        now += 1_100
+        now += VehicleStateRepository.INTERIOR_LIGHT_OFF_HOLD_MS + 100
         repo.onRawCanFrame(0x031f, lowPulse)
         assertEquals(false, repo.currentState().interiorLightOn.value)
 
@@ -247,9 +247,84 @@ class VehicleStateRepositoryTest {
         now += 100
         repo.onRawCanFrame(0x031f, off)
         assertEquals(true, repo.currentState().interiorLightOn.value)
-        now += 1_100
+        now += VehicleStateRepository.INTERIOR_LIGHT_OFF_HOLD_MS + 100
         repo.onRawCanFrame(0x031f, off)
         assertEquals(false, repo.currentState().interiorLightOn.value)
+    }
+
+    @Test fun `interior light stays on during slow decay after doors close then turns off after hold`() {
+        var now = 1_000L
+        val repo = VehicleStateRepository { now }
+        val doorOpen = byteArrayOf(0x00, 0x30, 0x64, 0x3c, 0x04, 0x02, 0x02)
+        val doorClosed = byteArrayOf(0x00, 0x30, 0x64, 0x3c, 0x04, 0x00, 0x00)
+        fun level(v: Int) = byteArrayOf(0x2e, 0x03, 0x00, 0x36, 0xff.toByte(), 0xfe.toByte(), 0x0d, v.toByte())
+
+        // Welcome/door light: bright while door is open.
+        repo.onRawCanFrame(0x02f, doorOpen)
+        repo.onRawCanFrame(0x031f, level(0x14))
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        assertEquals(0x14, repo.currentState().interiorLightLevel.value)
+
+        // Door closes, level decays slowly below the old >=8 threshold.
+        repo.onRawCanFrame(0x02f, doorClosed)
+        now += 2_000
+        repo.onRawCanFrame(0x031f, level(6))
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        now += 2_000
+        repo.onRawCanFrame(0x031f, level(4))
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        now += 2_000
+        repo.onRawCanFrame(0x031f, level(2))
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        now += 2_000
+        repo.onRawCanFrame(0x031f, level(1))
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+
+        // After hold window with no new evidence, light goes off. Level remains visible.
+        now += VehicleStateRepository.INTERIOR_LIGHT_OFF_HOLD_MS + 100
+        repo.onRawCanFrame(0x031f, level(0))
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+        assertEquals(0, repo.currentState().interiorLightLevel.value)
+    }
+
+    @Test fun `manual low interior light level without doors does not turn on`() {
+        var now = 1_000L
+        val repo = VehicleStateRepository { now }
+        fun level(v: Int) = byteArrayOf(0x2e, 0x03, 0x00, 0x36, 0xff.toByte(), 0xfe.toByte(), 0x0d, v.toByte())
+
+        repo.onRawCanFrame(0x031f, level(1))
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+        assertEquals(1, repo.currentState().interiorLightLevel.value)
+
+        now += 500
+        repo.onRawCanFrame(0x031f, level(3))
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+        assertEquals(3, repo.currentState().interiorLightLevel.value)
+
+        now += 500
+        repo.onRawCanFrame(0x031f, level(4))
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+        assertEquals(4, repo.currentState().interiorLightLevel.value)
+    }
+
+    @Test fun `interior light level stays visible regardless of on state`() {
+        var now = 1_000L
+        val repo = VehicleStateRepository { now }
+        fun level(v: Int) = byteArrayOf(0x2e, 0x03, 0x00, 0x36, 0xff.toByte(), 0xfe.toByte(), 0x0d, v.toByte())
+
+        repo.onRawCanFrame(0x031f, level(0))
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+        assertEquals(0, repo.currentState().interiorLightLevel.value)
+
+        now += 100
+        repo.onRawCanFrame(0x031f, level(4))
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+        assertEquals(4, repo.currentState().interiorLightLevel.value)
+
+        now += 100
+        repo.onRawCanFrame(0x031f, level(12))
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        assertEquals(12, repo.currentState().interiorLightLevel.value)
     }
 
     @Test fun `coolant raw 0231 is smoothed and secondary 0355 is fallback only`() {
@@ -410,7 +485,7 @@ class VehicleStateRepositoryTest {
         now += 100
         repo.onRawCanFrame(0x031f, lowPulse)
         assertEquals(true, repo.currentState().interiorLightOn.value)
-        now += 1_100
+        now += VehicleStateRepository.INTERIOR_LIGHT_OFF_HOLD_MS + 100
         repo.onRawCanFrame(0x031f, lowPulse)
         assertEquals(false, repo.currentState().interiorLightOn.value)
     }

@@ -41,7 +41,9 @@ class VehicleStateRepository(
         // Dashboard coolant display is damped; smooth raw 0x0231.b1 with a 15 s EMA.
         const val COOLANT_EMA_TAU_MS = 15_000.0
         const val OIL_GLITCH_MAX_DELTA = 2
-        const val INTERIOR_LIGHT_OFF_HOLD_MS = 1_000L
+        // Welcome/door light can decay below the >=8 "bright" threshold slowly; keep
+        // the last evidenced-on state briefly so door pulses/decay do not flicker.
+        const val INTERIOR_LIGHT_OFF_HOLD_MS = 15_000L
         const val STOP_LIGHTS_DEBOUNCE_MS = 250L
         const val BRAKE_FAST_FALLBACK_MS = 2_000L
         const val WINDOW_OPEN_MIN_POSITION = 0x50
