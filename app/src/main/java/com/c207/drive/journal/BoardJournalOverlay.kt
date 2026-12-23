@@ -1239,14 +1239,16 @@ class BoardJournalOverlay(
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = 12
         }
-        addView(TextView(context).apply {
-            text = title.uppercase(Locale.getDefault())
-            setTextColor(accent)
-            textSize = 13f
-            letterSpacing = 0.10f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(0, 0, 0, 8)
-        })
+        if (title.isNotBlank()) {
+            addView(TextView(context).apply {
+                text = title.uppercase(Locale.getDefault())
+                setTextColor(accent)
+                textSize = 13f
+                letterSpacing = 0.10f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(0, 0, 0, 8)
+            })
+        }
     }
 
     private fun bodyText(text: String, color: Int = textPrimary): TextView = TextView(context).apply {
