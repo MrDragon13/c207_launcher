@@ -928,9 +928,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleDebugIntent(intent)
         if (intent.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT == 0) {
             if (waitingForDisplayReturn) scheduleDisplayOwnershipCheck() else scheduleForegroundRestore()
         }
+    }
+
+    /** ADB-friendly toggle: adb shell am start -n com.c207.drive/.MainActivity -a com.c207.drive.action.DEBUG --ez http true --ez rec true */
+    private fun handleDebugIntent(intent: Intent?) {
+        if (intent?.action != "com.c207.drive.action.DEBUG") return
+        var changed = false
+        if (intent.hasExtra("http")) {
+            val enabled = intent.getBooleanExtra("http", settings.debugHttpEnabled)
+            if (enabled != settings.debugHttpEnabled) {
+                settings = settings.copy(debugHttpEnabled = enabled)
+                settingsStore.save(settings)
+                syncDebugTools()
+                changed = true
+            } else {
+                syncDebugTools()
+            }
+        }
+        if (intent.hasExtra("rec")) {
+            val wantRec = intent.getBooleanExtra("rec", debugRecorder?.isRunning() == true)
+            val running = debugRecorder?.isRunning() == true
+            if (wantRec && !running) startDebugRecorder() else if (!wantRec && running) stopDebugRecorder()
+            changed = true
+        }
+        Toast.makeText(this, "Debug: http={settings.debugHttpEnabled} rec={debugRecorder?.isRunning() == true}", Toast.LENGTH_SHORT).show()
     }
 
     override fun onPostResume() {
