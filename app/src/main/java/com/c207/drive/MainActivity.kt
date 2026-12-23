@@ -4630,12 +4630,7 @@ class MainActivity : AppCompatActivity() {
             updateClimateText(tvZone3ClimL, ClimateComposer.tempLabel(climate.driverTemp))
             updateClimateText(tvZone3ClimR, ClimateComposer.tempLabel(climate.passengerTemp))
             tvZone3ClimStatus.text = listOfNotNull(
-                climate.driverAirflow?.takeIf { it == climate.passengerAirflow || climate.passengerAirflow == null }
-                    ?: when {
-                        climate.driverAirflow != null && climate.passengerAirflow != null ->
-                            "${climate.driverAirflow} / ${climate.passengerAirflow}"
-                        else -> climate.driverAirflow ?: climate.passengerAirflow
-                    },
+                ClimateComposer.airflowLabel(climate),
                 ClimateComposer.modeFlags(climate).joinToString(" · ").takeIf { it.isNotEmpty() }
             ).joinToString(" · ").ifEmpty { climate.fanLevel?.let { "ВЕНТ. $it" } ?: "" }
             pbZone3ClimFan.progress = (climate.fanLevel ?: 0).coerceIn(0, ClimateComposer.FAN_LEVEL_MAX)
@@ -4765,12 +4760,7 @@ class MainActivity : AppCompatActivity() {
                 },
                 "Рециркуляция".takeIf { climate.recircOn == true }
             ).joinToString("  ·  ")
-            val airflow = when {
-                climate.driverAirflow == climate.passengerAirflow -> climate.driverAirflow
-                climate.driverAirflow != null && climate.passengerAirflow != null ->
-                    "Вод.: ${climate.driverAirflow} · Пасс.: ${climate.passengerAirflow}"
-                else -> climate.driverAirflow ?: climate.passengerAirflow
-            }
+            val airflow = ClimateComposer.airflowLabel(climate)
             tvClimateStatus.text = listOfNotNull(
                 airflow,
                 "MAX".takeIf { climate.maxDefrost },

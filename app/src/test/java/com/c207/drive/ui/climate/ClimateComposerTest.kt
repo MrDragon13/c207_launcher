@@ -265,4 +265,15 @@ class ClimateComposerTest {
         assertEquals(ZoneMode.UNKNOWN, c.zoneMode)
         assertTrue(ClimateComposer.modeFlags(c).isEmpty())
     }
+
+    @Test fun `AUTO wins over the last manual airflow code`() {
+        // real drive data: while AUTO was on, 0x00BB.b0 still carried 0x99 (manual code)
+        val c = ClimateComposer.compose(ClimateCanInput(driverDirCode = 0x9, passengerDirCode = 0x9, autoOn = true), factory = null)
+        assertEquals("AUTO", ClimateComposer.airflowLabel(c))
+    }
+
+    @Test fun `manual directions are unchanged when AUTO is off`() {
+        val c = ClimateComposer.compose(ClimateCanInput(driverDirCode = 0x9, passengerDirCode = 0x9, autoOn = false), factory = null)
+        assertEquals("Лицо", ClimateComposer.airflowLabel(c))
+    }
 }

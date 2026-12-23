@@ -115,6 +115,14 @@ object ClimateComposer {
         ).joinToString(" · ").takeIf { it.isNotEmpty() }
     }
 
+    /** One label for the airflow row; AUTO wins because 0x00BB keeps the last manual code while AUTO is on. */
+    fun airflowLabel(c: CombinedClimate): String? = when {
+        c.autoOn == true -> "AUTO"
+        c.driverAirflow == c.passengerAirflow -> c.driverAirflow
+        c.driverAirflow != null && c.passengerAirflow != null -> "${c.driverAirflow} / ${c.passengerAirflow}"
+        else -> c.driverAirflow ?: c.passengerAirflow
+    }
+
     fun modeFlags(c: CombinedClimate): List<String> = listOfNotNull(
         "AC".takeIf { c.acOn == true },
         "AUTO".takeIf { c.autoOn == true },
