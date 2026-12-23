@@ -689,3 +689,38 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
   `manualPause`. Версия `5.26`; тесты 54 suites / 323 tests.
 - **Отложено:** FBE/`directBootAware`, `C207_nav` OFF после `warm_launch`, индикация замков,
   short-drop стёкол, CAN2-режимы S/A/M, Backcar-аномалия, `LayerDrawable`, GC-нагрузка.
+
+---
+
+## 14. Все подтверждённые исправления и новые декодеры (v5.27)
+
+Реализованы все решения 1–9 (`docs/superpowers/plans/2026-12-23-deferred-decisions.md`) и три
+новых надёжных декодера; итоги и ограничения — `docs/V5_27_RESULTS.md`.
+
+- **FBE/HOME.** Отдельный `BootHomeActivity` (`directBootAware`, HOME) показывает нейтральный
+  экран без credential-protected хранилища и один раз передаёт управление в `MainActivity`
+  после `USER_UNLOCKED`/`USER_PRESENT` (или сразу, если пользователь уже разблокирован).
+  `MainActivity` остаётся обычной; её HOME-фильтр имеет приоритет 1.
+- **VD `C207_nav`.** `VirtualDisplayZoneHost` логирует причину и состояние каждого
+  `setDisplayState` (`C207.VD`); `ZoneAwakePolicy` не даёт авто-закрывать/гасить expected-зону,
+  которая ещё ни разу не презентовалась (cold boot / `warm_launch`); после warm launch и в
+  `reconcileSceneGeometry` выполняется `reconcileExpectedZonesAwake`.
+- **Замки.** Импульсы `0x012D` (основной) и `0x0002.b0` биты `0x20/0x10` (дубль) защёлкиваются
+  в `centralLock` (`LOCKED`/`UNLOCKED`, старт и сброс на ACC — `UNLOCKED`, без персистентности);
+  чипы `Замок: заперт/отперт`, лог `C207Lock`.
+- **Окна.** Позиции всех четырёх стёкол из `0x0002/0x0004/0x010D/0x010E` (`0x8F` — служебный
+  кадр, игнорируется); настройка `windowSmartLogic` (по умолчанию вкл): ON — открыто при
+  позиции `>= 0x50`, OFF — любое движение/legacy-бит. `0x03D1` — только зеркала.
+- **Режимы коробки.** `driveMode` E/S/A/M: старт E, фронт `0x03FC.b0 & 0x20` шагает по кругу
+  E→S→A→M→E, бит E в `0x0388.b2 & 0x04` ресинхронизирует; гонка 500 мс, потеря импульса →
+  `UNKNOWN`; чип текущего режима, лог `C207Mode`.
+- **Новые декодеры.** Двери `0x002F.b5` (bit0 водительская, bit1 пассажирская) + `doorAnyOpen`
+  из `0x0002.b0&2` для плафона; вентилятор CAN1 `0x00BB` (`fanAuto = b1&0x80`,
+  `fanLevel = b3>>4` 1..5) как fallback к MCU `0x1C`; температура АКПП `0x0355.b1 − 40`
+  (UI: `ОЖ / МАСЛО / АКПП / УЛИЦА`).
+- **Иконки/GC.** `SceneLayoutDrawable.constantState` + безопасный `cloneDrawable` (без чужого
+  drawable в `TransitionDrawable`); allocation-free `McuLogLineParser` и `isValid` без
+  `Regex`/`drop().sumOf`.
+- **OEM-ограничение.** Ложное «мало топлива» EventService (`0x27`) и нули `subtype=25`
+  игнорируются UI (топливо/запас — из `0x010C`/`TripFuelTracker`); `0x0339`, `0x000C`,
+  `0x01E9`, `0x037B/0x03BB`, `0x062F` не декодируются.
