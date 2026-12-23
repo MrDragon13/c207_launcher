@@ -16,6 +16,9 @@ internal class McuLogObserver(
     private val onHighRateWheelSpeeds: ((RawCanC207Decoder.Reading.WheelSpeeds, Long) -> Unit)? = null
 ) {
     @Volatile var highRateWheelEnabled: Boolean = false
+
+    /** Latest payload per CAN id for the Signals tab; filled before any decoder filtering. */
+    @Volatile var rawFrameCache: LiveFrameCache? = null
     private val main = Handler(Looper.getMainLooper())
     private inner class Session {
         @Volatile var active = true
@@ -49,6 +52,7 @@ internal class McuLogObserver(
                             val cmd = frame[4].toInt() and 255
                             if (cmd == 0x1D) {
                                 val (id, payload) = FactoryMcuFrame.rawCan1D(frame) ?: continue
+                                rawFrameCache?.onCanFrame(id, payload, android.os.SystemClock.elapsedRealtime())
                                 if (!isSupportedCanId(id)) continue
                                 val reading = RawCanC207Decoder.decode(id, payload) ?: continue
                                 val timestamp = if (id == 0x203) sourceTimestampMs(line) else null

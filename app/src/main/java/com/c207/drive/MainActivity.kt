@@ -160,6 +160,7 @@ class MainActivity : AppCompatActivity() {
     private var preferredWifiStatus = "Открыть Wi-Fi"
     private var refreshQuickBrightness: (() -> Unit)? = null
     private val deviceWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val rawFrameCache = com.c207.drive.vehicle.LiveFrameCache()
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private val mcuLogObserver = com.c207.drive.vehicle.McuLogObserver(
         onFrame = { frame ->
@@ -673,6 +674,7 @@ class MainActivity : AppCompatActivity() {
         syncOemAccSleeping()
         telemetryController.start(accSleeping = cockpitStore.state.accSleeping)
         telemetryRunning = true
+        mcuLogObserver.rawFrameCache = rawFrameCache
         if (!cockpitStore.state.accSleeping) mcuLogObserver.start()
         if (!cockpitStore.state.accSleeping) {
             iEventServiceBridge.setCanGatherStreamEnabled(true, busIndex = 1)
@@ -4547,6 +4549,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderVehicleState(state: VehicleState) {
+        if (::boardJournalOverlay.isInitialized) boardJournalOverlay.updateLiveState(state, rawFrameCache)
         latestVehicleState = state
         val status = VehicleStatus.from(state, android.os.SystemClock.elapsedRealtime())
         val shownSpeed = status.displaySpeed

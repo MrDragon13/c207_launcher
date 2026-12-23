@@ -37,7 +37,8 @@ class BoardJournalOverlay(
         REFUELS("Заправки"),
         DIAGNOSTICS("Диагностика"),
         ACCEL("0–100"),
-        SERVICE("ТО и заметки")
+        SERVICE("ТО и заметки"),
+        SIGNALS("Сигналы")
     }
 
     private enum class CurrentMode { FROM_START, SMART_JOURNEY }
@@ -61,6 +62,11 @@ class BoardJournalOverlay(
     private lateinit var headerSubtitle: TextView
     private var renderedSnapshot: JournalSummarySnapshot? = null
     private var renderedTab: Tab? = null
+    private var liveState: com.c207.drive.core.model.VehicleState? = null
+    private var liveCache: com.c207.drive.vehicle.LiveFrameCache? = null
+    private var lastSignalsRenderMs = 0L
+    private var renderedSignalsKey: String? = null
+    private val expandedGroups = mutableSetOf<String>()
 
     val rootView: View = buildRoot()
 
@@ -86,6 +92,7 @@ class BoardJournalOverlay(
             Tab.REFUELS -> old.recentRefuels != s.recentRefuels
             Tab.DIAGNOSTICS -> old.recentCranks != s.recentCranks || old.recentWarmups != s.recentWarmups || old.recentParking != s.recentParking || old.tires != s.tires
             Tab.SERVICE -> old.entries != s.entries || old.serviceItems != s.serviceItems
+            Tab.SIGNALS -> false // driven by updateLiveState, not by journal snapshots
         }
     }
 
@@ -330,6 +337,7 @@ class BoardJournalOverlay(
             Tab.DIAGNOSTICS -> renderDiagnostics(s)
             Tab.ACCEL -> renderAccel(s)
             Tab.SERVICE -> renderService(s)
+            Tab.SIGNALS -> renderSignals()
         }
         scroll?.post { scroll.scrollTo(0, oldScroll) }
     }
@@ -377,6 +385,88 @@ class BoardJournalOverlay(
             updateKpi("ОБЩИЙ РАСХОД", j.avgL100?.let { String.format(Locale.US, "~%.1f л/100", it) } ?: "—", String.format(Locale.US, "Сожжено ~%.1f л", j.fuelUsedL))
             updateKpi("МАКС. СКОРОСТЬ", j.maxSpeedKmh?.let { String.format(Locale.US, "%.0f км/ч", it) } ?: "—", j.startedAtMs?.let { "Старт: ${dateFmt.format(Date(it))}" } ?: "")
         }
+    }
+
+    /** Live feed from MainActivity; re-renders the Signals tab at most once per second. */
+    fun updateLiveState(state: com.c207.drive.core.model.VehicleState, cache: com.c207.drive.vehicle.LiveFrameCache? = null) {
+        liveState = state
+        if (cache != null) liveCache = cache
+        if (rootView.visibility != View.VISIBLE || currentTab != Tab.SIGNALS) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastSignalsRenderMs < 1000L) return
+        lastSignalsRenderMs = now
+        val key = currentSignalsGroups().joinToString("|") { g ->
+            g.title + g.collapsed + g.rows.joinToString(";") { it.label + it.value + (it.detail ?: "") }
+        }
+        if (key == renderedSignalsKey) return
+        renderedSignalsKey = key
+        renderCurrentTab()
+    }
+
+    private fun currentSignalsGroups(): List<SignalGroup> {
+        val state = liveState ?: return emptyList()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val candidates = liveCache?.let { com.c207.drive.vehicle.CandidateSignals.build(it, now) } ?: emptyList()
+        return SignalsTabModel.build(state, candidates)
+    }
+
+    private fun renderSignals() {
+        if (liveState == null) {
+            val card = sectionCard("Сигналы", strong = true)
+            card.addView(bodyText("Включите зажигание: данные CAN ещё не поступали.", textSecondary))
+            contentContainer.addView(card)
+            return
+        }
+        for (group in currentSignalsGroups()) {
+            val expanded = !group.collapsed || expandedGroups.contains(group.title)
+            val card = sectionCard(group.title, strong = !group.collapsed)
+            if (group.collapsed) {
+                card.setOnClickListener {
+                    if (expanded) expandedGroups.remove(group.title) else expandedGroups.add(group.title)
+                    renderCurrentTab()
+                }
+                card.addView(bodyText(if (expanded) "Свернуть" else "Показать (${group.rows.size})", textMuted))
+            }
+            if (expanded) group.rows.forEach { card.addView(signalRowView(it)) }
+            contentContainer.addView(card)
+        }
+    }
+
+    private fun signalRowView(row: SignalRow): View {
+        val wrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 10, 0, 10)
+        }
+        val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        line.addView(TextView(context).apply {
+            text = row.label
+            textSize = 14f
+            setTextColor(textPrimary)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        line.addView(TextView(context).apply {
+            text = row.value
+            textSize = 14f
+            gravity = Gravity.END
+            setTextColor(
+                when (row.tone) {
+                    SignalTone.WARN -> statusWarn
+                    SignalTone.GOOD -> statusOk
+                    SignalTone.NEUTRAL -> textSecondary
+                }
+            )
+            fontFeatureSettings = "tnum"
+        })
+        wrap.addView(line)
+        row.detail?.let { detail ->
+            wrap.addView(TextView(context).apply {
+                text = detail
+                textSize = 11f
+                setTextColor(textMuted)
+            })
+        }
+        return wrap
     }
 
     private fun renderCurrentTrip(s: JournalSummarySnapshot) {
