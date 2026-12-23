@@ -687,7 +687,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         cockpitResumed = true
         if (useVirtualDisplay && !cockpitStore.state.accSleeping) {
-            vdHost.setDisplayAwake("nav", true)
+            vdHost.setDisplayAwake("nav", true, "resume")
             vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
         }
         applyThemeAndLabels()
@@ -792,7 +792,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 settingsStore.save(settings)
                 hideTransientFullscreenOverlays()
-                if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false)
+                if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false, "priority:acc")
             }
             if ((state.oemCameraActive || state.cameraLaunchPending) &&
                 previous?.oemCameraActive != true && previous?.cameraLaunchPending != true
@@ -864,7 +864,7 @@ class MainActivity : AppCompatActivity() {
 
         waitingForDisplayReturn = false
         if (::preferredWifi.isInitialized && settings.preferredWifiAutoConnect) preferredWifi.start()
-        if (useVirtualDisplay) vdHost.setDisplayAwake("nav", true)
+        if (useVirtualDisplay) vdHost.setDisplayAwake("nav", true, "priority:restore")
         taskController.setOemPriorityActive(false)
         overlayHost.setDockVisible(true)
         updateObservedMusicVisibility(immediate = true)
@@ -943,7 +943,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         stopBlinker()
         if (::preferredWifi.isInitialized) preferredWifi.stop()
-        if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false)
+        if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false, "onStop")
         cockpitStarted = false
         displayManager.unregisterDisplayListener(displayListener)
         if (waitingForDisplayReturn) displayWasTakenOver = true
@@ -1330,7 +1330,15 @@ class MainActivity : AppCompatActivity() {
                     vdHost.zoneSurfaceSize("media")?.let { (width, height) ->
                         warmMusicHost.setTargetSize(width, height, settings.vdDpi)
                     }
-                    return warmMusicHost.ensureLaunched(packageName)
+                    val launched = warmMusicHost.ensureLaunched(packageName)
+                    if (launched) {
+                        snapBackHandler.postDelayed({
+                            if (!isDestroyed && activeSceneZonesMayBeAwake()) {
+                                vdHost.reconcileExpectedZonesAwake("post_warm_launch", true)
+                            }
+                        }, 3200L)
+                    }
+                    return launched
                 }
                 override fun release() { warmMusicHost.release() }
             },
@@ -4034,10 +4042,17 @@ class MainActivity : AppCompatActivity() {
         }.toMap()
     }
 
+    private fun activeSceneZonesMayBeAwake(): Boolean =
+        cockpitStarted && !cockpitStore.state.windowChangesSuspended && !waitingForDisplayReturn &&
+            !cockpitStore.state.accSleeping && !cockpitStore.state.isSceneTransitionActive
+
     private fun reconcileSceneGeometry(state: ShellStateV3) {
         if (useVirtualDisplay) {
             if (cockpitStarted && !state.windowChangesSuspended && !waitingForDisplayReturn && !state.isSceneTransitionActive) {
                 vdHost.hideEmptyZones()
+                if (activeSceneZonesMayBeAwake()) {
+                    vdHost.reconcileExpectedZonesAwake("reconcile_geometry", true)
+                }
             }
             return
         }

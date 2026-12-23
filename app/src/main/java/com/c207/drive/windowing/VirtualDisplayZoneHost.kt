@@ -85,6 +85,7 @@ class VirtualDisplayZoneHost(
     private var borderStrokePx = 2
     private var focusedZoneId: String? = null
     private var placementSequence = 0L
+    private var expectedZones: Set<String> = emptySet()
     var borderAnimations = true
     private val zones = LinkedHashMap<String, ZoneHolder>()
 
@@ -148,6 +149,8 @@ class VirtualDisplayZoneHost(
         var measured: Rect? = null
         var misses = 0
         var graceUntil = 0L
+        var everPresented = false
+        var displayStateAwake = true
         var pendingLaunch = false
         var lastError: String? = null
         var lastClosedError: String? = null
@@ -173,7 +176,7 @@ class VirtualDisplayZoneHost(
                     ensureVirtualDisplay(this@ZoneHolder, holder, w, h)
                     virtualDisplay?.let { vd ->
                         runCatching { vd.setSurface(holder.surface) }
-                        invokeSetDisplayState(vd, true)
+                        invokeSetDisplayState(this@ZoneHolder, vd, true, "surfaceCreated")
                     }
                     if (pendingLaunch) {
                         val pkg = activePackage
@@ -197,7 +200,7 @@ class VirtualDisplayZoneHost(
                             runCatching { vd.resize(width, height, densityDpi) }
                                 .onFailure { lastError = "resize:${it.javaClass.simpleName}" }
                         }
-                        invokeSetDisplayState(vd, true)
+                        invokeSetDisplayState(this@ZoneHolder, vd, true, "surfaceChanged")
                     }
                     if (pendingLaunch) {
                         val pkg = activePackage
@@ -304,6 +307,7 @@ class VirtualDisplayZoneHost(
         forceRelaunchZones: Set<String> = emptySet()
     ): Map<String, TaskPlacementResult> {
         placementSequence++
+        expectedZones = expected.keys.toSet()
         zones.values.forEach(::cancelAnimatedClose)
         val parentLoc = IntArray(2)
         parentContainer.getLocationOnScreen(parentLoc)
@@ -315,7 +319,7 @@ class VirtualDisplayZoneHost(
         for ((zoneId, holder) in zones) {
             if (zoneId !in expected && holder.container.visibility != View.GONE) {
                 holder.container.visibility = View.GONE
-                holder.virtualDisplay?.let { invokeSetDisplayState(it, false) }
+                holder.virtualDisplay?.let { invokeSetDisplayState(holder, it, false, "applyZones:not-expected") }
             }
         }
 
@@ -374,6 +378,7 @@ class VirtualDisplayZoneHost(
             if (needsLaunch || wasGone) {
                 holder.lastError = null
             }
+            if (keepVerified) holder.everPresented = true
             if (!keepVerified) {
                 holder.checkedTask = null
                 holder.measured = null
@@ -383,7 +388,7 @@ class VirtualDisplayZoneHost(
             if (wasGone) holder.container.visibility = View.VISIBLE
 
             val ok = if (holder.virtualDisplay != null && holder.displayId > 0) {
-                holder.virtualDisplay?.let { invokeSetDisplayState(it, true) }
+                holder.virtualDisplay?.let { invokeSetDisplayState(holder, it, true, "applyZones:expected") }
                 if (holder.surfaceW != targetW || holder.surfaceH != targetH) {
                     runCatching { holder.virtualDisplay?.resize(targetW, targetH, densityDpi) }
                         .onFailure { holder.lastError = "resize:${it.javaClass.simpleName}" }
@@ -519,18 +524,30 @@ class VirtualDisplayZoneHost(
         if (holder.pendingLaunch || SystemClock.uptimeMillis() < holder.graceUntil) return false
         val tasks = tasksOnDisplay(vdId) ?: return false
         if (tasks.isEmpty()) android.util.Log.d("ZoneHost", "Empty display $vdId in $zoneId")
-        if (tasks.any { visibleTask(it) }) { holder.misses = 0; return false }
-        if (++holder.misses < 2) return false
-        closeZone(holder)
+        if (tasks.any { visibleTask(it) }) { holder.misses = 0; holder.everPresented = true; return false }
+        val nextMiss = holder.misses + 1
+        if (!ZoneAwakePolicy.canAutoCloseEmpty(
+                zoneId,
+                isExpected = zoneId in expectedZones,
+                everPresented = holder.everPresented,
+                graceActive = SystemClock.uptimeMillis() < holder.graceUntil,
+                misses = nextMiss
+            )
+        ) {
+            holder.misses = nextMiss
+            return false
+        }
+        holder.misses = nextMiss
+        closeZone(holder, notify = true, reason = "empty")
         return true
     }
 
-    private fun closeZone(holder: ZoneHolder, notify: Boolean = true) {
+    private fun closeZone(holder: ZoneHolder, notify: Boolean = true, reason: String = "explicit") {
         cancelAnimatedClose(holder)
         holder.backPollToken++
         holder.pendingLaunch = false
         holder.container.visibility = View.GONE
-        holder.virtualDisplay?.let { invokeSetDisplayState(it, false) }
+        holder.virtualDisplay?.let { invokeSetDisplayState(holder, it, false, "closeZone:$reason") }
         holder.checkedTask = null
         holder.measured = null
         holder.misses = 0
@@ -652,6 +669,7 @@ class VirtualDisplayZoneHost(
                     android.util.Log.d("ZoneHost", "Verified $id on display ${h.displayId}")
                     h.checkedTask = task.taskId
                     h.measured = rect
+                    h.everPresented = true
                     h.lastError = null
                 } else if (request.phase == PlacementPhase.FAILED) {
                     h.checkedTask = null
@@ -726,11 +744,35 @@ class VirtualDisplayZoneHost(
         )
     }
 
-    fun setDisplayAwake(zoneId: String? = null, awake: Boolean) {
+    fun setDisplayAwake(zoneId: String? = null, awake: Boolean, reason: String = "explicit") {
         val targets = if (zoneId != null) listOfNotNull(zones[zoneId]) else zones.values.toList()
         for (holder in targets) {
-            holder.virtualDisplay?.let { invokeSetDisplayState(it, awake) }
+            if (!awake && holder.zoneId in expectedZones &&
+                reason !in setOf("priority:acc", "priority:restore", "onStop")
+            ) {
+                android.util.Log.w(
+                    "C207.VD",
+                    "ignored sleep zone=${holder.zoneId} display=${holder.displayId} reason=$reason expected=$expectedZones"
+                )
+                continue
+            }
+            holder.virtualDisplay?.let { invokeSetDisplayState(holder, it, awake, "setDisplayAwake:$reason") }
         }
+    }
+
+    /** Wake expected zones whose display was slept unexpectedly; returns restored zone ids. */
+    fun reconcileExpectedZonesAwake(reason: String, active: Boolean): Set<String> {
+        val awakeByZone = zones.values.associate { it.zoneId to it.displayStateAwake }
+        val toRestore = ZoneAwakePolicy.shouldRestore(expectedZones, awakeByZone, active)
+        for (zoneId in toRestore) {
+            val holder = zones[zoneId] ?: continue
+            android.util.Log.w(
+                "C207.VD",
+                "restoring awake zone=$zoneId display=${holder.displayId} reason=$reason expected=$expectedZones"
+            )
+            holder.virtualDisplay?.let { invokeSetDisplayState(holder, it, true, "reconcile:$reason") }
+        }
+        return toRestore
     }
 
     fun restartZoneApp(zoneId: String): Boolean {
@@ -826,15 +868,25 @@ class VirtualDisplayZoneHost(
             holder.virtualDisplay = vd
             holder.displayId = vd.display.displayId
             holder.lastError = null
-            invokeSetDisplayState(vd, true)
+            invokeSetDisplayState(holder, vd, true, "ensureVirtualDisplay")
         }
     }
 
-    private fun invokeSetDisplayState(vd: VirtualDisplay, awake: Boolean) {
+    private fun invokeSetDisplayState(holder: ZoneHolder, vd: VirtualDisplay, awake: Boolean, reason: String) {
+        val previous = holder.displayStateAwake
+        holder.displayStateAwake = awake
         runCatching {
             vd.javaClass.getMethod("setDisplayState", Boolean::class.javaPrimitiveType)
                 .invoke(vd, awake)
-        }.onFailure { android.util.Log.w("C207.VD", "display state: $awake", it) }
+        }.onFailure {
+            android.util.Log.w("C207.VD", "display state: $awake zone=${holder.zoneId} reason=$reason", it)
+        }
+        if (!awake || previous != awake) {
+            android.util.Log.d(
+                "C207.VD",
+                "zone=${holder.zoneId} display=${holder.displayId} awake=$awake reason=$reason expected=$expectedZones"
+            )
+        }
     }
 
     private fun launchOnDisplay(holder: ZoneHolder, packageName: String, activityName: String?): Boolean {
