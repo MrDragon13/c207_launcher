@@ -14,13 +14,16 @@ class SignalsTabModelTest {
         )
         val groups = SignalsTabModel.build(state)
         assertEquals(
-            listOf("Температуры", "Климат", "Свет и поворотники", "Двери, окна, замок", "Двигатель и КПП", "Топливо и электрика", "Парктроник и тормоз", "Прочее"),
+            listOf("Температуры", "Климат", "Свет и поворотники", "Двери, окна, замок", "Двигатель и КПП", "Топливо, пробег и электрика", "Парктроник и тормоз", "Кузов и безопасность", "Прочее"),
             groups.map { it.title }
         )
         assertTrue(groups.last().collapsed)
         val temps = groups.first().rows
         assertEquals("100 °C", temps.first { it.label == "ОЖ (осн.)" }.value)
         assertTrue(temps.first { it.label == "АКПП" }.detail!!.contains("предварительно"))
+        // Setpoints are climate controls, not measured temperatures.
+        assertTrue(temps.none { it.label.startsWith("Климат ") })
+        assertTrue(groups.first { it.title == "Климат" }.rows.any { it.label == "Климат вод." })
     }
 
     @Test fun `unavailable signals are shown as dashes with their source`() {

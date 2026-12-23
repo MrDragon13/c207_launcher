@@ -33,12 +33,13 @@ object SignalsTabModel {
     private const val LIGHTS = "Свет и поворотники"
     private const val DOORS = "Двери, окна, замок"
     private const val ENGINE = "Двигатель и КПП"
-    private const val POWER = "Топливо и электрика"
+    private const val POWER = "Топливо, пробег и электрика"
     private const val PDC = "Парктроник и тормоз"
+    private const val BODY = "Кузов и безопасность"
     private const val CANDIDATES = "Кандидаты и наблюдения"
     private const val OTHER = "Прочее"
 
-    private val GROUP_ORDER = listOf(TEMPERATURES, CLIMATE, LIGHTS, DOORS, ENGINE, POWER, PDC)
+    private val GROUP_ORDER = listOf(TEMPERATURES, CLIMATE, LIGHTS, DOORS, ENGINE, POWER, PDC, BODY)
 
     private class Spec(
         val label: String,
@@ -57,8 +58,6 @@ object SignalsTabModel {
         Spec("Масло", TEMPERATURES, { it.oilTempC }, "°C"),
         Spec("АКПП", TEMPERATURES, { it.gearboxTempC }, "°C"),
         Spec("Улица", TEMPERATURES, { it.outsideTempC }, "°C"),
-        Spec("Климат вод.", TEMPERATURES, { it.climateTempDriverC }, "°C"),
-        Spec("Климат пасс.", TEMPERATURES, { it.climateTempPassengerC }, "°C"),
 
         // --- Климат ---
         Spec("Направление вод.", CLIMATE, { it.climateDirCode }, format = { dirLabel(it as Int) }),
@@ -73,6 +72,8 @@ object SignalsTabModel {
         Spec("Обдув вод.", CLIMATE, { it.driverSeatVent }),
         Spec("Подогрев пасс.", CLIMATE, { it.passengerSeatHeat }),
         Spec("Обдув пасс.", CLIMATE, { it.passengerSeatVent }),
+        Spec("Климат вод.", CLIMATE, { it.climateTempDriverC }, "°C"),
+        Spec("Климат пасс.", CLIMATE, { it.climateTempPassengerC }, "°C"),
         Spec("Заводской климат", CLIMATE, { it.climate }),
 
         // --- Свет и поворотники ---
@@ -111,10 +112,6 @@ object SignalsTabModel {
         Spec("Economy", ENGINE, { it.economyMode }),
         Spec("ECO Start/Stop", ENGINE, { it.ecoStartStop }),
         Spec("LIM", ENGINE, { it.limActive }),
-        Spec("HOLD", ENGINE, { it.holdActive }),
-        Spec("Стоп-сигналы", ENGINE, { it.brakeActive }),
-        Spec("Только стоп-сигналы", ENGINE, { it.brakeLightsOnly }),
-        Spec("Педаль тормоза", ENGINE, { it.brakePedalCan1 }),
         Spec("Руль", ENGINE, { it.steeringAngleDeg }, "°"),
         Spec("Газ", ENGINE, { it.gasPedalPercent }, "%"),
         Spec("Зажигание", ENGINE, { it.ignitionState }),
@@ -134,18 +131,24 @@ object SignalsTabModel {
         Spec("Парктр. ПП", PDC, { it.pdcFrontRight }),
         Spec("Парктр. ЗЛ", PDC, { it.pdcRearLeft }),
         Spec("Парктр. ЗП", PDC, { it.pdcRearRight }),
+        Spec("Педаль тормоза", PDC, { it.brakePedalCan1 }),
+        Spec("Стоп-сигналы", PDC, { it.brakeActive }),
+        Spec("Только стоп-сигналы", PDC, { it.brakeLightsOnly }),
+        Spec("HOLD", PDC, { it.holdActive }),
+
+        // --- Кузов и безопасность ---
+        Spec("Ремень вод.", BODY, { it.seatbeltAlert }),
+        Spec("Ремень пасс.", BODY, { it.passengerSeatbeltAlert }),
+        Spec("Ручник", BODY, { it.parkGear }),
+        Spec("Дворники", BODY, { it.wiperStage }),
+        Spec("Люк", BODY, { it.sunroofState }),
+        Spec("Камера 360°", BODY, { it.camera360Active }),
 
         // --- Прочее (свёрнуто) ---
-        Spec("Ручник", null, { it.parkGear }),
-        Spec("Ремень вод.", null, { it.seatbeltAlert }),
-        Spec("Ремень пасс.", null, { it.passengerSeatbeltAlert }),
-        Spec("Дворники", null, { it.wiperStage }),
-        Spec("Люк", null, { it.sunroofState }),
         Spec("VIN", null, { it.vinMasked }),
         Spec("VIN совпадает", null, { it.vinMatchesHistory }),
         Spec("Топливо (сырое)", null, { it.rawFuel }),
-        Spec("Расход (сырой)", null, { it.rawConsumption }),
-        Spec("Камера 360°", null, { it.camera360Active })
+        Spec("Расход (сырой)", null, { it.rawConsumption })
     )
 
     fun build(state: VehicleState, candidates: List<SignalRow> = emptyList()): List<SignalGroup> {
