@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">E Coupé</string>
+    <string name="boot_home_loading">Загрузка…</string>
     <string name="cockpit_wordmark">E COUPÉ</string>
     <string name="media_listener_name">E Coupé Media Listener</string>
     <string name="vehicle_model">E Coupé · C207</string>
