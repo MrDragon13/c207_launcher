@@ -162,6 +162,26 @@ object SignalsTabModel {
         return groups.map { it.copy(collapsed = true) }
     }
 
+    fun signature(groups: List<SignalGroup>): String = groups.joinToString("|") { g ->
+        buildString {
+            append(g.title)
+            append(g.collapsed)
+            g.rows.forEach { row ->
+                append(';')
+                append(row.label)
+                append('=')
+                append(row.value)
+                append('#')
+                append(row.detail.orEmpty())
+                append('#')
+                append(row.tone.name)
+            }
+        }
+    }
+
+    fun needsSignalsRender(previousSignature: String?, nextSignature: String): Boolean =
+        previousSignature != nextSignature
+
     private fun row(state: VehicleState, spec: Spec): SignalRow {
         val signal = spec.signal(state)
         val value = signal.value.takeIf { signal.isUsable() }

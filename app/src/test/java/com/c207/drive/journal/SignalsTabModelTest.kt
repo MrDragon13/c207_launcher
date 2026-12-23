@@ -2,6 +2,7 @@ package com.c207.drive.journal
 
 import com.c207.drive.core.model.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,5 +43,23 @@ class SignalsTabModelTest {
             .first { it.label == "\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u0435 \u0437\u0430\u043C\u043A\u0430" }
         assertEquals("\u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0432\u0430\u0440\u0438\u0430\u043D\u0442", row.value)
         assertTrue(row.detail!!.contains("c207_can1_0x012d"))
+    }
+
+    @Test fun `signature is stable for same groups and changes when a row changes`() {
+        val groups = SignalsTabModel.build(VehicleState(coolantTempC = VehicleSignal.valid(90, "src", 1L, "v3")))
+        val same = SignalsTabModel.build(VehicleState(coolantTempC = VehicleSignal.valid(90, "src", 1L, "v3")))
+        val changed = SignalsTabModel.build(VehicleState(coolantTempC = VehicleSignal.valid(91, "src", 2L, "v3")))
+
+        val sig = SignalsTabModel.signature(groups)
+        assertEquals(sig, SignalsTabModel.signature(same))
+        assertNotEquals(sig, SignalsTabModel.signature(changed))
+    }
+
+    @Test fun `signature decision skips render only when signature is unchanged`() {
+        val groups = SignalsTabModel.build(VehicleState())
+        val sig = SignalsTabModel.signature(groups)
+        assertEquals(true, SignalsTabModel.needsSignalsRender(previousSignature = null, nextSignature = sig))
+        assertEquals(true, SignalsTabModel.needsSignalsRender(previousSignature = "other", nextSignature = sig))
+        assertEquals(false, SignalsTabModel.needsSignalsRender(previousSignature = sig, nextSignature = sig))
     }
 }

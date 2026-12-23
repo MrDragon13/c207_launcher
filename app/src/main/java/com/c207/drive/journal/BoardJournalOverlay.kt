@@ -66,6 +66,7 @@ class BoardJournalOverlay(
     private var liveCache: com.c207.drive.vehicle.LiveFrameCache? = null
     private var lastSignalsRenderMs = 0L
     private var renderedSignalsKey: String? = null
+    private var renderedSignalsGroups: List<SignalGroup> = emptyList()
     private val expandedGroups = mutableSetOf<String>()
 
     val rootView: View = buildRoot()
@@ -391,15 +392,20 @@ class BoardJournalOverlay(
     fun updateLiveState(state: com.c207.drive.core.model.VehicleState, cache: com.c207.drive.vehicle.LiveFrameCache? = null) {
         liveState = state
         if (cache != null) liveCache = cache
-        if (rootView.visibility != View.VISIBLE || currentTab != Tab.SIGNALS) return
+        if (rootView.visibility != View.VISIBLE || currentTab != Tab.SIGNALS) {
+            // State changed while Signals tab is not visible; force recompute on next show.
+            renderedSignalsKey = null
+            renderedSignalsGroups = emptyList()
+            return
+        }
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastSignalsRenderMs < 1000L) return
         lastSignalsRenderMs = now
-        val key = currentSignalsGroups().joinToString("|") { g ->
-            g.title + g.collapsed + g.rows.joinToString(";") { it.label + it.value + (it.detail ?: "") }
-        }
-        if (key == renderedSignalsKey) return
+        val groups = currentSignalsGroups()
+        val key = SignalsTabModel.signature(groups)
+        if (!SignalsTabModel.needsSignalsRender(renderedSignalsKey, key)) return
         renderedSignalsKey = key
+        renderedSignalsGroups = groups
         renderCurrentTab()
     }
 
@@ -417,7 +423,13 @@ class BoardJournalOverlay(
             contentContainer.addView(card)
             return
         }
-        for (group in currentSignalsGroups()) {
+        val groups = renderedSignalsGroups.ifEmpty {
+            currentSignalsGroups().also {
+                renderedSignalsGroups = it
+                renderedSignalsKey = SignalsTabModel.signature(it)
+            }
+        }
+        for (group in groups) {
             // Group.collapsed means "collapsed by default"; expandedGroups holds toggled-ON groups.
             val expanded = expandedGroups.contains(group.title)
             val card = sectionCard("", strong = false)
