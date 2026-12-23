@@ -150,6 +150,21 @@ class RealCanReplayCorpusTest {
         assertTrue(rear.all { !it.pdcOff && it.frontLeft == 0 && it.frontRight == 0 && it.rearLeft == 7 && it.rearRight == 4 })
     }
 
+    @Test fun `pdc odd frame 92f0 decodes by nibble rules and is not treated as self-test`() {
+        // Real 2026-12-23 ~14:44:30 slice (c207_drive_20261223_p1_a.log): 0x2EE frame
+        // 0c 79 05 92 f0 04 00 00 (b3=0x92, b6=0x00) appears in a coherent sequence, not self-test 99/99.
+        val odd = mutableListOf<RawCanC207Decoder.Reading.ParkingSensors>()
+        replay("pdc_odd_front_right7_20261223.log.gz") { _, payload, r ->
+            if (r is RawCanC207Decoder.Reading.ParkingSensors &&
+                payload.size >= 7 && (payload[3].toInt() and 0xFF) == 0x92 && (payload[6].toInt() and 0xFF) == 0x00
+            ) {
+                odd += r
+            }
+        }
+        assertTrue("expected odd 0x2EE frame b3=0x92 b6=0x00 in replay", odd.isNotEmpty())
+        assertTrue(odd.all { !it.pdcOff && it.frontRight == 7 && it.frontLeft == 0 && it.rearLeft == null && it.rearRight == null })
+    }
+
     @Test fun `driver window partial capture reports position from 0x002`() {
         val positions = mutableListOf<Int?>()
         val legacy = mutableListOf<Boolean>()

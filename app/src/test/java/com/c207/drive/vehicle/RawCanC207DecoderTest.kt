@@ -333,6 +333,15 @@ class RawCanC207DecoderTest {
         val pdcFront3 = RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x79, 0x05, 0x55, 0x0b, 0x04, 0x00, 0x00))
             as RawCanC207Decoder.Reading.ParkingSensors
         assertEquals(3, pdcFront3.frontRight); assertEquals(3, pdcFront3.frontLeft)
+        // Real 2026-12-23 14:44:30 odd frame (b3=0x92 b4=0xF0): not a self-test, coherent sequence -> decode by nibbles.
+        val odd92f0 = RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x79, 0x05, 0x92, 0xf0, 0x04, 0x00, 0x00))
+            as RawCanC207Decoder.Reading.ParkingSensors
+        assertFalse(odd92f0.pdcOff)
+        assertEquals(7, odd92f0.frontRight)  // b3 high nibble 0x9 -> 7
+        assertEquals(0, odd92f0.frontLeft)   // b3 low nibble 0x2  -> 0
+        assertNull(odd92f0.rearRight)        // b6 0x00 inactive
+        assertNull(odd92f0.rearLeft)
+        // True MCU self-test frame stays null (evidence-backed guard only).
         assertNull(RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x78, 0x05, 0x99, 0x00, 0x04, 0x99, 0x00)))
         val pdcOff = RawCanC207Decoder.decode(0x02ee, bytes(0x8c, 0x7a, 0x05, 0x00, 0x00, 0x04, 0x00, 0x00))
             as RawCanC207Decoder.Reading.ParkingSensors
