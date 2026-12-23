@@ -42,8 +42,8 @@ internal class MusicAutostartController(
     private val targetPackage: String = DEFAULT_TARGET_PACKAGE,
     private val startDelayMs: Long = 2_000L,
     private val pollMs: Long = 200L,
-    private val sessionWaitMs: Long = 10_000L,
-    private val playWaitMs: Long = 3_000L,
+    private val sessionWaitMs: Long = 15_000L,
+    private val playWaitMs: Long = 12_000L,
     private val log: (String) -> Unit = {}
 ) {
     private var attemptInFlightOrDone = false

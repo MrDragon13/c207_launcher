@@ -18,9 +18,11 @@ import android.util.Log
  */
 class WarmMusicDisplayHost(private val context: Context) {
     companion object {
-        const val WARM_WIDTH = 1280
-        const val WARM_HEIGHT = 576
-        const val WARM_DENSITY_DPI = 240
+        // Default matches the 70/30 media zone widget; MainActivity refines this from
+        // the actual media zone surface before the first warm launch.
+        const val WARM_WIDTH = 586
+        const val WARM_HEIGHT = 756
+        const val WARM_DENSITY_DPI = 300
 
         private const val TAG = "C207AutoStart"
         private const val DISPLAY_NAME = "C207_music_warm"
@@ -33,6 +35,18 @@ class WarmMusicDisplayHost(private val context: Context) {
     private var imageReader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var displayId = -1
+    private var targetWidth = WARM_WIDTH
+    private var targetHeight = WARM_HEIGHT
+    private var targetDensityDpi = WARM_DENSITY_DPI
+
+    /** Sets the launch size to the visible media-zone surface before the warm display exists. */
+    fun setTargetSize(width: Int, height: Int, densityDpi: Int) {
+        if (virtualDisplay != null) return
+        if (width <= 0 || height <= 0 || densityDpi <= 0) return
+        targetWidth = width
+        targetHeight = height
+        targetDensityDpi = densityDpi
+    }
 
     /**
      * Ensures the warm VirtualDisplay exists and launches [packageName] on it, moving an
@@ -41,7 +55,7 @@ class WarmMusicDisplayHost(private val context: Context) {
     fun ensureLaunched(packageName: String): Boolean {
         if (virtualDisplay == null) {
             val reader = runCatching {
-                ImageReader.newInstance(WARM_WIDTH, WARM_HEIGHT, PixelFormat.RGBA_8888, 2)
+                ImageReader.newInstance(targetWidth, targetHeight, PixelFormat.RGBA_8888, 2)
             }.onFailure {
                 Log.w(TAG, "WarmMusic ImageReader failed: ${it.javaClass.simpleName}")
             }.getOrNull() ?: return false
@@ -51,9 +65,9 @@ class WarmMusicDisplayHost(private val context: Context) {
             val vd = runCatching {
                 displayManager.createVirtualDisplay(
                     DISPLAY_NAME,
-                    WARM_WIDTH,
-                    WARM_HEIGHT,
-                    WARM_DENSITY_DPI,
+                    targetWidth,
+                    targetHeight,
+                    targetDensityDpi,
                     reader.surface,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or

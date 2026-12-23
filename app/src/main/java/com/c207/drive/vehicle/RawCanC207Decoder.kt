@@ -38,8 +38,30 @@ object RawCanC207Decoder {
         /** 0x010e (CAN1): b1 bit 5 (0x20) set = passenger rear window open (`a1`/`a2` vs `80`/`8f`). */
         data class PassengerRearWindow(val open: Boolean) : Reading
 
-        /** 0x031f (CAN1, ~2 Hz): b7 != 0x00 = front main interior dome light on (`0x0e` settled, `0x13..0x15` fade-in). */
-        data class InteriorLight(val on: Boolean) : Reading
+        /**
+         * 0x031f (CAN1, ~8 Hz): b7 = interior dome light brightness level 0..0x1f
+         * (lit ~0x0d..0x1f; door-open pulses/drift 1..7 must not flicker the indicator).
+         * Special frame `00 00 FF FE FF FE 00 E0` is ignored.
+         */
+        data class InteriorLight(val on: Boolean, val level: Int = 0) : Reading
+
+        /**
+         * 0x0231 (CAN1): b1 = engine coolant temperature in °C (confirmed live:
+         * follows the dashboard ramp 68→84→…→92; b0 is status, b2/b5..b7 = FF).
+         */
+        data class CoolantTemp(val tempC: Int?) : Reading
+
+        /**
+         * 0x0355 (CAN1): b0−40 = secondary coolant/head temperature, b2−40 = engine oil
+         * temperature (confirmed live: oil 70→79→80→82→83→89; all-FF before start).
+         */
+        data class EngineTemperatures(val oilTempC: Int?, val coolantSecondaryC: Int?) : Reading
+
+        /**
+         * 0x004b (CAN1): b0 = parking-light mode (0x80 regular both, 0x04 left only,
+         * 0x02 right only); other values are not side-parking states.
+         */
+        data class ParkingLights(val leftOnly: Boolean, val rightOnly: Boolean) : Reading
 
         /**
          * 0x02ee (CAN1): b0 bit 7 (0x80) = PDC OFF; b6/b3 nibbles = per-sensor proximity
@@ -243,21 +265,45 @@ object RawCanC207Decoder {
             } else null
 
             0x031f -> if (data.size >= 8) {
-                Reading.InteriorLight(on = b(7) != 0)
+                // 00 00 FF FE FF FE 00 E0 is a service frame, not a lit lamp.
+                if (b(0) == 0x00 && b(1) == 0x00 && b(2) == 0xFF) null
+                else {
+                    val level = b(7)
+                    if (level > 0x1F) null else Reading.InteriorLight(on = level >= 0x08, level = level)
+                }
+            } else null
+
+            0x231 -> if (data.size >= 2) {
+                Reading.CoolantTemp(Ntg45TelemetrySanitizer.sanitizeCoolantTempC(b(1)))
+            } else null
+
+            0x355 -> if (data.size >= 3) {
+                val oil = if (b(2) == 0xFF) null else Ntg45TelemetrySanitizer.sanitizeOilTempC(b(2) - 40)
+                val secondary = if (b(0) == 0xFF) null else Ntg45TelemetrySanitizer.sanitizeCoolantTempC(b(0) - 40)
+                if (oil == null && secondary == null) null else Reading.EngineTemperatures(oil, secondary)
+            } else null
+
+            0x04b -> if (data.size >= 1) {
+                val mode = b(0)
+                Reading.ParkingLights(leftOnly = mode == 0x04, rightOnly = mode == 0x02)
             } else null
 
             0x02ee -> if (data.size >= 7) {
-                fun level(byte: Int, high: Boolean): Int? {
-                    val nibble = if (high) (byte shr 4) and 0x0F else byte and 0x0F
-                    return if (nibble >= 2) (nibble - 2).coerceIn(0, 7) else null
+                // 0x99/0x99 is the MCU self-test frame emitted during cranking; not real obstacles.
+                if (b(3) == 0x99 && b(6) == 0x99) null
+                else {
+                    fun level(byte: Int, high: Boolean): Int? {
+                        val nibble = if (high) (byte shr 4) and 0x0F else byte and 0x0F
+                        return if (nibble >= 2) (nibble - 2).coerceIn(0, 7) else null
+                    }
+                    Reading.ParkingSensors(
+                        pdcOff = (b(0) and 0x80) != 0,
+                        frontRight = level(b(3), high = true),
+                        frontLeft = level(b(3), high = false),
+                        rearRight = level(b(6), high = true),
+                        rearLeft = level(b(6), high = false)
+                    )
                 }
-                Reading.ParkingSensors(
-                    pdcOff = (b(0) and 0x80) != 0,
-                    frontRight = level(b(3), high = true),
-                    frontLeft = level(b(3), high = false),
-                    rearRight = level(b(6), high = true),
-                    rearLeft = level(b(6), high = false)
-                )
             } else null
 
             0x034d -> if (data.size >= 1) {
@@ -365,7 +411,8 @@ object RawCanC207Decoder {
 
             0x105 -> if (data.size >= 6) {
                 val rpm = BroadcastSanitizer.sanitizeRpm((b(0) shl 8) or b(1))
-                val coolant = Ntg45TelemetrySanitizer.sanitizeCoolantTempC(b(2) - 40)
+                // 0x105.b2 is constant 0x80/0x7F on this C207 (not coolant); do not show a fake 88 °C.
+                val coolant: Int? = null
                 Reading.Engine(
                     rpm = rpm,
                     coolantTempC = coolant,

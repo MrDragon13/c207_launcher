@@ -365,7 +365,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="5px"
                             android:layout_marginTop="8px"
-                            android:max="12"
+                            android:max="5"
                             android:progress="0" />
                     </LinearLayout>
 

@@ -1033,6 +1033,14 @@ class MainActivity : AppCompatActivity() {
         lastHardwareSource = source
         lastHardwareAt = now
         android.util.Log.d("C207MediaKey", "key=$key source=$source scan=$scanCode t=$eventTimeMs session=${mediaController.activePackage()}")
+        if (key == KeyEvent.KEYCODE_MEDIA_PAUSE && oemGate.accSleeping() == true) {
+            // EventService.mcuAccOff injects KEYCODE_MEDIA_PAUSE on ACC off; that is a
+            // suspend pause, not a user pause, and must not latch manualPause.
+            android.util.Log.d("C207MediaKey", "suspend pause during ACC sleep")
+            if (::musicAutostart.isInitialized) musicAutostart.onAccSleepStarted()
+            mediaController.pauseForSuspend()
+            return true
+        }
         val command = when (key) {
             KeyEvent.KEYCODE_MEDIA_NEXT -> CockpitCommand.MediaNext
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CockpitCommand.MediaPrev
@@ -1318,7 +1326,12 @@ class MainActivity : AppCompatActivity() {
                 override fun requestBackgroundPlay() { mediaController.requestBackgroundPlay() }
             },
             warm = object : WarmMusicPort {
-                override fun ensureLaunched(packageName: String): Boolean = warmMusicHost.ensureLaunched(packageName)
+                override fun ensureLaunched(packageName: String): Boolean {
+                    vdHost.zoneSurfaceSize("media")?.let { (width, height) ->
+                        warmMusicHost.setTargetSize(width, height, settings.vdDpi)
+                    }
+                    return warmMusicHost.ensureLaunched(packageName)
+                }
                 override fun release() { warmMusicHost.release() }
             },
             policy = MusicAutostartPolicy(autostartStore, clockMs = System::currentTimeMillis),
@@ -4527,7 +4540,7 @@ class MainActivity : AppCompatActivity() {
         // Event-driven CAN goes quiet while parked, so last known values stay
         // visible with a stale marker instead of blinking out after 2.5s.
         val shownRpm = status.displayRpm
-        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null ||
+        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null || status.oilTempC != null ||
             status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null || status.rangeKm != null
         val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
@@ -4558,14 +4571,22 @@ class MainActivity : AppCompatActivity() {
                 else motion.layoutMotion.cancel(cell)
             }
         }
-        val temps = listOfNotNull(status.coolantTempC?.let { "$it°" }, status.outsideTempC?.let { "%.0f°".format(it) })
+        val temps = listOfNotNull(
+            status.coolantTempC?.let { "$it°" },
+            status.oilTempC?.let { "$it°" },
+            status.outsideTempC?.let { "%.0f°".format(it) }
+        )
         val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" }, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
         tvZone3Temps.text = temps.joinToString("  /  ")
-        tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null) 0.55f else 1f
+        tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null && status.oilTempC == null) 0.55f else 1f
         tvZone3Power.text = power.joinToString("  /  ")
         ((tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text = when {
+            status.coolantTempC != null && status.oilTempC != null && status.outsideTempC != null -> "ОЖ / МАСЛО / УЛИЦА"
+            status.coolantTempC != null && status.oilTempC != null -> "ОЖ / МАСЛО"
+            status.oilTempC != null && status.outsideTempC != null -> "МАСЛО / УЛИЦА"
             status.coolantTempC != null && status.outsideTempC != null -> "ОЖ / УЛИЦА"
             status.coolantTempC != null -> "ОЖ"
+            status.oilTempC != null -> "МАСЛО"
             else -> "УЛИЦА"
         }
         ((tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = listOfNotNull(
@@ -4590,8 +4611,15 @@ class MainActivity : AppCompatActivity() {
         if (climate.available) {
             updateClimateText(tvZone3ClimL, ClimateComposer.tempLabel(climate.driverTemp))
             updateClimateText(tvZone3ClimR, ClimateComposer.tempLabel(climate.passengerTemp))
-            tvZone3ClimStatus.text = ClimateComposer.modeFlags(climate).joinToString(" · ")
-                .ifEmpty { climate.fanLevel?.let { "ВЕНТ. $it" } ?: "" }
+            tvZone3ClimStatus.text = listOfNotNull(
+                climate.driverAirflow?.takeIf { it == climate.passengerAirflow || climate.passengerAirflow == null }
+                    ?: when {
+                        climate.driverAirflow != null && climate.passengerAirflow != null ->
+                            "${climate.driverAirflow} / ${climate.passengerAirflow}"
+                        else -> climate.driverAirflow ?: climate.passengerAirflow
+                    },
+                ClimateComposer.modeFlags(climate).joinToString(" · ").takeIf { it.isNotEmpty() }
+            ).joinToString(" · ").ifEmpty { climate.fanLevel?.let { "ВЕНТ. $it" } ?: "" }
             pbZone3ClimFan.progress = (climate.fanLevel ?: 0).coerceIn(0, ClimateComposer.FAN_LEVEL_MAX)
         }
         // Compact sculpted semantic status pills (active bronze / warning amber / danger red).

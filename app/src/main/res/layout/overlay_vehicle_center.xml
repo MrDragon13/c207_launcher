@@ -211,7 +211,10 @@
                 android:id="@+id/tvClimateStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:visibility="gone" />
+                android:includeFontPadding="false"
+                android:letterSpacing="0.06"
+                android:textColor="#B8C8C3BA"
+                android:textSize="18px" />
 
             <ProgressBar
                 android:id="@+id/pbClimateFan"
@@ -219,7 +222,7 @@
                 android:layout_width="420px"
                 android:layout_height="5px"
                 android:layout_marginTop="9px"
-                android:max="12"
+                android:max="5"
                 android:progressBackgroundTint="#22FFFFFF"
                 android:progressTint="@color/ecoupe_accent_primary" />
         </LinearLayout>

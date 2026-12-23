@@ -59,7 +59,7 @@ class FactoryClimateTest {
         assertEquals(true, c.sync)
         assertEquals(true, c.autoOn)
         assertEquals(5, c.airflowMode)
-        assertEquals(6, c.fanLevel) // masked with & 15
+        assertEquals(3, c.fanLevel) // low nibble 6 = 2 × speed => speed 3
         assertFalse(c.verified)
         assertTrue(c.hasAnyReading())
         assertFalse(c.hasVerifiedReading())
@@ -74,6 +74,7 @@ class FactoryClimateTest {
         assertEquals(false, off.autoOn)
         assertEquals(0, off.airflowMode)
         assertEquals(0, off.fanLevel)
+        assertNull(FactoryClimate.decode(frame(fanRaw = 0x0C))!!.fanLevel)
     }
 
     @Test
@@ -113,11 +114,14 @@ class FactoryClimateTest {
         assertEquals(21f, before.leftTempC)
         assertEquals(22f, after.leftTempC)
         assertEquals(22f, after.rightTempC)
-        assertEquals(6, after.fanLevel)
-        assertEquals(6, after.rightFanLevel)
+        assertEquals(3, after.fanLevel)
+        assertEquals(3, after.rightFanLevel)
         assertTrue(after.rightFanAuto == true)
         assertTrue(after.acOn == true)
         assertTrue(after.fanAuto == true)
+        val autoFan = FactoryClimate.decode(frame(fanRaw = 0x14))!!
+        assertEquals(2, autoFan.fanLevel)
+        assertTrue(autoFan.fanAuto == true)
         second[7] = 15
         assertFalse(FactoryClimate.decode(second)!!.verified)
         val repo = VehicleStateRepository { 1000L }

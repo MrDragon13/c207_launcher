@@ -14,6 +14,7 @@ data class VehicleStatus(
     val rpmMuted: Boolean = false,
     val outsideMuted: Boolean = false,
     val coolantTempC: Int? = null,
+    val oilTempC: Int? = null,
     val outsideTempC: Float? = null,
     val odometerKm: Float? = null,
     val tripDistanceKm: Float? = null,
@@ -34,6 +35,7 @@ data class VehicleStatus(
     val rearDefrost: Boolean? = null,
     val frontDefrost: Boolean? = null,
     val brakeActive: Boolean? = null,
+    val brakeLightsOnly: Boolean? = null,
     val holdActive: Boolean? = null,
     val economyMode: Boolean? = null,
     val driverSeatHeat: Int? = null,
@@ -70,6 +72,8 @@ data class VehicleStatus(
     val gasPedalPercent: Int? = null,
     val frontFogOn: Boolean? = null,
     val rearFogOn: Boolean? = null,
+    val parkingLightLeft: Boolean? = null,
+    val parkingLightRight: Boolean? = null,
     val ignitionState: String? = null,
     val climate: ClimateState? = null,
     val rangeKmIsEstimate: Boolean = false,
@@ -86,7 +90,7 @@ data class VehicleStatus(
 
     val hasCarReadings: Boolean
         get() = displayRpm != null || (displaySpeed != null && !speedFromGps) ||
-            coolantTempC != null || outsideTempC != null || odometerKm != null || batteryVoltage != null ||
+            coolantTempC != null || oilTempC != null || outsideTempC != null || odometerKm != null || batteryVoltage != null ||
             gearLabel != null || fuelPercent != null || rangeKm != null || smallLight != null ||
             lowBeam != null || highBeam != null || frontFogOn != null || rearFogOn != null ||
             parkGear != null || seatbeltAlert != null || passengerSeatbeltAlert != null || driverDoorOpen != null ||
@@ -108,6 +112,7 @@ data class VehicleStatus(
             staleRpm = state.rpm.value.takeIf { state.rpm.quality == com.c207.drive.core.model.SignalQuality.STALE },
             rpmStale = state.rpm.quality == com.c207.drive.core.model.SignalQuality.STALE,
             coolantTempC = state.coolantTempC.value.takeIf { state.coolantTempC.isUsable() },
+            oilTempC = state.oilTempC.value.takeIf { state.oilTempC.isUsable() },
             outsideTempC = state.outsideTempC.value.takeIf { state.outsideTempC.quality == com.c207.drive.core.model.SignalQuality.STALE || state.outsideTempC.isUsable() },
             speedMuted = state.speedKmh.quality == com.c207.drive.core.model.SignalQuality.STALE &&
                 ((state.speedKmh.value ?: 0) > 0 || nowMs - state.speedKmh.observedAtElapsedMs >= VehicleStateRepository.DISPLAY_DIM_MS),
@@ -132,6 +137,7 @@ data class VehicleStatus(
             rearDefrost = state.rearDefrost.value.takeIf { state.rearDefrost.isUsable() },
             frontDefrost = state.frontDefrost.value.takeIf { state.frontDefrost.isUsable() },
             brakeActive = state.brakeActive.value.takeIf { state.brakeActive.isUsable() },
+            brakeLightsOnly = state.brakeLightsOnly.value.takeIf { state.brakeLightsOnly.isUsable() },
             holdActive = state.holdActive.value.takeIf { state.holdActive.isUsable() },
             economyMode = state.economyMode.value.takeIf { state.economyMode.isUsable() },
             driverSeatHeat = state.driverSeatHeat.value.takeIf { state.driverSeatHeat.isUsable() },
@@ -169,6 +175,8 @@ data class VehicleStatus(
             gasPedalPercent = state.gasPedalPercent.value.takeIf { state.gasPedalPercent.isUsable() },
             frontFogOn = state.frontFog.value.takeIf { state.frontFog.isUsable() },
             rearFogOn = state.rearFog.value.takeIf { state.rearFog.isUsable() },
+            parkingLightLeft = state.parkingLightLeft.value.takeIf { state.parkingLightLeft.isUsable() },
+            parkingLightRight = state.parkingLightRight.value.takeIf { state.parkingLightRight.isUsable() },
             ignitionState = state.ignitionState.value.takeIf { state.ignitionState.isUsable() },
             climate = state.climate.value.takeIf { state.climate.isUsable() && it?.hasVerifiedReading() == true },
             rangeKmIsEstimate = state.rangeKm.isUsable() &&

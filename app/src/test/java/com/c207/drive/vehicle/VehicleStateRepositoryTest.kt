@@ -193,4 +193,76 @@ class VehicleStateRepositoryTest {
         assertTrue(st.climateAutoCan1.value == true)
         assertTrue(st.frontDefrost.value == true)
     }
+
+    @Test fun `stop lights only chip is debounced and slow 041f cannot override fresh pedal`() {
+        var now = 1_000L
+        val repo = VehicleStateRepository { now }
+        val bodyBrake = byteArrayOf(0xf0.toByte(), 0x05, 0x3a, 0x00, 0x3a, 0xd4.toByte(), 0xaf.toByte(), 0x7f)
+        repo.onRawCanFrame(0x007, bodyBrake)
+        assertFalse(repo.currentState().brakeLightsOnly.value == true)
+        now += 200
+        repo.onRawCanFrame(0x007, bodyBrake)
+        assertFalse(repo.currentState().brakeLightsOnly.value == true)
+        now += 100
+        repo.onRawCanFrame(0x007, bodyBrake)
+        assertEquals(true, repo.currentState().brakeLightsOnly.value)
+
+        // Fast pedal source rises -> pedal blocks stop-only lamp.
+        repo.onRawCanFrame(0x001, byteArrayOf(0xcc.toByte(), 0x02))
+        assertTrue(repo.currentState().brakePedalCan1.value == true)
+        repo.onRawCanFrame(0x007, bodyBrake)
+        assertFalse(repo.currentState().brakeLightsOnly.value == true)
+
+        // Fast pedal releases; a stale slow 041f true frame must not overwrite it.
+        now += 100
+        val afterRelease = repo.onRawCanFrame(0x388, byteArrayOf(0x05, 0xff.toByte(), 0x07, 0x30, 0x00, 0x8f.toByte(), 0x07, 0xff.toByte()))
+        assertEquals(false, afterRelease.brakePedalCan1.value)
+        val stale = repo.onRawCanFrame(0x041f, byteArrayOf(0xfd.toByte(), 0x20, 0x04, 0x0f, 0x20, 0x90.toByte(), 0x01, 0x06))
+        assertEquals(false, stale.brakePedalCan1.value)
+    }
+
+    @Test fun `interior light stays on while door open and is held briefly after going off`() {
+        var now = 1_000L
+        val repo = VehicleStateRepository { now }
+        val doorOpen = byteArrayOf(0x00, 0x30, 0x64, 0x3c, 0x04, 0x02, 0x02)
+        val doorClosed = byteArrayOf(0x00, 0x30, 0x64, 0x3c, 0x04, 0x00, 0x00)
+        val lowPulse = byteArrayOf(0x2e, 0x03, 0x00, 0x36, 0xff.toByte(), 0xfe.toByte(), 0x0d, 0x01)
+        val bright = byteArrayOf(0x2e, 0x03, 0x00, 0x36, 0xff.toByte(), 0xfe.toByte(), 0x0d, 0x0e)
+        val off = byteArrayOf(0x30, 0x03, 0x00, 0x36, 0xff.toByte(), 0xfe.toByte(), 0x0d, 0x00)
+
+        repo.onRawCanFrame(0x02f, doorOpen)
+        repo.onRawCanFrame(0x031f, lowPulse)
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        repo.onRawCanFrame(0x02f, doorClosed)
+        now += 100
+        repo.onRawCanFrame(0x031f, lowPulse)
+        assertEquals(true, repo.currentState().interiorLightOn.value) // held
+        now += 1_100
+        repo.onRawCanFrame(0x031f, lowPulse)
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+
+        now += 100
+        repo.onRawCanFrame(0x031f, bright)
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        now += 100
+        repo.onRawCanFrame(0x031f, off)
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        now += 1_100
+        repo.onRawCanFrame(0x031f, off)
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+    }
+
+    @Test fun `coolant raw 0231 is smoothed and secondary 0355 is fallback only`() {
+        var now = 10_000L
+        val repo = VehicleStateRepository { now }
+        repo.onRawCanFrame(0x231, byteArrayOf(0x49, 0x5c, 0xff.toByte(), 0x04, 0x06, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))
+        assertEquals(92, repo.currentState().coolantTempC.value)
+        now += 15_000L
+        repo.onRawCanFrame(0x231, byteArrayOf(0x49, 0x62, 0xff.toByte(), 0x04, 0x06, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))
+        assertEquals(96, repo.currentState().coolantTempC.value) // EMA half-way 92 -> 98
+        val other = VehicleStateRepository { now }
+        other.onRawCanFrame(0x355, byteArrayOf(0x87.toByte(), 0x4f, 0x81.toByte(), 0x81.toByte(), 0x64, 0x64, 0x01, 0x9a.toByte()))
+        assertEquals(95, other.currentState().coolantTempC.value)
+        assertEquals(89, other.currentState().oilTempC.value)
+    }
 }

@@ -202,11 +202,11 @@ class ClimateComposerTest {
         assertNull(zero.passengerAirflow)
     }
 
-    @Test fun `fan level keeps raw range up to twelve and detects side difference`() {
-        assertEquals(12, ClimateComposer.FAN_LEVEL_MAX)
+    @Test fun `fan level keeps five speeds and detects side difference`() {
+        assertEquals(5, ClimateComposer.FAN_LEVEL_MAX)
         val factory = ClimateState(fanLevel = 12, rightFanLevel = 7, verified = true)
         val c = ClimateComposer.compose(ClimateCanInput(), factory)
-        assertEquals(12, c.fanLevel)
+        assertEquals(5, c.fanLevel)
         assertTrue(c.fanSidesDiffer)
 
         val same = ClimateComposer.compose(
@@ -221,7 +221,7 @@ class ClimateComposerTest {
         assertFalse(noRight.fanSidesDiffer)
 
         val clampedHigh = ClimateComposer.compose(ClimateCanInput(), ClimateState(fanLevel = 15, verified = true))
-        assertEquals(12, clampedHigh.fanLevel)
+        assertEquals(5, clampedHigh.fanLevel)
         val clampedLow = ClimateComposer.compose(ClimateCanInput(), ClimateState(fanLevel = -2, verified = true))
         assertEquals(0, clampedLow.fanLevel)
     }

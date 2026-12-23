@@ -78,7 +78,8 @@ class VehicleStatusChipsTest {
                 rpm = null,
                 holdActive = null,
                 brakePedalCan1 = false,
-                brakeActive = true
+                brakeActive = true,
+                brakeLightsOnly = true
             )
         )
         val lampLabels = lamps.map { it.label }
@@ -105,6 +106,43 @@ class VehicleStatusChipsTest {
         )
         assertTrue(labels.none { it.contains("Клим.") })
         assertTrue(labels.none { it.contains("Передача") })
+    }
+
+    @Test
+    fun `parking sensors show each side from level one without a generic max chip`() {
+        val level2 = chips(
+            VehicleStatus(
+                speed = null, speedFromGps = false, rpm = null,
+                pdcRearLeft = 2, pdcRearRight = 2
+            )
+        ).map { it.label }
+        assertTrue("Парктр. ЗЛ 2" in level2)
+        assertTrue("Парктр. ЗП 2" in level2)
+        assertTrue(level2.none { it.startsWith("Парктр. 2") })
+
+        val level43 = chips(
+            VehicleStatus(
+                speed = null, speedFromGps = false, rpm = null,
+                pdcFrontLeft = 0, pdcFrontRight = 1, pdcRearLeft = 3, pdcRearRight = 4
+            )
+        ).map { it.label }
+        assertTrue("Парктр. ЗП 4" in level43)
+        assertTrue("Парктр. ЗЛ 3" in level43)
+        assertTrue("Парктр. ПП 1" in level43)
+        assertTrue(level43.none { it.startsWith("Парктр. 4") })
+    }
+
+    @Test
+    fun `parking lights and interior light chips`() {
+        val labels = labels(
+            VehicleStatus(
+                speed = null, speedFromGps = false, rpm = null,
+                parkingLightLeft = true, parkingLightRight = false, interiorLightOn = true
+            )
+        )
+        assertTrue("Габарит Л" in labels)
+        assertFalse("Габарит П" in labels)
+        assertTrue("Свет салона" in labels)
     }
 
     @Test

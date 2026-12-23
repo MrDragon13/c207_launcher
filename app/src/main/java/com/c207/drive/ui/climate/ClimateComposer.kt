@@ -38,7 +38,7 @@ data class CombinedClimate(
 
 /** Combines verified factory climate captures with raw CAN1 signals into one truthful model. */
 object ClimateComposer {
-    const val FAN_LEVEL_MAX = 12
+    const val FAN_LEVEL_MAX = 5
 
     fun compose(can: ClimateCanInput, factory: ClimateState?): CombinedClimate {
         val f = factory?.takeIf { it.hasVerifiedReading() }

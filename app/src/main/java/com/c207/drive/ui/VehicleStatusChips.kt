@@ -16,12 +16,18 @@ object VehicleStatusChips {
             status.ignitionState == "OFF" -> StatusChip("Выкл.", 1)
             else -> null
         }
+        val pdcChips = listOfNotNull(
+            status.pdcFrontLeft?.takeIf { it >= 1 }?.let { StatusChip("Парктр. ПЛ $it", 2) },
+            status.pdcFrontRight?.takeIf { it >= 1 }?.let { StatusChip("Парктр. ПП $it", 2) },
+            status.pdcRearLeft?.takeIf { it >= 1 }?.let { StatusChip("Парктр. ЗЛ $it", 2) },
+            status.pdcRearRight?.takeIf { it >= 1 }?.let { StatusChip("Парктр. ЗП $it", 2) }
+        )
         return listOfNotNull(
             enginePill,
             StatusChip("Ручник", 1).takeIf { status.parkGear == true },
             StatusChip("HOLD", 2).takeIf { status.holdActive == true },
             StatusChip("Тормоз", 1).takeIf { status.brakePedalCan1 == true && status.holdActive != true },
-            StatusChip("Стоп-сигналы", 1).takeIf { status.brakeActive == true && status.brakePedalCan1 != true },
+            StatusChip("Стоп-сигналы", 1).takeIf { status.brakeLightsOnly == true },
             StatusChip("E", 1).takeIf { status.economyMode == true },
             StatusChip("Обогр. задн.", 1).takeIf { status.rearDefrost == true },
             StatusChip("MAX Обдув", 1).takeIf { status.frontDefrost == true },
@@ -43,8 +49,8 @@ object VehicleStatusChips {
             StatusChip("PDC выкл", 1).takeIf { status.pdcOff == true },
             StatusChip("Люк откр", 1).takeIf { status.sunroofState == 1 },
             StatusChip("Люк проветр", 1).takeIf { status.sunroofState == 2 },
-            listOfNotNull(status.pdcFrontLeft, status.pdcFrontRight, status.pdcRearLeft, status.pdcRearRight)
-                .maxOrNull()?.takeIf { it >= 4 }?.let { StatusChip("Парктр. $it", 2) },
+            StatusChip("Габарит Л", 1).takeIf { status.parkingLightLeft == true },
+            StatusChip("Габарит П", 1).takeIf { status.parkingLightRight == true },
             StatusChip("Вод. дверь", 3).takeIf { status.driverDoorOpen == true },
             StatusChip("Пасс. дверь", 3).takeIf { status.passengerDoorOpen == true },
             StatusChip("Багажник", 3).takeIf { status.trunkOpen == true },
@@ -57,6 +63,6 @@ object VehicleStatusChips {
             StatusChip("→", 2).takeIf { status.rightTurn == true },
             status.steeringAngleDeg?.takeIf { kotlin.math.abs(it) >= 1f }?.let { StatusChip("Руль %.0f°".format(it), 1) },
             status.gasPedalPercent?.takeIf { it > 0 }?.let { StatusChip("Газ $it%", 1) }
-        )
+        ) + pdcChips
     }
 }

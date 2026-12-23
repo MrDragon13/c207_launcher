@@ -139,10 +139,47 @@ class RawCanC207DecoderTest {
 
         assertEquals(631, state.rpm.value)
         assertEquals(SignalQuality.PROVISIONAL, state.rpm.quality)
-        assertEquals(86, state.coolantTempC.value)
-        assertEquals(SignalQuality.PROVISIONAL, state.coolantTempC.quality)
+        // 0x105.b2 is a constant 0x80/0x7F on this C207, not coolant.
+        assertNull(state.coolantTempC.value)
         // 0x105.b5 is inversely correlated with RPM (r=-0.738) and must NOT become batteryVoltage.
         assertNull(state.batteryVoltage.value)
+    }
+
+    @Test
+    fun decodesRealCoolantOilAndParkingLightFrames() {
+        val coolant = RawCanC207Decoder.decode(0x231, bytes(0x49, 0x5c, 0xff, 0x04, 0x06, 0xff, 0xff, 0xff))
+            as RawCanC207Decoder.Reading.CoolantTemp
+        assertEquals(92, coolant.tempC)
+        val temps = RawCanC207Decoder.decode(0x355, bytes(0x87, 0x4f, 0x81, 0x81, 0x64, 0x64, 0x01, 0x9a))
+            as RawCanC207Decoder.Reading.EngineTemperatures
+        assertEquals(89, temps.oilTempC)
+        assertEquals(95, temps.coolantSecondaryC)
+        assertNull(RawCanC207Decoder.decode(0x355, bytes(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)))
+        assertEquals(0x04, RawCanC207Decoder.decode(0x04b, bytes(0x04, 0x00, 0x0c, 0x06, 0xff, 0x04))?.let {
+            val p = it as RawCanC207Decoder.Reading.ParkingLights
+            if (p.leftOnly) 0x04 else 0
+        })
+        assertTrue((RawCanC207Decoder.decode(0x04b, bytes(0x02, 0x00, 0x0c, 0x06, 0xff, 0x04))
+            as RawCanC207Decoder.Reading.ParkingLights).rightOnly)
+
+        var now = 1000L
+        val repo = VehicleStateRepository { now }
+        repo.onRawCanFrame(0x231, bytes(0x49, 0x5c, 0xff, 0x04, 0x06, 0xff, 0xff, 0xff))
+        assertEquals(92, repo.currentState().coolantTempC.value)
+        // First oil sample is accepted; a single +3 °C glitch is rejected; sustained change is accepted.
+        repo.onRawCanFrame(0x355, bytes(0x87, 0x4f, 0x81, 0x81, 0x64, 0x64, 0x01, 0x9a))
+        assertEquals(89, repo.currentState().oilTempC.value)
+        now += 500L
+        repo.onRawCanFrame(0x355, bytes(0x87, 0x4f, 0x84, 0x81, 0x64, 0x64, 0x01, 0x9a))
+        assertEquals(89, repo.currentState().oilTempC.value)
+        repo.onRawCanFrame(0x355, bytes(0x87, 0x4f, 0x81, 0x81, 0x64, 0x64, 0x01, 0x9a))
+        assertEquals(89, repo.currentState().oilTempC.value)
+        now += 500L
+        repeat(2) { repo.onRawCanFrame(0x355, bytes(0x8a, 0x4f, 0x84, 0x81, 0x64, 0x64, 0x01, 0x9a)) }
+        assertEquals(92, repo.currentState().oilTempC.value)
+        val status = VehicleStatus.from(repo.currentState(), now)
+        assertEquals(92, status.coolantTempC)
+        assertEquals(92, status.oilTempC)
     }
 
     @Test
@@ -187,15 +224,17 @@ class RawCanC207DecoderTest {
     fun provisionalRawCanNeverOverwritesValidOemSignal() {
         val repo = VehicleStateRepository(clockMs = { 5000L })
         repo.onCanReading(CanReading.Dashboard(speedKmh = 12, rpm = 650, outsideTempC = 4.0f))
+        repo.onCoolantTemp(91)
         repo.onRawCanFrame(0x203, bytes(0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0xc0, 0x00))
+        repo.onRawCanFrame(0x231, bytes(0x49, 0x5c, 0xff, 0x04, 0x06, 0xff, 0xff, 0xff))
         val after = repo.onRawCanFrame(0x105, bytes(0x02, 0x77, 0x7e, 0x00, 0x00, 0x8e, 0xa3, 0x15))
 
         assertEquals(12, after.speedKmh.value)
         assertEquals(SignalQuality.VALID, after.speedKmh.quality)
         assertEquals(650, after.rpm.value)
         assertEquals(SignalQuality.VALID, after.rpm.quality)
-        assertEquals(86, after.coolantTempC.value)
-        assertEquals(SignalQuality.PROVISIONAL, after.coolantTempC.quality)
+        assertEquals(91, after.coolantTempC.value)
+        assertEquals(SignalQuality.VALID, after.coolantTempC.quality)
     }
 
     @Test
@@ -271,11 +310,15 @@ class RawCanC207DecoderTest {
             as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowOpen == true)
         assertFalse((RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x80, 0x01, 0x0f))
             as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowOpen == true)
-        // Interior light 0x031f: b7 != 0 = on
-        assertTrue((RawCanC207Decoder.decode(0x031f, bytes(0x2e, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x0e))
-            as RawCanC207Decoder.Reading.InteriorLight).on)
-        assertFalse((RawCanC207Decoder.decode(0x031f, bytes(0x30, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x00))
-            as RawCanC207Decoder.Reading.InteriorLight).on)
+        // Interior light 0x031f: b7 >= 0x08 = bright/lit, low PWM pulses are not "on"
+        val interiorOn = RawCanC207Decoder.decode(0x031f, bytes(0x2e, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x0e))
+            as RawCanC207Decoder.Reading.InteriorLight
+        assertTrue(interiorOn.on)
+        assertEquals(0x0e, interiorOn.level)
+        val interiorLow = RawCanC207Decoder.decode(0x031f, bytes(0x2e, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x02))
+            as RawCanC207Decoder.Reading.InteriorLight
+        assertFalse(interiorLow.on)
+        assertNull(RawCanC207Decoder.decode(0x031f, bytes(0x00, 0x00, 0xff, 0xfe, 0xff, 0xfe, 0x00, 0xe0)))
         // PDC 0x02ee levels (nibble - 2), R baseline and extremes
         val pdcR = RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x78, 0x05, 0x22, 0x00, 0x04, 0x22, 0x00))
             as RawCanC207Decoder.Reading.ParkingSensors
@@ -287,7 +330,7 @@ class RawCanC207DecoderTest {
         val pdcFront3 = RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x79, 0x05, 0x55, 0x0b, 0x04, 0x00, 0x00))
             as RawCanC207Decoder.Reading.ParkingSensors
         assertEquals(3, pdcFront3.frontRight); assertEquals(3, pdcFront3.frontLeft)
-        assertNull(pdcFront3.rearRight)
+        assertNull(RawCanC207Decoder.decode(0x02ee, bytes(0x0c, 0x78, 0x05, 0x99, 0x00, 0x04, 0x99, 0x00)))
         val pdcOff = RawCanC207Decoder.decode(0x02ee, bytes(0x8c, 0x7a, 0x05, 0x00, 0x00, 0x04, 0x00, 0x00))
             as RawCanC207Decoder.Reading.ParkingSensors
         assertTrue(pdcOff.pdcOff); assertNull(pdcOff.frontLeft)

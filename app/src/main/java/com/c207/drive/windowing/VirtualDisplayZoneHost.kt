@@ -233,6 +233,12 @@ class VirtualDisplayZoneHost(
     private fun getOrCreateZone(zoneId: String): ZoneHolder =
         zones.getOrPut(zoneId) { ZoneHolder(zoneId) }
 
+    /** Current pixel size of the rendered zone surface, when that zone is laid out. */
+    fun zoneSurfaceSize(zoneId: String): Pair<Int, Int>? {
+        val holder = zones[zoneId] ?: return null
+        return if (holder.surfaceW > 0 && holder.surfaceH > 0) holder.surfaceW to holder.surfaceH else null
+    }
+
     fun setBorderStyle(color: Int, radiusPx: Float = DEFAULT_CORNER_RADIUS_PX, strokePx: Int = 2) {
         borderColor = color
         focusedBorderColor = Color.argb(153, Color.red(color), Color.green(color), Color.blue(color))

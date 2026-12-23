@@ -36,6 +36,12 @@ class VehicleStateRepository(
         const val DISPLAY_DIM_MS = 120000L
         // Observed 0x045 frequency is ~9 Hz; keep a conservative 3 s freshness window.
         const val TURN_SIGNAL_SOURCE_FRESH_MS = 3000L
+        // Dashboard coolant display is damped; smooth raw 0x0231.b1 with a 15 s EMA.
+        const val COOLANT_EMA_TAU_MS = 15_000.0
+        const val OIL_GLITCH_MAX_DELTA = 2
+        const val INTERIOR_LIGHT_OFF_HOLD_MS = 1_000L
+        const val STOP_LIGHTS_DEBOUNCE_MS = 250L
+        const val BRAKE_FAST_FALLBACK_MS = 2_000L
     }
 
     private var canSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("zxw_can_speed")
@@ -47,6 +53,14 @@ class VehicleStateRepository(
     private var driverSideAggregateOpen: Boolean? = null
     // Multiplexed 0x0204 VIN assembler; only the masked identity leaves it.
     private val vinAccumulator = VinAccumulator(OwnerHistorySeed.VIN_SHA256)
+    private var coolantEma: Double? = null
+    private var coolantEmaAtMs: Long = 0L
+    private var oilPendingC: Int? = null
+    private var oilPendingCount = 0
+    private var interiorLightEvidenceAtMs: Long = Long.MIN_VALUE
+    private var brakeFastObservedAtMs: Long = Long.MIN_VALUE
+    private var stopLightsCandidateSinceMs: Long? = null
+    private var stopLightsDebouncedOn = false
 
     fun currentState(): VehicleState {
         refreshStaleness(clockMs())
@@ -124,6 +138,14 @@ class VehicleStateRepository(
         gpsSpeed = VehicleSignal.unavailable("gps")
         driverSideAggregateOpen = null
         turnSignalFreshness.reset()
+        coolantEma = null
+        coolantEmaAtMs = 0L
+        oilPendingC = null
+        oilPendingCount = 0
+        interiorLightEvidenceAtMs = Long.MIN_VALUE
+        brakeFastObservedAtMs = Long.MIN_VALUE
+        stopLightsCandidateSinceMs = null
+        stopLightsDebouncedOn = false
         state = VehicleState(weatherTempC = state.weatherTempC, weatherLabel = state.weatherLabel)
     }
 
@@ -240,10 +262,16 @@ class VehicleStateRepository(
         }
 
         state = when (reading) {
-            is RawCanC207Decoder.Reading.Ignition -> state.copy(
-                ignitionState = applyIfNotValid(state.ignitionState, reading.state.name),
-                brakePedalCan1 = applyMultiSource(state.brakePedalCan1, reading.brakePedalPressed, "_0x0001", "_0x0388", "_0x041f")
-            )
+            is RawCanC207Decoder.Reading.Ignition -> {
+                if (reading.brakePedalPressed != null) brakeFastObservedAtMs = now
+                state.copy(
+                    ignitionState = applyIfNotValid(state.ignitionState, reading.state.name),
+                    brakePedalCan1 = applyMultiSource(
+                        state.brakePedalCan1, reading.brakePedalPressed,
+                        "_0x0001", "_0x0388", "_0x041f"
+                    )
+                )
+            }
             is RawCanC207Decoder.Reading.DoorSummary -> state
             is RawCanC207Decoder.Reading.Steering -> state.copy(
                 steeringAngleDeg = applyIfNotValid(state.steeringAngleDeg, reading.angleDeg)
@@ -259,7 +287,7 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.BodyStatus -> state.copy(
                 hood = reading.hoodOpen?.let { applyIfNotValid(state.hood, it, verified = true) } ?: state.hood,
                 rearDefrost = applyIfNotValid(state.rearDefrost, reading.rearDefrost, verified = true),
-                brakeActive = applyIfNotValid(state.brakeActive, reading.brakeLightsOn, verified = true)
+                brakeActive = applyMultiSource(state.brakeActive, reading.brakeLightsOn, "_0x0007", "_0x010c")
             )
             is RawCanC207Decoder.Reading.SeatComfort -> state.copy(
                 driverSeatHeat = applyIfNotValid(state.driverSeatHeat, reading.driverHeat, verified = true),
@@ -276,12 +304,18 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.ClimateZone -> state.copy(
                 climateZoneSplit = applyIfNotValid(state.climateZoneSplit, reading.zoneSplit, verified = true)
             )
-            is RawCanC207Decoder.Reading.DriveDynamics -> state.copy(
-                economyMode = applyIfNotValid(state.economyMode, reading.economyMode, verified = true),
-                holdActive = applyIfNotValid(state.holdActive, reading.holdActive, verified = true),
-                ecoStartStop = applyIfNotValid(state.ecoStartStop, reading.ecoStartStop, verified = true),
-                brakePedalCan1 = applyMultiSource(state.brakePedalCan1, reading.brakePedal, "_0x0001", "_0x0388", "_0x041f")
-            )
+            is RawCanC207Decoder.Reading.DriveDynamics -> {
+                brakeFastObservedAtMs = now
+                state.copy(
+                    economyMode = applyIfNotValid(state.economyMode, reading.economyMode, verified = true),
+                    holdActive = applyIfNotValid(state.holdActive, reading.holdActive, verified = true),
+                    ecoStartStop = applyIfNotValid(state.ecoStartStop, reading.ecoStartStop, verified = true),
+                    brakePedalCan1 = applyMultiSource(
+                        state.brakePedalCan1, reading.brakePedal,
+                        "_0x0001", "_0x0388", "_0x041f"
+                    )
+                )
+            }
             is RawCanC207Decoder.Reading.PassengerFrontWindow -> state.copy(
                 windowPassengerFront = applyIfNotValid(state.windowPassengerFront, reading.open, verified = true)
             )
@@ -295,8 +329,39 @@ class VehicleStateRepository(
                 driverSideAggregateOpen = reading.open
                 state
             }
-            is RawCanC207Decoder.Reading.InteriorLight -> state.copy(
-                interiorLightOn = applyIfNotValid(state.interiorLightOn, reading.on, verified = true)
+            is RawCanC207Decoder.Reading.InteriorLight -> {
+                val doorOpen = (state.doorDriver.isUsable() && state.doorDriver.value == true) ||
+                    (state.doorPassenger.isUsable() && state.doorPassenger.value == true)
+                val evidence = doorOpen || reading.level >= 0x08
+                if (evidence) interiorLightEvidenceAtMs = now
+                val on = evidence || (interiorLightEvidenceAtMs != Long.MIN_VALUE &&
+                    now - interiorLightEvidenceAtMs <= INTERIOR_LIGHT_OFF_HOLD_MS)
+                state.copy(
+                    interiorLightOn = VehicleSignal.valid(
+                        on, tag, now, RawCanC207Decoder.DECODER_VERSION
+                    )
+                )
+            }
+            is RawCanC207Decoder.Reading.CoolantTemp -> {
+                reading.tempC?.let { acceptCoolant(it, now, tag) }
+                state
+            }
+            is RawCanC207Decoder.Reading.EngineTemperatures -> {
+                reading.oilTempC?.let { acceptOilTemp(it, now, tag) }
+                reading.coolantSecondaryC?.let { secondary ->
+                    if (!state.coolantTempC.isUsable()) {
+                        state = state.copy(
+                            coolantTempC = VehicleSignal.provisional(
+                                secondary, tag, now, RawCanC207Decoder.DECODER_VERSION
+                            )
+                        )
+                    }
+                }
+                state
+            }
+            is RawCanC207Decoder.Reading.ParkingLights -> state.copy(
+                parkingLightLeft = applyIfNotValid(state.parkingLightLeft, reading.leftOnly, verified = true),
+                parkingLightRight = applyIfNotValid(state.parkingLightRight, reading.rightOnly, verified = true)
             )
             is RawCanC207Decoder.Reading.ParkingSensors -> {
                 val off = reading.pdcOff
@@ -352,7 +417,8 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.Fuel -> state.copy(
                 fuelPercent = applyIfNotValid(state.fuelPercent, reading.percent, verified = true),
                 rawFuel = applyIfNotValid(state.rawFuel, reading.liters?.let { "$it L (0x10c confirmed)" } ?: "${reading.percent}% (provisional)"),
-                gearFromCan1 = applyIfNotValid(state.gearFromCan1, reading.gear, verified = false)
+                gearFromCan1 = applyIfNotValid(state.gearFromCan1, reading.gear, verified = false),
+                brakeActive = applyMultiSource(state.brakeActive, reading.brakePressed, "_0x0007", "_0x010c")
             )
             is RawCanC207Decoder.Reading.Seatbelts -> state.copy(
                 seatbeltAlert = applyIfNotValid(state.seatbeltAlert, reading.driverAlert),
@@ -361,9 +427,21 @@ class VehicleStateRepository(
             is RawCanC207Decoder.Reading.BatteryVoltage -> state.copy(
                 batteryVoltage = applyIfNotValid(state.batteryVoltage, reading.volts, verified = true)
             )
-            is RawCanC207Decoder.Reading.BrakePedalCan1 -> state.copy(
-                brakePedalCan1 = applyMultiSource(state.brakePedalCan1, reading.pressed, "_0x0001", "_0x0388", "_0x041f")
-            )
+            is RawCanC207Decoder.Reading.BrakePedalCan1 -> {
+                // 0x041f is slow (~0.55 Hz) and stale during HOLD; only use it as a
+                // fallback when neither 0x0001 nor 0x0388 has been seen recently.
+                if (brakeFastObservedAtMs == Long.MIN_VALUE ||
+                    now - brakeFastObservedAtMs > BRAKE_FAST_FALLBACK_MS
+                ) {
+                    state = state.copy(
+                        brakePedalCan1 = applyMultiSource(
+                            state.brakePedalCan1, reading.pressed,
+                            "_0x0001", "_0x0388", "_0x041f"
+                        )
+                    )
+                }
+                state
+            }
             is RawCanC207Decoder.Reading.ClimateTempSetpoints -> state.copy(
                 climateTempDriverC = applyIfNotValid(state.climateTempDriverC, reading.driverTempC, verified = true),
                 climateTempPassengerC = applyIfNotValid(state.climateTempPassengerC, reading.passengerTempC, verified = true),
@@ -414,7 +492,82 @@ class VehicleStateRepository(
                 )
             }
         }
+        updateBrakeLightsOnly(now)
         return state
+    }
+
+    private fun updateBrakeLightsOnly(now: Long) {
+        val condition = state.brakeActive.isUsable() && state.brakeActive.value == true &&
+            state.brakePedalCan1.value != true && state.holdActive.value != true
+        if (!condition) {
+            stopLightsCandidateSinceMs = null
+            if (stopLightsDebouncedOn || state.brakeLightsOnly.quality == SignalQuality.UNAVAILABLE) {
+                stopLightsDebouncedOn = false
+                state = state.copy(
+                    brakeLightsOnly = VehicleSignal.valid(
+                        false, "c207_stop_lights_only", now, RawCanC207Decoder.DECODER_VERSION
+                    )
+                )
+            }
+        } else {
+            val since = stopLightsCandidateSinceMs ?: now.also { stopLightsCandidateSinceMs = it }
+            val on = now - since >= STOP_LIGHTS_DEBOUNCE_MS
+            if (on != stopLightsDebouncedOn) {
+                stopLightsDebouncedOn = on
+                state = state.copy(
+                    brakeLightsOnly = VehicleSignal.valid(
+                        on, "c207_stop_lights_only", now, RawCanC207Decoder.DECODER_VERSION
+                    )
+                )
+            }
+        }
+    }
+
+    private fun acceptCoolant(raw: Int, now: Long, tag: String) {
+        if (state.coolantTempC.quality == SignalQuality.VALID && state.coolantTempC.source != tag) return
+        val previous = coolantEma
+        val next = if (previous == null) raw.toDouble() else {
+            val dt = (now - coolantEmaAtMs).coerceAtLeast(0L)
+            val alpha = 1.0 - kotlin.math.exp(-dt / COOLANT_EMA_TAU_MS)
+            previous + alpha * (raw - previous)
+        }
+        coolantEma = next
+        coolantEmaAtMs = now
+        val rounded = kotlin.math.round(next).toInt()
+        state = state.copy(
+            coolantTempC = VehicleSignal.provisional(
+                rounded, tag, now, RawCanC207Decoder.DECODER_VERSION
+            )
+        )
+    }
+
+    private fun acceptOilTemp(raw: Int, now: Long, tag: String) {
+        val current = state.oilTempC.value.takeIf { state.oilTempC.isUsable() }
+        if (current == null || kotlin.math.abs(raw - current) <= OIL_GLITCH_MAX_DELTA) {
+            oilPendingC = null
+            oilPendingCount = 0
+            if (current != raw || state.oilTempC.source != tag) {
+                state = state.copy(
+                    oilTempC = VehicleSignal.provisional(
+                        raw, tag, now, RawCanC207Decoder.DECODER_VERSION
+                    )
+                )
+            }
+        } else {
+            if (oilPendingC == raw) oilPendingCount++ else {
+                oilPendingC = raw
+                oilPendingCount = 1
+            }
+            if (oilPendingCount >= 2) {
+                oilPendingC = null
+                oilPendingCount = 0
+                state = state.copy(
+                    oilTempC = VehicleSignal.provisional(
+                        raw, tag, now, RawCanC207Decoder.DECODER_VERSION
+                    )
+                )
+            }
+        }
     }
 
     /** Restore values directly as cached observations. Live sources may replace any field. */
