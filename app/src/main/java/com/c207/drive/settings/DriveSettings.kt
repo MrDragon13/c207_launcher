@@ -17,7 +17,6 @@ enum class AccentTheme(val hexColor: Int) {
 }
 enum class SpeedSource { AUTO_CAN_GPS, GPS_ONLY, HIDDEN }
 enum class FullCatalogTab { FAV, FREQ, RECENT, ALPHA }
-enum class WindowHostMode { VIRTUAL_DISPLAY, FREEFORM }
 
 data class DriveSettings(
     val startupMode: StartupMode = StartupMode.DASHBOARD,
@@ -43,7 +42,6 @@ data class DriveSettings(
     val musicBackgroundTexture: Boolean = false,
     val musicAutostart: Boolean = true,
     val activeZoneApps: Set<String> = emptySet(),
-    val windowHostMode: WindowHostMode = WindowHostMode.VIRTUAL_DISPLAY,
     val vdDpi: Int = 300,
     val clockShowsSpeed: Boolean = false,
     val wifiAdbAutoStart: Boolean = false,
@@ -126,7 +124,6 @@ object DriveSettingsCodec {
         append(",\"musicBackgroundTexture\":").append(s.musicBackgroundTexture)
         append(",\"musicAutostart\":").append(s.musicAutostart)
         append(",\"activeZoneApps\":\"").append(escape(s.activeZoneApps.sorted().joinToString(","))).append('"')
-        append(",\"windowHostMode\":\"").append(s.windowHostMode.name).append('"')
         append(",\"vdDpi\":").append(if (s.vdDpi == 240) 240 else 300)
         append(",\"clockShowsSpeed\":").append(s.clockShowsSpeed)
         append(",\"wifiAdbAutoStart\":").append(s.wifiAdbAutoStart)
@@ -217,7 +214,6 @@ object DriveSettingsCodec {
                 ?.filter(String::isNotBlank)
                 ?.toSet()
                 ?: fallback.activeZoneApps,
-            windowHostMode = parseEnum(map["windowHostMode"], fallback.windowHostMode),
             vdDpi = if (map["vdDpi"] == "240") 240 else 300,
             clockShowsSpeed = map["clockShowsSpeed"]?.toBooleanStrictOrNull() ?: fallback.clockShowsSpeed,
             wifiAdbAutoStart = map["wifiAdbAutoStart"]?.toBooleanStrictOrNull() ?: fallback.wifiAdbAutoStart,

@@ -134,7 +134,9 @@ class SettingsBackupTest {
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4}""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":99,"vdDpi":300}""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"vdDpi":"240"}""").isFailure)
-        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"bad"}""").isFailure)
+        // Legacy key from pre-VD-only builds is accepted and ignored.
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"FREEFORM","vdDpi":240}""").isSuccess)
+        assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"bad","vdDpi":240}""").isSuccess)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"wifiAdbAutoStart":"true"}""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300""").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300,"vdDpi":240}""").isFailure)

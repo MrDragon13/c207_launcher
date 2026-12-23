@@ -12,7 +12,6 @@ import com.c207.drive.settings.DriveSettings
 import com.c207.drive.settings.DriveSettingsCodec
 import com.c207.drive.settings.SpeedSource
 import com.c207.drive.settings.StartupMode
-import com.c207.drive.settings.WindowHostMode
 import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.ui.theme.CockpitAppearance
 import com.c207.drive.ui.theme.CockpitTheme
@@ -296,7 +295,6 @@ object SettingsBackup {
             musicBackgroundTexture = reqBool("musicBackgroundTexture") ?: fallback.musicBackgroundTexture,
             musicAutostart = reqBool("musicAutostart") ?: fallback.musicAutostart,
             activeZoneApps = activeZones,
-            windowHostMode = reqEnumName("windowHostMode", WindowHostMode.values())?.let(WindowHostMode::valueOf) ?: fallback.windowHostMode,
             vdDpi = vdDpi,
             clockShowsSpeed = reqBool("clockShowsSpeed") ?: fallback.clockShowsSpeed,
             // Security invariant: never enable remote debugging from an imported backup.

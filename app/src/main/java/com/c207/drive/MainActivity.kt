@@ -65,7 +65,6 @@ import com.c207.drive.settings.FullCatalogTab
 import com.c207.drive.settings.SpeedSource
 import com.c207.drive.settings.StartupMode
 import com.c207.drive.settings.SteeringThresholdSteps
-import com.c207.drive.settings.WindowHostMode
 import com.c207.drive.shell.v3.CockpitCommand
 import com.c207.drive.shell.v3.CockpitEffectHandler
 import com.c207.drive.shell.v3.CockpitStore
@@ -117,8 +116,6 @@ import com.c207.drive.vehicle.Ntg45TelemetrySanitizer
 import com.c207.drive.vehicle.OemActionGate
 import com.c207.drive.vehicle.SysVarProbe
 import com.c207.drive.vehicle.VehicleStatus
-import com.c207.drive.windowing.AppTaskController
-import com.c207.drive.windowing.FreeformTaskController
 import com.c207.drive.windowing.VirtualDisplayZoneHost
 import com.c207.drive.windowing.WarmMusicDisplayHost
 import com.c207.drive.windowing.ZoneFrameOverlay
@@ -131,9 +128,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settings: DriveSettings
     private lateinit var cockpitStore: CockpitStore
     private lateinit var commandRouter: CommandRouter
-    private lateinit var taskController: AppTaskController
     private lateinit var vdHost: VirtualDisplayZoneHost
-    private val useVirtualDisplay: Boolean get() = settings.windowHostMode == WindowHostMode.VIRTUAL_DISPLAY
     private lateinit var zoneFrameOverlay: ZoneFrameOverlay
     private lateinit var veilOverlay: ZoneTransitionVeilOverlay
     private lateinit var overlayHost: ShellOverlayWindowHost
@@ -449,7 +444,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleWheelArtwork: Button
     private lateinit var btnSteeringThreshold: Button
     private lateinit var btnBlinkerSpeed: Button
-    private lateinit var btnToggleWindowHost: Button
     private lateinit var btnToggleVdDpi: Button
     private lateinit var btnToggleWifiAdbAuto: Button
     private lateinit var btnToggleDebugHttp: Button
@@ -518,7 +512,6 @@ class MainActivity : AppCompatActivity() {
                 motionMode = settings.motionMode
             )
         )
-        taskController = FreeformTaskController()
         zoneFrameOverlay = ZoneFrameOverlay(this)
         veilOverlay = ZoneTransitionVeilOverlay(this)
         overlayHost = ShellOverlayWindowHost(this, ::handlePanelBackKey, ::returnKeyboardToWorkspace,
@@ -723,7 +716,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         cockpitResumed = true
-        if (useVirtualDisplay && !cockpitStore.state.accSleeping) {
+        if (!cockpitStore.state.accSleeping) {
             vdHost.setDisplayAwake("nav", true, "resume")
             vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
         }
@@ -765,8 +758,6 @@ class MainActivity : AppCompatActivity() {
         eventBridge.refreshCallStatus()
         if (waitingForDisplayReturn || cockpitStore.state.windowChangesSuspended) {
             scheduleDisplayOwnershipCheck()
-        } else if (freeformTasks.observePackageVisibility("com.ivicar.avm") == ObservedVisibility.VISIBLE) {
-            cockpitStore.dispatch(ShellEvent.CameraLaunchChanged(true))
         } else {
             overlayHost.setDockVisible(true)
             renderDockContextSlot(cockpitStore.currentContextSlot(), instant = true)
@@ -829,7 +820,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 settingsStore.save(settings)
                 hideTransientFullscreenOverlays()
-                if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false, "priority:acc")
+                vdHost.setDisplayAwake("nav", false, "priority:acc")
             }
             if ((state.oemCameraActive || state.cameraLaunchPending) &&
                 previous?.oemCameraActive != true && previous?.cameraLaunchPending != true
@@ -843,7 +834,6 @@ class MainActivity : AppCompatActivity() {
                 cancelSceneStatus()
                 motion.cancelAll()
                 renderedContextSurface = null
-                taskController.setOemPriorityActive(true)
                 overlayHost.setDockVisible(false)
                 veilOverlay.hideAllImmediate()
                 zoneFrameOverlay.hideAll()
@@ -877,11 +867,6 @@ class MainActivity : AppCompatActivity() {
             scheduleDisplayOwnershipCheck(400L)
             return
         }
-        if (!freeformTasks.sceneCanResume(taskId, "com.ivicar.avm")) {
-            displayWasTakenOver = true
-            scheduleDisplayOwnershipCheck(400L)
-            return
-        }
         if (state.comandLaunchPending) {
             val remaining = 1800L - (android.os.SystemClock.uptimeMillis() - comandRequestAtMs)
             if (remaining > 0) {
@@ -901,8 +886,7 @@ class MainActivity : AppCompatActivity() {
 
         waitingForDisplayReturn = false
         if (::preferredWifi.isInitialized && settings.preferredWifiAutoConnect) preferredWifi.start()
-        if (useVirtualDisplay) vdHost.setDisplayAwake("nav", true, "priority:restore")
-        taskController.setOemPriorityActive(false)
+        vdHost.setDisplayAwake("nav", true, "priority:restore")
         overlayHost.setDockVisible(true)
         updateObservedMusicVisibility(immediate = true)
         renderDockContextSlot(cockpitStore.currentContextSlot(), instant = true)
@@ -1006,7 +990,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         stopBlinker()
         if (::preferredWifi.isInitialized) preferredWifi.stop()
-        if (useVirtualDisplay) vdHost.setDisplayAwake("nav", false, "onStop")
+        vdHost.setDisplayAwake("nav", false, "onStop")
         cockpitStarted = false
         displayManager.unregisterDisplayListener(displayListener)
         if (waitingForDisplayReturn) displayWasTakenOver = true
@@ -1021,7 +1005,6 @@ class MainActivity : AppCompatActivity() {
         cockpitStore.dispatch(ShellEvent.ClosePanels)
         val state = cockpitStore.state
         if (state.isSceneTransitionActive) {
-            freeformTasks.cancelPendingPlacements()
             cockpitStore.dispatch(ShellEvent.TransactionUpdated(state.transactionGeneration, TransactionPhase.IDLE, detail = null))
         }
         pendingForegroundRestore?.let(snapBackHandler::removeCallbacks)
@@ -1030,9 +1013,6 @@ class MainActivity : AppCompatActivity() {
         overlayHost.setDockVisible(false)
         zoneFrameOverlay.hideAll()
         veilOverlay.hideAllImmediate()
-        if (!useVirtualDisplay && !state.windowChangesSuspended && !waitingForDisplayReturn) {
-            freeformTasks.demoteOrphanedFreeformZones()
-        }
     }
 
     override fun onDestroy() {
@@ -1066,12 +1046,11 @@ class MainActivity : AppCompatActivity() {
         veilOverlay.hideAllImmediate()
         vdHost.release()
         zoneFrameOverlay.release()
-        taskController.release()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (useVirtualDisplay && level >= TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
             val keep = buildSet {
                 if (vdHost.activePackageForZone("nav") != null) add("nav")
                 if (vdHost.activePackageForZone("media") != null) add("media")
@@ -1258,7 +1237,6 @@ class MainActivity : AppCompatActivity() {
         btnToggleWheelArtwork = findViewById(R.id.btnToggleWheelArtwork)
         btnSteeringThreshold = findViewById(R.id.btnSteeringThreshold)
         btnBlinkerSpeed = findViewById(R.id.btnBlinkerSpeed)
-        btnToggleWindowHost = findViewById(R.id.btnToggleWindowHost)
         btnToggleVdDpi = findViewById(R.id.btnToggleVdDpi)
         btnToggleWifiAdbAuto = findViewById(R.id.btnToggleWifiAdbAuto)
         btnToggleDebugHttp = findViewById(R.id.btnToggleDebugHttp)
@@ -1379,7 +1357,7 @@ class MainActivity : AppCompatActivity() {
         musicAutostart = MusicAutostartController(
             settingsEnabled = { settings.musicAutostart },
             canAttempt = {
-                useVirtualDisplay && cockpitStarted && !isDestroyed &&
+                cockpitStarted && !isDestroyed &&
                     !cockpitStore.state.accSleeping && !cockpitStore.state.windowChangesSuspended &&
                     !waitingForDisplayReturn
             },
@@ -1741,7 +1719,6 @@ class MainActivity : AppCompatActivity() {
         if (!cockpitStarted || state.activePanel != ShellPanel.NONE || state.windowChangesSuspended ||
             state.isSceneTransitionActive || waitingForDisplayReturn
         ) return
-        if (!useVirtualDisplay) freeformTasks.bringZonesToFront(this, zonesToRefocus(state), state.activeZoneId)
     }
 
     private fun handlePanelBackKey(): Boolean {
@@ -2228,7 +2205,7 @@ class MainActivity : AppCompatActivity() {
         }
         btnRestartZoneApp.setOnClickListener {
             val zone = cockpitStore.state.zoneActionsTargetId ?: return@setOnClickListener
-            val ok = if (useVirtualDisplay) vdHost.restartZoneApp(zone) else false
+            val ok = vdHost.restartZoneApp(zone)
             Toast.makeText(this, if (ok) "Перезапуск зоны $zone..." else "Нечего перезапускать", Toast.LENGTH_SHORT).show()
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
@@ -2295,7 +2272,7 @@ class MainActivity : AppCompatActivity() {
             visibility = if (zone.id != "media" || configured.supportsMediaApp) View.VISIBLE else View.GONE
             setText(if (zone.id == "vehicle") R.string.scene_vehicle_widget else R.string.zone_action_choose_app)
         }
-        btnRestartZoneApp.visibility = if (useVirtualDisplay && vdHost.activePackageForZone(zone.id) != null) View.VISIBLE else View.GONE
+        btnRestartZoneApp.visibility = if (vdHost.activePackageForZone(zone.id) != null) View.VISIBLE else View.GONE
         val swapTargets = profile.zones.filter { it.id != zone.id }
         for ((index, id) in listOf(R.id.btnZoneSwapFirst, R.id.btnZoneSwapSecond).withIndex()) {
             val button = zoneActionsPanel.findViewById<Button>(id)
@@ -2540,13 +2517,6 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnQuickCanLab).setOnClickListener {
             openNestedPanel(it, CockpitCommand.OpenDiagnostics)
-        }
-        btnToggleWindowHost.setOnClickListener {
-            val next = if (useVirtualDisplay) WindowHostMode.FREEFORM else WindowHostMode.VIRTUAL_DISPLAY
-            if (useVirtualDisplay) vdHost.release() else freeformTasks.demoteOrphanedFreeformZones()
-            settings = settings.copy(windowHostMode = next, activeZoneApps = emptySet())
-            settingsStore.save(settings)
-            recreate()
         }
         btnToggleVdDpi.setOnClickListener {
             val nextDpi = if (settings.vdDpi == 240) 300 else 240
@@ -3124,8 +3094,7 @@ class MainActivity : AppCompatActivity() {
                 else -> navZoneBounds
             }
             cockpitStore.dispatch(ShellEvent.FocusZone(zoneId))
-            if (configuredPackage == packageName && (if (useVirtualDisplay) vdHost.isZoneVisible(zoneId, packageName) else (freeformTasks.activePackageForZone(zoneId) == packageName && freeformTasks.areZonesVisible(mapOf(zoneId to (packageName to targetBounds)))))) {
-                if (!useVirtualDisplay) freeformTasks.bringZonesToFront(this@MainActivity, setOf(zoneId), focusZoneId = zoneId)
+            if (configuredPackage == packageName && vdHost.isZoneVisible(zoneId, packageName)) {
                 // Already running and visible: this tap only refocuses the zone, it is
                 // not a new launch, so recent/frequency statistics stay untouched.
                 return CommandProgress.COMMITTED
@@ -3141,7 +3110,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun launchAppFullscreen(packageName: String): CommandProgress {
             val isOem = AppDrawerCatalog.isOemApp(packageName)
-            if (useVirtualDisplay && !isOem) {
+            if (!isOem) {
                 for (zoneId in listOf("nav", "media")) {
                     if (vdHost.activePackageForZone(zoneId) == packageName) {
                         vdHost.hideZone(zoneId)
@@ -3150,11 +3119,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            if (useVirtualDisplay && ::warmMusicHost.isInitialized) {
+            if (::warmMusicHost.isInitialized) {
                 warmMusicHost.moveTaskToDisplay(packageName, Display.DEFAULT_DISPLAY)
             }
-            val started = if (isOem) oemGate.launchFullPackage(packageName).success
-                else freeformTasks.openFullscreen(this@MainActivity, packageName)
+            val started = if (isOem) {
+                oemGate.launchFullPackage(packageName).success
+            } else {
+                runCatching {
+                    val intent = packageManager.getLaunchIntentForPackage(packageName)
+                        ?: return@runCatching false
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    true
+                }.getOrDefault(false)
+            }
             if (!started) {
                 Toast.makeText(this@MainActivity, R.string.catalog_launch_failed, Toast.LENGTH_SHORT).show()
                 return CommandProgress.FAILED
@@ -3230,23 +3208,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rememberFullscreenApp(packageName: String) {
-        val generation = cockpitStore.state.transactionGeneration
-        val watch = com.c207.drive.windowing.LaunchWatch()
-        watch.start(packageName, android.os.SystemClock.uptimeMillis(), launchAccepted = true)
-        val verify = object : Runnable {
-            override fun run() {
-                if (cockpitStore.state.windowChangesSuspended || cockpitStore.state.transactionGeneration != generation) return
-                val outcome = watch.onTick(android.os.SystemClock.uptimeMillis(), freeformTasks.isFullscreenAppVisible(packageName))
-                when (outcome) {
-                    com.c207.drive.windowing.LaunchWatch.Outcome.CONFIRMED -> settingsStore.recordRecentApp(packageName)
-                    com.c207.drive.windowing.LaunchWatch.Outcome.WAITING -> snapBackHandler.postDelayed(this, 100L)
-                    com.c207.drive.windowing.LaunchWatch.Outcome.FAILED ->
-                        Toast.makeText(this@MainActivity, R.string.catalog_launch_failed, Toast.LENGTH_SHORT).show()
-                    else -> Unit
-                }
-            }
-        }
-        snapBackHandler.post(verify)
+        settingsStore.recordRecentApp(packageName)
     }
 
     private fun liveMusicVisibility(): Pair<ObservedVisibility, Boolean> {
@@ -3589,15 +3551,11 @@ class MainActivity : AppCompatActivity() {
                     cockpitStore.state.transactionGeneration == state.transactionGeneration &&
                     !cockpitStore.state.isSceneTransitionActive && !overlayHost.dockKeysActive
                 ) {
-                    if (!useVirtualDisplay) {
-                        freeformTasks.bringZonesToFront(this, zonesToRefocus(state), state.activeZoneId)
-                    } else {
-                        // Main screen settled: the knob belongs to the shell
-                        // (rotation = tracks), so claim dock key focus here
-                        // instead of leaving it to the zone apps.
-                        focusMainDisplayForShell()
-                        claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
-                    }
+                    // Main screen settled: the knob belongs to the shell
+                    // (rotation = tracks), so claim dock key focus here
+                    // instead of leaving it to the zone apps.
+                    focusMainDisplayForShell()
+                    claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
                 }
             }, 220L)
         }
@@ -3606,102 +3564,14 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun restoreCockpitScene(sceneId: String, generation: Long) {
-        if (useVirtualDisplay) {
-            applySceneV3(sceneId, generation, null)
-            return
-        }
-        if (temporaryMusicSceneId == sceneId) {
-            applySceneV3(sceneId, generation, null)
-            return
-        }
-        val profile = settings.profile(sceneId)
-        val expected = expectedSceneWindows(profile)
-        freeformTasks.cancelPendingPlacements()
-        veilOverlay.hideAllImmediate()
-        cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.APPLYING))
-        if (!freeformTasks.areZonesVisible(expected)) {
-            freeformTasks.restoreRunningZones(this, expected, cockpitStore.state.activeZoneId)
-        }
-        cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.VERIFYING))
-        awaitSceneWindows(generation, timeoutMs = 1800L, check = { freeformTasks.areZonesVisible(expected) }) { visible ->
-            if (visible) updateSceneLayout(profile)
-            cockpitStore.dispatch(
-                ShellEvent.TransactionUpdated(
-                    generation,
-                    if (visible) TransactionPhase.COMMITTED else TransactionPhase.DEGRADED,
-                    detail = if (visible) null else "scene_restore_visibility_unconfirmed",
-                    presentation = if (visible) scenePresentation(profile) else null
-                )
-            )
-            if (!visible) {
-                Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
-            }
-            updateObservedMusicVisibility(immediate = true)
-            updateDiagnosticsView()
-        }
+        applySceneV3(sceneId, generation, null)
     }
 
     private val forwardWidgetTouch = View.OnTouchListener { view, event -> view.dispatchTouchEvent(event) }
 
     private fun syncZoneFrames() {
-        if (useVirtualDisplay) {
-            zoneFrameOverlay.hideAll()
-            return
-        }
-        val st = cockpitStore.state
-        val panelsOwnInput = st.activePanel != ShellPanel.NONE || overlayHost.panelsVisible
-        val keepMusicFrame = st.isSceneTransitionActive && !panelsOwnInput &&
-            st.transactionGeneration == openingMusicFrameGeneration
-        if (!cockpitStarted || st.windowChangesSuspended || waitingForDisplayReturn ||
-            (st.isSceneTransitionActive && !keepMusicFrame &&
-                !(st.transactionPhase == TransactionPhase.PREPARING && panelsOwnInput))
-        ) {
-            zoneFrameOverlay.hideAll()
-            return
-        }
-        zoneFrameOverlay.setFrameDrawingEnabled(!panelsOwnInput)
-        zoneFrameOverlay.setGuardsTouchable(!panelsOwnInput && !st.isSceneTransitionActive)
-        if (panelsOwnInput) {
-            zoneFrameOverlay.syncWidgetTouchTargets()
-            return
-        }
-        val profile = presentedProfile(liveProfile(st.appliedSceneId), st.maximizedZoneId)
-        val hasNavZone = profile.zones.any { it.id == "nav" }
-        val navPkg = taskController.activePackageForZone("nav")
-        zoneFrameOverlay.syncWidgetTouchTargets(
-            if (!st.isSceneTransitionActive && musicWidgetExposed && hasNavZone && navPkg != null) {
-                mapOf(
-                    musicArtwork to ZoneFrameOverlay.WidgetTouchArea(
-                        mediaControlDeck.top - musicArtwork.top, musicArtworkGestures
-                    ),
-                    seekTrack to ZoneFrameOverlay.WidgetTouchArea(seekTrack.height, forwardWidgetTouch),
-                    mediaPresentation.console to ZoneFrameOverlay.WidgetTouchArea(
-                        mediaPresentation.console.height, forwardWidgetTouch
-                    )
-                )
-            } else emptyMap()
-        )
-        if (hasNavZone && navPkg != null) {
-            val navTarget = if (st.maximizedZoneId == "nav" || st.appliedSceneId == BuiltInProfiles.ID_FOCUS_100) {
-                fullContentBounds
-            } else {
-                navZoneBounds
-            }
-            zoneFrameOverlay.showForZone("nav", navTarget, cornerRadiusPx = 26f)
-        } else {
-            zoneFrameOverlay.hideZone("nav")
-        }
-        val mediaPkg = taskController.activePackageForZone("media")
-        val hasMediaZone = profile.zones.any { it.id == "media" && it.content is ContentSpec.AndroidApp }
-        if ((keepMusicFrame || hasMediaZone && mediaPkg != null) && mediaZoneBounds.width() >= 540) {
-            zoneFrameOverlay.showForZone("media", mediaZoneBounds, cornerRadiusPx = 26f)
-        } else {
-            zoneFrameOverlay.hideZone("media")
-        }
+        zoneFrameOverlay.hideAll()
     }
-
-    private val freeformTasks: FreeformTaskController
-        get() = taskController as FreeformTaskController
 
     private inline fun <T> traceScene(section: String, action: () -> T): T {
         Trace.beginSection(section)
@@ -3821,7 +3691,6 @@ class MainActivity : AppCompatActivity() {
             ?.let { it as? Destination.Zone }?.zoneId?.takeIf { zone ->
                 expectedSceneWindows(previousProfile) - zone == expectedSceneWindows(profile) - zone
             }
-        freeformTasks.cancelPendingPlacements()
         veilOverlay.hideAllImmediate()
         val applyWindows: (Boolean) -> Unit = { widgetHandoff ->
             if (isCurrentSceneOperation(generation)) {
@@ -3865,7 +3734,7 @@ class MainActivity : AppCompatActivity() {
             is CockpitCommand.MaximizeZone -> origin.zoneId
             else -> null
         }
-        val previousVisible = if (useVirtualDisplay) previousWindows.filterKeys { it in vdHost.visibleZones(previousWindows) } else freeformTasks.visibleSceneWindows(previousWindows)
+        val previousVisible = previousWindows.filterKeys { it in vdHost.visibleZones(previousWindows) }
         val previous = if (directZone != null) previousVisible else previousWindows
         // Temporary cover Music is deliberately excluded from settings.activeZoneApps;
         // treat it as configured-active so explicit launches/restores do not drop it.
@@ -3888,201 +3757,77 @@ class MainActivity : AppCompatActivity() {
                 (it == "nav" && !temporaryLayout) || it in previousVisible || it in configuredActiveZones
             }
         }
-        val focusZone = directZone ?: cockpitStore.state.activeZoneId.takeIf { it in expected }
-            ?: expected.keys.firstOrNull().orEmpty()
         cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.APPLYING))
 
-        if (useVirtualDisplay) {
-            // A configured media app may still remain a native widget. Remove
-            // the old snapshot before relayout if no media task is being opened.
-            if (widgetHandoff && "media" !in expected) veilOverlay.hideVeilImmediate("media")
-            val activities = profile.zones.associate { zone ->
-                zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
-            }
-            updateSceneLayout(profile, animateLayout = true)
-            workspaceLayerBoundsPost {
-                if (!isCurrentSceneOperation(generation)) return@workspaceLayerBoundsPost
-                val results = vdHost.applyZones(expected, activities)
-                vdHost.awaitPlacement(results, { isCurrentSceneOperation(generation) }) { verified ->
-                    // Mirror the freeform finish path: drop the widget-handoff
-                    // snapshot once placement is verified instead of leaving
-                    // it floating over the new screen until its safety timeout.
-                    if (widgetHandoff && verified) {
-                        veilOverlay.dismissVeil("media", cockpitStore.state.motionMode)
-                    } else if (widgetHandoff) {
-                        veilOverlay.hideVeilImmediate("media")
-                    }
-                    if (verified) {
-                        if (!temporaryLayout) {
-                            if (draft != null && !temporaryApp) settings = settings.withSceneContent(profile.id, draft.content)
-                            val opensTemporaryMusic = temporaryApp &&
-                                (origin as? CockpitCommand.OpenApp)?.destination == Destination.Zone("media") &&
-                                settings.sceneContent(profile.id).mediaPackage == null
-                            if (!keepsTemporaryMusic(origin, profile.id)) {
-                                temporaryMusicSceneId = profile.id.takeIf { opensTemporaryMusic }
-                            }
-                            if (opensTemporaryMusic) {
-                                cockpitStore.dispatch(ShellEvent.FocusZone("media"))
-                                vdHost.setFocusedZone("media")
-                            } else {
-                                vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
-                            }
-                            settings = settings.copy(
-                                activeProfileId = profile.id,
-                                lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
-                                customPrimaryPercent = draft?.primaryPercent?.takeIf { profile.id == BuiltInProfiles.ID_CUSTOM }
-                                    ?: settings.customPrimaryPercent,
-                                activeZoneApps = if (temporaryMusicSceneId == profile.id) expected.keys - "media" else expected.keys.toSet()
-                            )
-                            settingsStore.save(settings)
-                        }
-                        (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
-
-                        cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                            generation, TransactionPhase.COMMITTED, profile.id,
-                            presentation = scenePresentation(profile, maximizeZone)
-                        ))
-                    } else {
-                        updateSceneLayout(previousProfile)
-                        val rollbackActivities = previousProfile.zones.associate { zone ->
-                            zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
-                        }
-                        val rollback = vdHost.applyZones(previousVisible, rollbackActivities)
-                        vdHost.awaitPlacement(rollback, { isCurrentSceneOperation(generation) }) { recovered ->
-                            cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                                generation, TransactionPhase.DEGRADED,
-                                detail = if (recovered) "vd_launch_failed" else "vd_rollback_failed",
-                                retry = retry
-                            ))
-                            updateObservedMusicVisibility(immediate = true)
-                            updateDiagnosticsView()
-                            Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
-                        }
-                        return@awaitPlacement
-                    }
-                    updateObservedMusicVisibility(immediate = true)
-                    updateDiagnosticsView()
-                }
-            }
-            return
+        // A configured media app may still remain a native widget. Remove
+        // the old snapshot before relayout if no media task is being opened.
+        if (widgetHandoff && "media" !in expected) veilOverlay.hideVeilImmediate("media")
+        val activities = profile.zones.associate { zone ->
+            zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
         }
-
-        val hostTaskId = taskId
-        val batched = traceScene(if (directZone != null) "C207.scene.submitZoneInPlace" else "C207.scene.submitBatch") {
-            freeformTasks.submitRunningScene(hostTaskId, expected, focusZone, openFocusOnly = directZone != null)
-        }
-        var excluded = batched.orEmpty()
-        var missing = emptySet<String>()
-        fun applySequentially() {
-            excluded += traceScene("C207.scene.excluded") { freeformTasks.visibleTasksOutsideScene(expected) }
-            if (excluded.isNotEmpty()) traceScene("C207.scene.raiseHost") { bringCockpitTaskToFront() }
-            val windowsToOpen = if (directZone != null && excluded.isEmpty() &&
-                freeformTasks.canOpenFocusedZone(hostTaskId, expected, focusZone)
-            ) expected.filterKeys { it == focusZone } else expected
-            val reused = traceScene("C207.scene.restoreWindows") {
-                freeformTasks.restoreRunningZones(this, windowsToOpen, focusZone)
-            }
-            missing = windowsToOpen.keys - reused
-            for (zoneId in missing) {
-                val (packageName, bounds) = expected.getValue(zoneId)
-                val content = profile.zones.first { it.id == zoneId }.content as? ContentSpec.AndroidApp
-                val label = curatedApps.firstOrNull { it.packageName == packageName }?.displayLabel
-                    ?: if (zoneId == "nav") "Навигатор" else "Музыка"
-                if (cockpitStore.state.activePanel == ShellPanel.NONE && (zoneId != "media" || !widgetHandoff)) {
-                    veilOverlay.showVeil(zoneId, bounds, label = label, mode = cockpitStore.state.motionMode)
+        updateSceneLayout(profile, animateLayout = true)
+        workspaceLayerBoundsPost {
+            if (!isCurrentSceneOperation(generation)) return@workspaceLayerBoundsPost
+            val results = vdHost.applyZones(expected, activities)
+            vdHost.awaitPlacement(results, { isCurrentSceneOperation(generation) }) { verified ->
+                // Mirror the freeform finish path: drop the widget-handoff
+                // snapshot once placement is verified instead of leaving
+                // it floating over the new screen until its safety timeout.
+                if (widgetHandoff && verified) {
+                    veilOverlay.dismissVeil("media", cockpitStore.state.motionMode)
+                } else if (widgetHandoff) {
+                    veilOverlay.hideVeilImmediate("media")
                 }
-                val musicFromArtwork = zoneId == "media" && openingMusicFrameGeneration == generation
-                freeformTasks.placeAppInZone(
-                    this, zoneId, packageName, content?.activityName, bounds, animateLaunch = !musicFromArtwork
-                ) {
-                    if (isCurrentSceneOperation(generation)) {
-                        if (!musicFromArtwork || !freeformTasks.areZonesVisible(windowsToOpen)) {
-                            freeformTasks.bringZonesToFront(this, windowsToOpen.keys, focusZone)
+                if (verified) {
+                    if (!temporaryLayout) {
+                        if (draft != null && !temporaryApp) settings = settings.withSceneContent(profile.id, draft.content)
+                        val opensTemporaryMusic = temporaryApp &&
+                            (origin as? CockpitCommand.OpenApp)?.destination == Destination.Zone("media") &&
+                            settings.sceneContent(profile.id).mediaPackage == null
+                        if (!keepsTemporaryMusic(origin, profile.id)) {
+                            temporaryMusicSceneId = profile.id.takeIf { opensTemporaryMusic }
                         }
+                        if (opensTemporaryMusic) {
+                            cockpitStore.dispatch(ShellEvent.FocusZone("media"))
+                            vdHost.setFocusedZone("media")
+                        } else {
+                            vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
+                        }
+                        settings = settings.copy(
+                            activeProfileId = profile.id,
+                            lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
+                            customPrimaryPercent = draft?.primaryPercent?.takeIf { profile.id == BuiltInProfiles.ID_CUSTOM }
+                                ?: settings.customPrimaryPercent,
+                            activeZoneApps = if (temporaryMusicSceneId == profile.id) expected.keys - "media" else expected.keys.toSet()
+                        )
+                        settingsStore.save(settings)
                     }
-                }
-            }
-        }
+                    (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
 
-        if (batched == null) applySequentially()
-        cockpitStore.dispatch(ShellEvent.TransactionUpdated(generation, TransactionPhase.VERIFYING))
-        val check = {
-            requestedLayout == layoutSnapshot && freeformTasks.isSceneVisible(hostTaskId, expected, excluded)
-        }
-        val finish: (Boolean) -> Unit = finish@{ verified ->
-            freeformTasks.cancelPendingPlacements()
-            val mode = cockpitStore.state.motionMode
-            for (zoneId in missing) {
-                if (zoneId != "media" || !widgetHandoff) veilOverlay.dismissVeil(zoneId, mode)
-            }
-            if (widgetHandoff) {
-                if (verified) veilOverlay.dismissVeil("media", mode, holdMs = 300L)
-                else veilOverlay.hideVeilImmediate("media")
-            }
-            if (verified) {
-                if (!temporaryLayout) {
-                    if (draft != null && !temporaryApp) settings = settings.withSceneContent(profile.id, draft.content)
-                    val opensTemporaryMusic = temporaryApp &&
-                        (origin as? CockpitCommand.OpenApp)?.destination == Destination.Zone("media") &&
-                        settings.sceneContent(profile.id).mediaPackage == null
-                    if (!keepsTemporaryMusic(origin, profile.id)) {
-                        temporaryMusicSceneId = profile.id.takeIf { opensTemporaryMusic }
-                    }
-                    settings = settings.copy(
-                        activeProfileId = profile.id,
-                        lastSplitSceneId = profile.id.takeIf(BuiltInProfiles::isSplitScene) ?: settings.lastSplitSceneId,
-                        customPrimaryPercent = draft?.primaryPercent?.takeIf { profile.id == BuiltInProfiles.ID_CUSTOM }
-                            ?: settings.customPrimaryPercent,
-                        // Mirror the VirtualDisplay path: temporary cover Music stays out.
-                        activeZoneApps = if (temporaryMusicSceneId == profile.id) expected.keys - "media" else expected.keys.toSet()
-                    )
-                    settingsStore.save(settings)
-                }
-                (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
-                updateSceneLayout(profile, animateLayout = true)
-
-                cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                    generation, TransactionPhase.COMMITTED, profile.id,
-                    presentation = scenePresentation(profile, maximizeZone)
-                ))
-
-            } else {
-                val fallback = if (requestedLayout == layoutSnapshot) previous else expectedSceneWindows(previousProfile)
-                val rollbackFocus = cockpitStore.state.activeZoneId
-                val rollbackExcluded = freeformTasks.submitRunningScene(hostTaskId, fallback, rollbackFocus)
-                    ?: freeformTasks.visibleTasksOutsideScene(fallback).also {
-                        if (it.isNotEmpty()) bringCockpitTaskToFront()
-                        freeformTasks.restoreRunningZones(this, fallback, rollbackFocus)
-                    }
-                updateSceneLayout(previousProfile)
-                awaitSceneWindows(generation, timeoutMs = 460L, check = {
-                    freeformTasks.isSceneVisible(hostTaskId, fallback, rollbackExcluded)
-                }) { rolledBack ->
                     cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                        generation, TransactionPhase.DEGRADED,
-                        detail = if (rolledBack) "scene_window_verification_failed" else "scene_rollback_unconfirmed",
-                        retry = retry
+                        generation, TransactionPhase.COMMITTED, profile.id,
+                        presentation = scenePresentation(profile, maximizeZone)
                     ))
-                    Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
-                    updateObservedMusicVisibility(immediate = true)
-                    updateDiagnosticsView()
-                }
-                return@finish
-            }
-            updateObservedMusicVisibility(immediate = true)
-            updateDiagnosticsView()
-        }
-        if (batched == null) {
-            awaitSceneWindows(generation, timeoutMs = 3200L, check, finish)
-        } else {
-            awaitSceneWindows(generation, timeoutMs = 1200L, check) { verified ->
-                if (verified || requestedLayout != layoutSnapshot) {
-                    finish(verified)
                 } else {
-                    freeformTasks.disableSceneBatching()
-                    traceScene("C207.scene.batchFallback") { applySequentially() }
-                    awaitSceneWindows(generation, timeoutMs = 3200L, check, finish)
+                    updateSceneLayout(previousProfile)
+                    val rollbackActivities = previousProfile.zones.associate { zone ->
+                        zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
+                    }
+                    val rollback = vdHost.applyZones(previousVisible, rollbackActivities)
+                    vdHost.awaitPlacement(rollback, { isCurrentSceneOperation(generation) }) { recovered ->
+                        cockpitStore.dispatch(ShellEvent.TransactionUpdated(
+                            generation, TransactionPhase.DEGRADED,
+                            detail = if (recovered) "vd_launch_failed" else "vd_rollback_failed",
+                            retry = retry
+                        ))
+                        updateObservedMusicVisibility(immediate = true)
+                        updateDiagnosticsView()
+                        Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
+                    }
+                    return@awaitPlacement
                 }
+                updateObservedMusicVisibility(immediate = true)
+                updateDiagnosticsView()
             }
         }
     }
@@ -4137,26 +3882,12 @@ class MainActivity : AppCompatActivity() {
             !cockpitStore.state.accSleeping && !cockpitStore.state.isSceneTransitionActive
 
     private fun reconcileSceneGeometry(state: ShellStateV3) {
-        if (useVirtualDisplay) {
-            if (cockpitStarted && !state.windowChangesSuspended && !waitingForDisplayReturn && !state.isSceneTransitionActive) {
-                vdHost.hideEmptyZones()
-                if (activeSceneZonesMayBeAwake()) {
-                    vdHost.reconcileExpectedZonesAwake("reconcile_geometry", true)
-                }
+        if (cockpitStarted && !state.windowChangesSuspended && !waitingForDisplayReturn && !state.isSceneTransitionActive) {
+            vdHost.hideEmptyZones()
+            if (activeSceneZonesMayBeAwake()) {
+                vdHost.reconcileExpectedZonesAwake("reconcile_geometry", true)
             }
-            return
         }
-        if (!cockpitStarted || state.windowChangesSuspended || waitingForDisplayReturn ||
-            state.isSceneTransitionActive || taskController.isOemPriorityActive()
-        ) return
-        val maximizedZone = state.maximizedZoneId
-        val expected = expectedSceneWindows(liveProfile(state.appliedSceneId))
-            .filter { (zone, placement) ->
-                (maximizedZone == null || maximizedZone == zone) &&
-                    taskController.activePackageForZone(zone) == placement.first
-            }
-            .mapValues { (_, placement) -> if (maximizedZone == null) placement.second else fullContentBounds }
-        if (expected.isNotEmpty()) freeformTasks.reconcileDriftedZones(expected)
     }
 
     private fun updateSceneLayout(profile: WorkspaceProfile, animateLayout: Boolean = false) {
@@ -4167,10 +3898,9 @@ class MainActivity : AppCompatActivity() {
         val mode = if (animateLayout) cockpitStore.state.motionMode else MotionMode.OFF
         for ((id, view) in nativeViews) {
             val zone = zones[id]
-            // Only native artwork is transformed. The VD/Freeform belongs to its
+            // Only native artwork is transformed. The VD belongs to its
             // existing placement transaction and receives its final size once.
-            val occupied = if (useVirtualDisplay) vdHost.activePackageForZone(id) != null
-                else taskController.activePackageForZone(id) != null
+            val occupied = vdHost.activePackageForZone(id) != null
             val wasNativeVisible = !occupied && view.visibility == View.VISIBLE
             val contentViews = when (id) {
                 "media" -> listOf(mediaControlDeck, ivModernAlbum)
@@ -4286,7 +4016,6 @@ class MainActivity : AppCompatActivity() {
             AccentTheme.AMG_ICE -> "Акцент: Лёд AMG"
             AccentTheme.POLAR_WHITE -> "Акцент: Белый"
         }
-        btnToggleWindowHost.text = if (useVirtualDisplay) "Окна: VirtualDisplay" else "Окна: Freeform"
         btnToggleVdDpi.text = "VD DPI: ${settings.vdDpi}"
         btnToggleWifiAdbAuto.text = if (settings.wifiAdbAutoStart) "Авто Wi-Fi ADB: вкл" else "Авто Wi-Fi ADB: выкл"
         btnToggleAccRestore.text = if (settings.autoRestoreAfterAcc) "После ACC: восстановить" else "После ACC: не трогать"
@@ -5318,9 +5047,7 @@ class MainActivity : AppCompatActivity() {
                             if (idx >= 0) ev.getX(idx) to ev.getY(idx) else null
                         }
                     ) {
-                        val targetZone = if (useVirtualDisplay) {
-                            vdHost.visibleZoneAt(threeFingerSwipeDown.anchorX, threeFingerSwipeDown.anchorY)
-                        } else null
+                        val targetZone = vdHost.visibleZoneAt(threeFingerSwipeDown.anchorX, threeFingerSwipeDown.anchorY)
                         if (targetZone != null) {
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
@@ -5542,12 +5269,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        val lastRes = if (useVirtualDisplay) vdHost.lastPlacementResult() else taskController.lastPlacementResult()
+        val lastRes = vdHost.lastPlacementResult()
         val st = cockpitStore.state
         val rawClimate = latestVehicleState.climate.value
         val rangeStatus = VehicleStatus.from(latestVehicleState, android.os.SystemClock.elapsedRealtime())
         val diagText = buildString {
-            appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbProbe)} | NL: ${mediaController.isListenerGranted()}")
+            appendLine("UID: ${Process.myUid()} | Host: VD (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbProbe)} | NL: ${mediaController.isListenerGranted()}")
             appendLine(debugStatusLine())
             appendLine(iEventServiceBridge.summaryStatus())
             appendLine("Gear: " + latestVehicleState.gearLabel.value + " [" + latestVehicleState.gearLabel.quality + "] | belt: " + latestVehicleState.seatbeltAlert.value + " [" + latestVehicleState.seatbeltAlert.quality + "] | light: " + latestVehicleState.lights.value)
@@ -5564,7 +5291,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Climate[" + (if (rawClimate.verified) "VALID" else "UNVERIFIED") + "]: L=${rawClimate.leftTempC ?: rawClimate.leftLimit} R=${rawClimate.rightTempC ?: rawClimate.rightLimit} fan=${rawClimate.fanLevel} hex=${rawClimate.rawHex.take(40)}")
             }
             appendLine(SensorProbe.memorySummary(this@MainActivity))
-            if (useVirtualDisplay) appendLine(vdHost.diagnosticsSummary())
+            appendLine(vdHost.diagnosticsSummary())
             appendLine("Scene: ${st.appliedSceneId} (${st.transactionPhase}) | NavZone: $navZoneBounds | Dock: ${layoutSnapshot.topCommandBarBounds()}")
             appendLine("Snapshot: ${layoutSnapshot.widthPx}x${layoutSnapshot.heightPx} insetTop=${layoutSnapshot.effectiveInsetTop} | MusicVis: ${st.musicZoneVisibility}")
             appendLine("Active Media: ${mediaController.activePackage() ?: "none"}")
@@ -5610,12 +5337,8 @@ class MainActivity : AppCompatActivity() {
         dockSystemShade.contentDescription = getString(R.string.open_system_shade_with_network, getString(label))
     }
 
-    private fun observeZonePackageVisibility(zoneId: String, packageName: String, bounds: Rect?): ObservedVisibility =
-        if (useVirtualDisplay) {
-            if (vdHost.isZoneVisible(zoneId, packageName)) ObservedVisibility.VISIBLE else ObservedVisibility.HIDDEN
-        } else {
-            taskController.observePackageVisibility(packageName, bounds)
-        }
+    private fun observeZonePackageVisibility(zoneId: String, packageName: String, _bounds: Rect?): ObservedVisibility =
+        if (vdHost.isZoneVisible(zoneId, packageName)) ObservedVisibility.VISIBLE else ObservedVisibility.HIDDEN
 
     private fun workspaceLayerBoundsPost(block: () -> Unit) {
         val layer = findViewById<View>(R.id.workspaceLayer)
@@ -5623,23 +5346,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyImportedSettings(previous: DriveSettings, loaded: DriveSettings) {
-        val hostChanged = loaded.windowHostMode != previous.windowHostMode
         val sceneChanged = loaded.activeProfileId != previous.activeProfileId ||
             loaded.customPrimaryPercent != previous.customPrimaryPercent ||
             loaded.sceneContent(loaded.activeProfileId) != previous.sceneContent(previous.activeProfileId) ||
             loaded.activeZoneApps != previous.activeZoneApps
-        val saved = runCatching {
-            if (hostChanged) settingsStore.saveHostImport(previous, loaded) else settingsStore.saveConfirmed(loaded)
-        }.getOrDefault(false)
+        val saved = runCatching { settingsStore.saveConfirmed(loaded) }.getOrDefault(false)
         if (!saved) {
             Toast.makeText(this, "Не удалось сохранить импортированные настройки — прежние сохранены", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (hostChanged) {
-            if (useVirtualDisplay) vdHost.release() else freeformTasks.demoteOrphanedFreeformZones()
-            settings = loaded
-            Toast.makeText(this, "Режим окон изменён — перезапуск интерфейса", Toast.LENGTH_SHORT).show()
-            recreate()
             return
         }
         settings = loaded
@@ -5669,43 +5382,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendBackToActiveZone() {
         val activeZone = cockpitStore.state.activeZoneId
-        if (useVirtualDisplay) {
-            val targetZone = when {
-                vdHost.activePackageForZone(activeZone) != null -> activeZone
-                vdHost.activePackageForZone("nav") != null -> "nav"
-                vdHost.activePackageForZone("media") != null -> "media"
-                else -> return
-            }
-            // Temporary cover-tap Music closes explicitly back to the native widget
-            // without sending a blind double-Back (avoids Yandex Music EntryScreen black frame).
-            // Explicitly assigned media apps keep normal internal Back navigation.
-            if (targetZone == "media" && temporaryMusicSceneId == cockpitStore.state.appliedSceneId) {
-                vdHost.closeZoneExplicit("media")
-                return
-            }
-            vdHost.sendKey(targetZone, KeyEvent.KEYCODE_BACK)
-            return
-        }
         val targetZone = when {
-            taskController.activePackageForZone(activeZone) != null -> activeZone
-            taskController.activePackageForZone("nav") != null -> "nav"
-            taskController.activePackageForZone("media") != null -> "media"
+            vdHost.activePackageForZone(activeZone) != null -> activeZone
+            vdHost.activePackageForZone("nav") != null -> "nav"
+            vdHost.activePackageForZone("media") != null -> "media"
             else -> return
         }
-        freeformTasks.bringZonesToFront(this, setOf(targetZone), targetZone)
-        runCatching {
-            val im = getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager
-            val inject = im.javaClass.getMethod(
-                "injectInputEvent",
-                android.view.InputEvent::class.java,
-                Int::class.javaPrimitiveType
-            )
-            val now = android.os.SystemClock.uptimeMillis()
-            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0)
-            val up = KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0)
-            inject.invoke(im, down, 0)
-            inject.invoke(im, up, 0)
+        // Temporary cover-tap Music closes explicitly back to the native widget
+        // without sending a blind double-Back (avoids Yandex Music EntryScreen black frame).
+        // Explicitly assigned media apps keep normal internal Back navigation.
+        if (targetZone == "media" && temporaryMusicSceneId == cockpitStore.state.appliedSceneId) {
+            vdHost.closeZoneExplicit("media")
+            return
         }
+        vdHost.sendKey(targetZone, KeyEvent.KEYCODE_BACK)
     }
 
     private fun exportDiagnostics(shareAfter: Boolean) {
@@ -5717,7 +5407,7 @@ class MainActivity : AppCompatActivity() {
         updateDiagnosticsView()
         val summary = tvDiagnosticsInfo.text?.toString().orEmpty()
         val events = eventBridge.getRecentLogs().joinToString("\n")
-        val vdSummary = if (useVirtualDisplay) vdHost.diagnosticsSummary() else "FREEFORM"
+        val vdSummary = vdHost.diagnosticsSummary()
         Toast.makeText(this, "Сбор диагностики...", Toast.LENGTH_SHORT).show()
         Thread {
             val result = runCatching {
@@ -5922,7 +5612,7 @@ class MainActivity : AppCompatActivity() {
             // overwrite the original snapshot; manual 100% map (ID_FOCUS_100) creates none.
             if (state.appliedSceneId == BuiltInProfiles.ID_FOCUS_100 || state.maximizedZoneId == "nav") return
             val windows = expectedSceneWindows(presentedProfile(liveProfile(state.appliedSceneId), state.maximizedZoneId))
-            val visible = if (useVirtualDisplay) vdHost.visibleZones(windows) else freeformTasks.visibleSceneWindows(windows).keys
+            val visible = vdHost.visibleZones(windows)
             navigationGestureReturn = NavigationGestureReturn(
                 state.appliedSceneId, state.maximizedZoneId, visible.toSet(), state.activeZoneId
             )

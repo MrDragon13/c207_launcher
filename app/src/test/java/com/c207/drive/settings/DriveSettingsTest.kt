@@ -236,4 +236,12 @@ class DriveSettingsTest {
         assertEquals(enabled, DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(enabled)))
         assertTrue(DriveSettingsCodec.toJson(enabled).contains("\"debugHttpEnabled\":true"))
     }
+
+    @Test
+    fun legacyWindowHostModeKeyIsIgnored() {
+        val json = """{"windowHostMode":"FREEFORM","vdDpi":240}"""
+        val settings = DriveSettingsCodec.fromJson(json)
+        assertEquals(240, settings.vdDpi)
+        assertFalse(DriveSettingsCodec.toJson(settings).contains("windowHostMode"))
+    }
 }
