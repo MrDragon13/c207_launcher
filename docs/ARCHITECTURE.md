@@ -203,9 +203,12 @@ flush), а не по `deliver`:
   и никогда вместе с `SYNC/DUAL`; `false` → `DUAL` при заводском `dualOn`, иначе `SYNC` при `sync`,
   иначе `NONE`; `null` → заводской фолбэк), `autoOn` = CAN `autoOn || factory.autoOn || factory.fanAuto
   || factory.rightFanAuto`, `maxDefrost` = CAN `maxDefrost || factory.frontDefrost`, раздельные
-  направления/сетпоинты сторон, `FAN_LEVEL_MAX = 12` (в разметке оба `ProgressBar` имеют `max = 12`),
-  `fanSidesDiffer`, подписи `Вент. n`, `Стекло · Лицо · Ноги` и т. д. Центр «Автомобиль» и полоса
-  zone3 используют один `CombinedClimate`.
+  направления/сетпоинты сторон, `FAN_LEVEL_MAX = 5` (скорость вентилятора в `0x1C.b9/b10` —
+  младший ниббл / 2, 0..5; в разметке оба `ProgressBar` имеют `max = 5`),
+  `fanSidesDiffer`, подписи `Вент. n`, `Стекло · Лицо · Ноги` и т. д. Полоса zone3 и центр
+  «Автомобиль» используют один `CombinedClimate`; обдув выводится и в `tvZone3ClimStatus`, и в
+  `tvClimateStatus` (последний сделан видимым). `0x00BB.b0` (enum 1/3/5/6/8/9/C/FF) и `0x1C.b6`
+  (mask+AUTO) декодируются раздельно и не смешиваются.
 - **Плашки статуса (P1 №15).** `ui/VehicleStatusChips.build(status)` — `S/M` не показывается никогда;
   `E` — только при `economyMode == true`; `ECO Start/Stop` — включённость функции; дворники 1..4 —
   `Дворники AUTO 1..4`; тормоз — `HOLD` / `Тормоз` (педаль) / `Стоп-сигналы` (стоп-сигналы без педали);
@@ -319,8 +322,11 @@ flush), а не по `deliver`:
   `isPlayingPackage(pkg)`, `requestBackgroundPlay()` (существующий `startWake()`/`MediaWakePlanner`).
   `pause()` остаётся пользовательской (кнопка паузы на руле); `play()`, `togglePlayPause()`,
   `next/prev/like/seek` и `MediaWakePlanner` не изменены.
-- **`windowing/WarmMusicDisplayHost.kt`**: `WARM_WIDTH = 1280`, `WARM_HEIGHT = 576`,
-  `WARM_DENSITY_DPI = 240`, имя дисплея `C207_music_warm`. `ImageReader.newInstance(1280, 576,
+- **`windowing/WarmMusicDisplayHost.kt`**: дефолт `WARM_WIDTH = 586`, `WARM_HEIGHT = 756`,
+  `WARM_DENSITY_DPI = 300` (размер медиа-зоны/виджета 70/30); перед первым `ensureLaunched`
+  `MainActivity` через `VirtualDisplayZoneHost.zoneSurfaceSize("media")` вызывает
+  `setTargetSize(width, height, settings.vdDpi)`, чтобы скрытый экземпляр изначально совпадал по
+  размеру/плотности с видимой медиа-зоной. Имя дисплея `C207_music_warm`. `ImageReader.newInstance(width, height,
   RGBA_8888, 2)` с main-handler слушателем, который сразу закрывает `acquireLatestImage()`; из его
   `surface` лениво создаётся `VirtualDisplay` с флагами `PUBLIC | OWN_CONTENT_ONLY |
   DESTROY_CONTENT_ON_REMOVAL (1 shl 8) | TRUSTED (1 shl 10)` (два последних — сырые значения, т. к.
@@ -344,18 +350,20 @@ flush), а не по `deliver`:
   isPackageInstalled(pkg): Boolean, play(), requestBackgroundPlay() }`, `WarmMusicPort {
   ensureLaunched(pkg): Boolean, release() }`, `AutostartScheduler { schedule(delayMs, task);
   cancelAll() }`; предикаты `settingsEnabled`, `canAttempt`, `bootCount`; `targetPackage =
-  "ru.yandex.music"`; тайминги `startDelayMs = 2_000`, `pollMs = 200`, `sessionWaitMs = 10_000`,
-  `playWaitMs = 3_000`; колбэк `log` (в `MainActivity` — `Log.d("C207AutoStart", message)`).
+  "ru.yandex.music"`; тайминги `startDelayMs = 2_000`, `pollMs = 200`, `sessionWaitMs = 15_000`,
+  `playWaitMs = 12_000` (по логам 23.12: сессия Яндекса после холодного старта появляется за
+  9.3–10.5 с, а `PLAYING` на crank-старте — за 8.7 с); колбэк `log` (в `MainActivity` —
+  `Log.d("C207AutoStart", message)`).
 
 ### 8.2 Состояния попытки
 
 ```
 onLauncherReady() ──(2 с, один раз на активацию)──► attempt()
   guard settingsEnabled && canAttempt; no_listener; not_installed; manual_pause; already_playing
-  ├─ activePackage == ru.yandex.music ─► resume_existing → play() → playTick (до 3 с) ─► started | play_timeout
-  └─ иначе warm_launch / warm_launch_failed → sessionTick (до 10 с, шаг 200 мс)
+  ├─ activePackage == ru.yandex.music ─► resume_existing → play() → playTick (до 12 с) ─► started | play_timeout
+  └─ иначе warm_launch / warm_launch_failed → sessionTick (до 15 с, шаг 200 мс)
         ├─ activePackage == target ─► session_found → play() → playTick ─► started | play_timeout
-        └─ таймаут ─► session_timeout_fallback → requestBackgroundPlay() → fallbackTick (до 3 с)
+        └─ таймаут ─► session_timeout_fallback → requestBackgroundPlay() → fallbackTick (до 12 с)
               ├─ PLAYING ─► started_fallback;  target paused и ещё не играли ─► fallback_play (play() один раз)
               └─ таймаут ─► fallback_timeout
 ```
@@ -457,14 +465,15 @@ onLauncherReady() ──(2 с, один раз на активацию)──►
   один запуск на активацию, guard-фейлы и `aborted` с перевзводом, ACC-сон на всех стадиях
   включая fallback, диагностика, `cancel`, выключение настройки). Robolectric:
   `media/MusicAutostartStoreTest` (4), `settings/DriveSettingsTest` (18, +1),
-  `system/SettingsBackupTest` (5, +1). Итого 54 suites / 317 tests, 0 failures
-  (см. `docs/MUSIC_AUTOSTART_RESULTS.md`).
+  `system/SettingsBackupTest` (5, +1). Итого 54 suites / 323 tests, 0 failures
+  (см. `docs/MUSIC_AUTOSTART_RESULTS.md` и `docs/CAR_SESSION_FIXES_RESULTS.md`).
 - `WarmMusicDisplayHost`/`TaskDisplayMover` — Android/рефлексия-адаптеры без отдельных юнит-тестов:
-  проверены компиляцией и эмуляторным smoke (создание `C207_music_warm` 1280×576, таск на display
-  тёплого VD, освобождение); живое воспроизведение и ACC-сон — только на машине.
+  проверены компиляцией и эмуляторным smoke (создание `C207_music_warm` 586×756/целевой размер
+  media-зоны, таск на display тёплого VD, освобождение); живое воспроизведение и ACC-сон — только
+  на машине.
 - **Ограничения:** включение тумблера в середине сессии не запускает музыку мгновенно —
   `onSettingChanged()` при включении no-op, попытка произойдёт по следующему `onLauncherReady()`
-  (а если активация уже израсходована — после ACC-сна/нового boot). При непоявлении сессии за 10 с
+  (а если активация уже израсходована — после ACC-сна/нового boot). При непоявлении сессии за 15 с
   выполняется один запасной `requestBackgroundPlay()` (targeted PLAY → при таймауте global PLAY
   через `MediaWakePlanner`), повторных скрытых запусков нет. Если `ensureLaunched` вернул `false`,
   контроллер всё равно ждёт сессию и делает fallback. Таймаут `play()`/fallback тихий
@@ -634,3 +643,49 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
 - Вне рамок фазы (не-цели): CAN2/CAN3 дамп (решение владельца №1), заднее водительское стекло при
   обоих открытых, кнопки руля, физические ACC/360/HOLD/HFP/55 Гц, калибровка вентилятора/климата,
   RIFE, левый профиль, новые экраны.
+
+---
+
+## 13. Исправления по итогам выездной сессии 2026-12-23 (v5.26)
+
+Источник решений — логи `D:\GT7\hu_logs_20261223_car\` и два разбора
+(`research_focus_20261223.md`, `research_fresh_20261223.md`); итоги — `docs/CAR_SESSION_FIXES_RESULTS.md`.
+
+- **ОЖ и масло.** Исключён ложный `0x105.b2` (константа 0x80/0x7F → 88 °C). ОЖ: `0x0231.b1`
+  (°C) с EMA τ=15 с в `VehicleStateRepository`; fallback `0x0355.b0 − 40` при отсутствии
+  первичного сигнала. Масло: `0x0355.b2 − 40` с отбрасыванием `0xFF`/all-FF и подтверждением
+  скачков >2 °C двумя кадрами подряд (глитч `b2=0x84` на прокрутке). В zone3 выводится
+  `ОЖ / МАСЛО / УЛИЦА`. `McuLogObserver.SUPPORTED_CAN_IDS` дополнен `0x231`, `0x355`, `0x04b`.
+- **Климат.** `FactoryClimate`: скорость вентилятора = `(byte & 0x0F) / 2` (0..5; нечётные/вне
+  0..10 невалидны), `fanAuto` — бит 0x10. `ClimateComposer.FAN_LEVEL_MAX = 5`, оба ProgressBar
+  `max=5` (5 секций). `0x00BB.b0` (enum 1/3/5/6/8/9/C/FF=AUTO) и `0x1C.b6` (mask+AUTO) не
+  смешиваются. Airflow выводится в `tvZone3ClimStatus` и в `tvClimateStatus`
+  (`overlay_vehicle_center.xml` теперь visible).
+- **Плафон.** `0x031F.b7` — уровень 0..0x1F, не bool. Спецкадр `00 00 FF FE FF FE 00 E0`
+  игнорируется. В репозитории: `on = level ≥ 0x08 || открыта дверь || ≤1 с после последнего
+  свидетельства` (двери — `doorDriver`/`doorPassenger` из MCU 0x12), поэтому импульсы 0/1/2 при
+  открытой двери не мигают.
+- **Тормоз и стоп-сигналы.** `0x041F` используется только как fallback при отсутствии свежих
+  `0x0001/0x0388` (>2 с); быстрые источники им не перетираются. `brakeActive` собирается из
+  `0x0007.b2&2` и `0x010C.b0&1`. Новый `brakeLightsOnly` (в `VehicleState/Status`) — чип
+  «Стоп-сигналы» только после 250 мс устойчивого `brakeActive && !pedal && !hold`; «Тормоз» — как
+  раньше.
+- **Парктроник.** Уровни `0x02EE` (`nibble − 2`) без изменений; self-test `b3==0x99 && b6==0x99`
+  отбрасывается. В `VehicleStatusChips` вместо общего `max` с порогом ≥4 — покомпонентные чипы
+  `Парктр. ПЛ/ПП/ЗЛ/ЗП N` при уровне ≥1.
+- **Парковочные огни.** `0x004B.b0`: `0x04` — только левый, `0x02` — только правый (`0x80` —
+  обычный режим). `Reading.ParkingLights`, `parkingLightLeft/Right`, чипы `Габарит Л/П` в боковом
+  режиме.
+- **Режимы коробки.** На CAN1 доступно только E vs не-E (`0x0388.b2 & 0x04`); S/A/M между собой
+  не различаются (проверены 147 CAN ID и MCU-кадры; `0x03FC.b0` — только импульс кнопки). UI
+  показывает честный чип `E`, без выдуманных S/A/M.
+- **Автозапуск музыки.** Тайминги `sessionWaitMs = 15_000`, `playWaitMs = 12_000` (логи: сессия
+  Яндекса 9.3–10.5 с, PLAYING после crank до 8.7 с). `WarmMusicDisplayHost` получает целевой
+  размер `setTargetSize(mediaZone.width, mediaZone.height, settings.vdDpi)` из
+  `VirtualDisplayZoneHost.zoneSurfaceSize("media")` (дефолт 586×756@300) — скрытый экземпляр
+  стартует в формате виджета. `EventService.mcuAccOff` инжектит `KEYCODE_MEDIA_PAUSE`: при
+  `oemGate.accSleeping() == true` `MainActivity.handleHardwareMedia` вызывает
+  `musicAutostart.onAccSleepStarted()` + `mediaController.pauseForSuspend()`, не ставя
+  `manualPause`. Версия `5.26`; тесты 54 suites / 323 tests.
+- **Отложено:** FBE/`directBootAware`, `C207_nav` OFF после `warm_launch`, индикация замков,
+  short-drop стёкол, CAN2-режимы S/A/M, Backcar-аномалия, `LayerDrawable`, GC-нагрузка.
