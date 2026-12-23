@@ -7,6 +7,10 @@
 **APK:** `E-Coupe-v5.28-platform.apk` — 38 697 631 Б,
 SHA-256 `88ad68ce308e1bc1c277fee874f22be8ab9678e85ed00bf0a7a67fceac9652fa`,
 подпись platform `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8`.
+**Тег:** `v5.28-signals` → `c29e821` (релизный коммит).
+**Bundle:** `D:\GT7\backup\C207Drive-v3-living-cockpit-v5.28-signals.bundle` — 64 853 096 Б,
+SHA-256 `7DEDC23054D628B3DF116A7547612934469D335B2FAC8B6CEF564AEC2477F8C5`,
+`git bundle verify` — okay, полная история.
 
 ## Что реализовано
 
