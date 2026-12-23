@@ -24,6 +24,8 @@ sealed interface CanReading {
 
 class VehicleStateRepository(
     private var speedSource: SpeedSource = SpeedSource.AUTO_CAN_GPS,
+    private val lockLatch: CentralLockLatch = CentralLockLatch(),
+    private val bootCount: Int = -1,
     private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 ) {
     companion object {
@@ -62,6 +64,13 @@ class VehicleStateRepository(
     private var stopLightsDebouncedOn = false
     private var modeButtonPressed = false
     private val driveModeTracker = DriveModeTracker()
+
+    init {
+        val lock = lockLatch.onProcessStart(bootCount)
+        state = state.copy(
+            centralLock = VehicleSignal.valid(lock, "c207_lock_latch", 0L, RawCanC207Decoder.DECODER_VERSION)
+        )
+    }
 
     fun currentState(): VehicleState {
         refreshStaleness(clockMs())
@@ -164,6 +173,7 @@ class VehicleStateRepository(
         stopLightsDebouncedOn = false
         modeButtonPressed = false
         driveModeTracker.reset()
+        lockLatch.onAccSessionReset(bootCount)
         state = VehicleState(weatherTempC = state.weatherTempC, weatherLabel = state.weatherLabel)
     }
 
@@ -315,6 +325,12 @@ class VehicleStateRepository(
             }
             is RawCanC207Decoder.Reading.CentralLockPulse -> {
                 applyCentralLock(reading.command, tag, canId, now)
+                state
+            }
+            is RawCanC207Decoder.Reading.LockFrameUnknown -> {
+                runCatching {
+                    android.util.Log.d("C207Lock", "unknown frame=${reading.payloadHex}")
+                }
                 state
             }
             is RawCanC207Decoder.Reading.Steering -> state.copy(
@@ -560,6 +576,7 @@ class VehicleStateRepository(
         } else {
             com.c207.drive.core.model.CentralLockState.UNLOCKED
         }
+        lockLatch.onPulse(command, bootCount)
         runCatching {
             android.util.Log.d(
                 "C207Lock",

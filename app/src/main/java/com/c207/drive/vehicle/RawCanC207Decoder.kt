@@ -39,6 +39,9 @@ object RawCanC207Decoder {
         /** 0x012d (CAN1): b2=0x20/b3=0xAA-or-00 = lock pulse, b2=0x50/b3=0x55-or-00 = unlock pulse. */
         data class CentralLockPulse(val command: CentralLockCommand) : Reading
 
+        /** 0x012d (CAN1) with a lock/unlock-looking b3 but an unknown b2 (e.g. 01 62 A0 AA ...): logged, never applied. */
+        data class LockFrameUnknown(val payloadHex: String) : Reading
+
         /** Window position frames 0x0004 / 0x010d / 0x010e: position = ((high & 0x03) << 8) | low; high == 0x8F is a service frame. */
         data class WindowPosition(val position: Int?, val legacyOpen: Boolean, val frameValid: Boolean) : Reading
 
@@ -268,7 +271,12 @@ object RawCanC207Decoder {
                     b(2) == 0x50 && (b(3) == 0x55 || b(3) == 0x00) -> CentralLockCommand.UNLOCK
                     else -> null
                 }
-                command?.let { Reading.CentralLockPulse(it) }
+                when {
+                    command != null -> Reading.CentralLockPulse(command)
+                    b(3) == 0xAA || b(3) == 0x55 ->
+                        Reading.LockFrameUnknown(data.joinToString("") { "%02x".format(it) })
+                    else -> null
+                }
             } else null
 
             0x004 -> if (data.size >= 4) {

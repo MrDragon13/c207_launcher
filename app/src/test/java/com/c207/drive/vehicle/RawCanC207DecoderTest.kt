@@ -642,4 +642,10 @@ class RawCanC207DecoderTest {
         assertEquals("WDB…901234", mismatch.vinMasked.value)
         assertEquals(false, mismatch.vinMatchesHistory.value)
     }
+
+    @Test fun `lock variant with b2 A0 is surfaced as unknown instead of being dropped`() {
+        val payload = byteArrayOf(0x01, 0x62, 0xA0.toByte(), 0xAA.toByte(), 0xF0.toByte(), 0x25, 0xB7.toByte(), 0x7C)
+        val reading = RawCanC207Decoder.decode(0x12d, payload)
+        assertEquals(RawCanC207Decoder.Reading.LockFrameUnknown("0162a0aaf025b77c"), reading)
+    }
 }

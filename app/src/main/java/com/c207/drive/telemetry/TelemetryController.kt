@@ -26,7 +26,18 @@ class TelemetryController(
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
-    private val vehicleRepo = VehicleStateRepository(speedSource, clockMs)
+    private val vehicleRepo = VehicleStateRepository(
+        speedSource = speedSource,
+        lockLatch = com.c207.drive.vehicle.CentralLockLatch(
+            com.c207.drive.vehicle.SharedPrefsLockLatchStore(context)
+        ),
+        bootCount = android.provider.Settings.Global.getInt(
+            context.contentResolver,
+            android.provider.Settings.Global.BOOT_COUNT,
+            -1
+        ),
+        clockMs = clockMs
+    )
     private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
     private val tripFuelTracker = com.c207.drive.vehicle.TripFuelTracker(context)
     var boardJournalService: com.c207.drive.journal.BoardJournalService? = null
