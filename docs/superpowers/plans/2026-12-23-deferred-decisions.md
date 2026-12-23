@@ -309,3 +309,14 @@ fan 1..5 и невалидные значения), тесты слияния с
 - **`reconcileExpectedZonesAwake` vs `hideEmptyZones`.** Обе политики намеренные; churn без влияния на пользователя оставлен как есть до выездной проверки.
 - **GC.** После установки v5.27 в part2/part4 у `com.c207.drive` ноль событий `NativeAlloc` (142 было до установки в part1). Для полного замера нужен более длинный захват.
 - **ОЖ.** `0x231.b1` завышает на +6…+7 против приборки (93–94), `0x355.b2−40` (масло) совпадает ±1. Ни один другой ID не коррелирует лучше. Решение по источнику ОЖ отложено до выезда с вкладкой «Сигналы».
+﻿
+---
+
+## Дополнение v5.29 (2026-12-23): debug foundation, replay, точечные фиксы
+
+- **Debug-канал (localhost only, OFF by default).** `DebugSnapshotFormatter` формирует JSON-снимок `VehicleState` + кандидаты (`kind/state/nowMs/...`) и NDJSON-строку (`formatNdjsonLine`); полный VIN не пишется. `DebugRecorder` пишет NDJSON в файл с ротацией по размеру (по умолчанию 2 000 000 Б, до 3 файлов). `DebugHttpServer` слушает только `127.0.0.1` (по умолчанию порт 8765), отдаёт `GET /state` (JSON снапшота) и `GET /health`; другие пути -> 404, не-GET -> 405. Включение/выключение из диагностики/настроек (`DriveSettings.debugHttpEnabled`, default `false`), доступ с ПК через `adb forward tcp:8765 tcp:8765`.
+- **Replay-корпус.** `RealCanReplayCorpusTest` расширен срезами из `hu_logs_20261222` (зеркала fold/unfold, плафон on/off, PDC levels, окно водителя и др.) через `tools/extract-log-slice.js`; CAN `0x204` (VIN) из срезов исключается. Ассерты только на фактах, подтверждённых логами.
+- **Замок (unknown variant).** Вариант `0x012D` `01 62 A0 AA ...` больше не меняет `centralLock`; последнее lock-событие сохраняется как наблюдаемая диагностика (`lastLockEvent`/читаемый текст `неизвестный вариант`) и показывается в «Сигналах/Кандидатах». Полярность/автозапирание на дороге остаются к проверке на выезде.
+- **Плафон.** `interiorLightOn` выводится по дверям с гистерезисом (hold window), чтобы не мигать на коротких импульсах; `interiorLightLevel` (`0x31F.b7`) остаётся видимым как уровень-наблюдение. Истинный смысл уровня подтверждается только на машине.
+- **PDC odd frame.** Реальный кадр `0x2EE` `0c 79 05 92 f0 04 00 00` (`b3=0x92, b4=0xF0`) зафиксирован регрессионным replay/decoder тестом как нормальный nibble-decode (не self-test); истинный self-test `b3==0x99 && b6==0x99` остаётся null. Семантика «стена/препятствие» не утверждается без выезда.
+- **Perf (эмулятор, без live CAN).** Baseline gfxinfo на `emulator-5554` (static Signals tab): 354 frames, 151 janky (42.66%), 50th/90th/95th/99th = 20/32/46/500 ms. После `gfxinfo reset` + 5s idle — 0 frames (нет живого потока). Кодовая правка: `SignalsTabModel.signature/needsSignalsRender` + одно построение/кэш групп в `BoardJournalOverlay` при неизменной сигнатуре; честный before/after jank delta на живых CAN-данных требует выезда.

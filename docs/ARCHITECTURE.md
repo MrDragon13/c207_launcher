@@ -1,11 +1,13 @@
 # Архитектура C207 Drive
 
-**Версия:** v5.28 (выездные фиксы и вкладка «Сигналы», 2026-12-23)
-**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.28"`
+**Версия:** v5.29 (no-car foundation: debug, replay, fixes, 2026-12-23)
+**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.29"`
 **Спецификация v5.25:** `docs/superpowers/specs/2026-12-22-music-autostart-design.md`
 **Итоги v5.25:** `docs/MUSIC_AUTOSTART_RESULTS.md`
 **Спецификация фундамента:** `docs/superpowers/specs/2026-12-22-foundation-burndown-design.md`
 **Итоги фундамента:** `docs/FOUNDATION_PHASE_RESULTS.md`
+**Спецификация v5.29:** `docs/superpowers/specs/2026-12-23-v5.29-no-car-foundation-design.md`
+**Итоги v5.29:** `docs/V5_29_RESULTS.md`
 
 Приложение — single-activity лаунчер/кокпит для штатного ГУ MEKEDE GT7HPro (ZXW/FIBO, Android 14, 2400×896).
 `MainActivity` остаётся клеем (view binding, handlers, side effects); вся проверяемая решениями логика
