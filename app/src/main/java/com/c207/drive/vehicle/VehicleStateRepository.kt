@@ -64,6 +64,20 @@ class VehicleStateRepository(
     private var stopLightsDebouncedOn = false
     private var modeButtonPressed = false
     private val driveModeTracker = DriveModeTracker()
+    private val doorDriverSources = mutableMapOf<String, Boolean>()
+    private val doorPassengerSources = mutableMapOf<String, Boolean>()
+
+    /** OR of every source's last door value: one CAN frame must never clear another source's open door. */
+    private fun mergeDoor(
+        sources: MutableMap<String, Boolean>,
+        source: String,
+        open: Boolean,
+        now: Long
+    ): VehicleSignal<Boolean> {
+        sources[source] = open
+        val openSource = sources.entries.firstOrNull { it.value }?.key
+        return VehicleSignal.valid(openSource != null, openSource ?: "merged_doors", now, "live_c207")
+    }
 
     init {
         val lock = lockLatch.onProcessStart(bootCount)
@@ -173,6 +187,8 @@ class VehicleStateRepository(
         stopLightsDebouncedOn = false
         modeButtonPressed = false
         driveModeTracker.reset()
+        doorDriverSources.clear()
+        doorPassengerSources.clear()
         lockLatch.onAccSessionReset(bootCount)
         state = VehicleState(weatherTempC = state.weatherTempC, weatherLabel = state.weatherLabel)
     }
@@ -256,8 +272,8 @@ class VehicleStateRepository(
         )
         FactoryMcuFrame.openings(safe)?.let { openings ->
             state = state.copy(
-                doorDriver = VehicleSignal.valid(openings.driver, "zxw_mcu_door_12", now, "live_c207"),
-                doorPassenger = VehicleSignal.valid(openings.passenger, "zxw_mcu_door_12", now, "live_c207"),
+                doorDriver = mergeDoor(doorDriverSources, "mcu_12", openings.driver, now),
+                doorPassenger = mergeDoor(doorPassengerSources, "mcu_12", openings.passenger, now),
                 hood = if (state.hood.isUsable() && state.hood.source.endsWith("_0x0007")) state.hood
                     else VehicleSignal.provisional(openings.hood, "zxw_mcu_door_12", now, "factory_openings"),
                 trunk = VehicleSignal.provisional(openings.trunk, "zxw_mcu_door_12", now, "factory_openings")
@@ -342,8 +358,8 @@ class VehicleStateRepository(
                 parkGear = applyIfNotValid(state.parkGear, reading.parkEngaged)
             )
             is RawCanC207Decoder.Reading.DoorFlags -> state.copy(
-                doorDriver = applyMultiSource(state.doorDriver, reading.driverOpen, "_0x002f", "_mcu_door_12"),
-                doorPassenger = applyMultiSource(state.doorPassenger, reading.passengerOpen, "_0x002f", "_mcu_door_12")
+                doorDriver = mergeDoor(doorDriverSources, "0x002f", reading.driverOpen, now),
+                doorPassenger = mergeDoor(doorPassengerSources, "0x002f", reading.passengerOpen, now)
             )
             is RawCanC207Decoder.Reading.BodyStatus -> state.copy(
                 hood = reading.hoodOpen?.let { applyIfNotValid(state.hood, it, verified = true) } ?: state.hood,
@@ -415,6 +431,9 @@ class VehicleStateRepository(
                 state.copy(
                     interiorLightOn = VehicleSignal.valid(
                         on, tag, now, RawCanC207Decoder.DECODER_VERSION
+                    ),
+                    interiorLightLevel = VehicleSignal.valid(
+                        reading.level, tag, now, RawCanC207Decoder.DECODER_VERSION
                     )
                 )
             }
@@ -432,6 +451,11 @@ class VehicleStateRepository(
                     )
                 }
                 reading.coolantSecondaryC?.let { secondary ->
+                    state = state.copy(
+                        coolantSecondaryC = VehicleSignal.valid(
+                            secondary, tag, now, RawCanC207Decoder.DECODER_VERSION
+                        )
+                    )
                     if (!state.coolantTempC.isUsable()) {
                         state = state.copy(
                             coolantTempC = VehicleSignal.provisional(

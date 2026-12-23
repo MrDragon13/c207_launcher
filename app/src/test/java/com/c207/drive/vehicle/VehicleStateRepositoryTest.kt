@@ -428,4 +428,37 @@ class VehicleStateRepositoryTest {
         repo.resetVehicleReadings()
         assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)
     }
+
+    private fun mcuFrame(cmd: Int, vararg payload: Int): ByteArray {
+        val body = mutableListOf(0xf2, 0x00, 0xa1, payload.size + 1, cmd)
+        body += payload.toList()
+        var sum = 0
+        for (i in 1 until body.size) sum += body[i] and 0xFF
+        body += (255 - (sum and 0xFF)) and 0xFF
+        return body.map { it.toByte() }.toByteArray()
+    }
+
+    private fun closedDoors() = ByteArray(8) // 0x002F with b5 = b6 = 0
+
+    @Test fun `a closed 0x002F frame cannot clear a door the MCU reports open`() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onRawCanBytes(mcuFrame(0x12, 0x10))          // MCU: driver door open
+        repo.onRawCanFrame(0x002f, closedDoors())          // CAN: both closed
+        assertEquals(true, repo.currentState().doorDriver.value)
+        repo.onRawCanFrame(0x002f, closedDoors().also { it[5] = 0x01 }) // CAN: driver open
+        repo.onRawCanBytes(mcuFrame(0x12, 0x00))           // MCU: closed
+        assertEquals(true, repo.currentState().doorDriver.value)
+        repo.onRawCanFrame(0x002f, closedDoors())          // both sources now say closed
+        assertEquals(false, repo.currentState().doorDriver.value)
+    }
+
+    @Test fun `secondary coolant and raw interior light level stay visible for diagnostics`() {
+        var now = 1000L
+        val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
+        repo.onRawCanFrame(0x355, byteArrayOf(0x94.toByte(), 0x8d.toByte(), 0x8b.toByte(), 0x81.toByte(), 0x0b, 0x3e, 0x01, 0xa6.toByte()))
+        repo.onRawCanFrame(0x031f, byteArrayOf(0x2c, 0x03, 0x00, 0x25, 0xff.toByte(), 0xfe.toByte(), 0x0d, 0x09))
+        assertEquals(108, repo.currentState().coolantSecondaryC.value) // 0x94 - 40
+        assertEquals(9, repo.currentState().interiorLightLevel.value)  // 0x031F.b7
+    }
 }
