@@ -1,7 +1,7 @@
 # Архитектура C207 Drive
 
-**Версия:** v5.25 (автозапуск Яндекс Музыки, 2026-12-22)
-**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.25"`
+**Версия:** v5.27 (подтверждённые решения и новые декодеры, 2026-12-23)
+**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.27"`
 **Спецификация v5.25:** `docs/superpowers/specs/2026-12-22-music-autostart-design.md`
 **Итоги v5.25:** `docs/MUSIC_AUTOSTART_RESULTS.md`
 **Спецификация фундамента:** `docs/superpowers/specs/2026-12-22-foundation-burndown-design.md`
