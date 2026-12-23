@@ -32,6 +32,12 @@ object CandidateSignals {
         fresh(0x105)?.let { d ->
             val raw = b(d, 2)
             if (raw >= 0) rows += SignalRow("Не-ОЖ из 0x105", raw.toString(), "опровергнуто как ОЖ")
+            val gasCombined = b(d, 3)
+            if (gasCombined >= 0) rows += SignalRow("Газ совмещённый (сырой)", "$gasCombined / 255", "0x105.b3 · наблюдение")
+            val gasPedal = b(d, 4)
+            if (gasPedal >= 0) rows += SignalRow("Газ педаль (сырой)", "$gasPedal / 255", "0x105.b4 · наблюдение")
+            val load = b(d, 5)
+            if (load >= 0) rows += SignalRow("Нагрузка двигателя (сырая)", "$load / 255", "0x105.b5 · наблюдение")
         }
         fresh(0x39f)?.let { d ->
             if (d.size >= 6) {

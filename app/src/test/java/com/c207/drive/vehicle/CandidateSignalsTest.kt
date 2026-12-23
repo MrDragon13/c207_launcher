@@ -25,6 +25,15 @@ class CandidateSignalsTest {
         assertEquals("12:08:44 23.12.2026 UTC", CandidateSignals.build(cache, 1_000).first { it.label == "UTC" }.value)
     }
 
+    @Test fun `engine raw fields are human readable`() {
+        val cache = LiveFrameCache()
+        cache.onCanFrame(0x105, byteArrayOf(0x00, 0x00, 0x80.toByte(), 0x10, 0x20, 0x30), 1_000)
+        val rows = CandidateSignals.build(cache, 1_000)
+        assertEquals("16 / 255", rows.first { it.label == "Газ совмещённый (сырой)" }.value)
+        assertEquals("32 / 255", rows.first { it.label == "Газ педаль (сырой)" }.value)
+        assertEquals("48 / 255", rows.first { it.label == "Нагрузка двигателя (сырая)" }.value)
+    }
+
     @Test fun `stale frames are omitted`() {
         val cache = LiveFrameCache()
         cache.onCanFrame(0x355, byteArrayOf(0x94.toByte(), 0x8d.toByte(), 0x8b.toByte()), 1_000)
