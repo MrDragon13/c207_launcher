@@ -62,16 +62,10 @@ object DebugSnapshotFormatter {
 
     private fun maskVin(value: String): String {
         val trimmed = value.trim()
-        if (trimmed.length >= 17) {
-            val last4 = trimmed.takeLast(4)
-            return "*".repeat(trimmed.length - 4) + last4
-        }
-        // Already short/masked-ish; still avoid leaking a near-full VIN
-        if (trimmed.length > 8) {
-            val last4 = trimmed.takeLast(4)
-            return "*".repeat(trimmed.length - 4) + last4
-        }
-        return trimmed
+        if (trimmed.isEmpty()) return trimmed
+        if (trimmed.length <= 4) return "*".repeat(trimmed.length)
+        val last4 = trimmed.takeLast(4)
+        return "*".repeat(trimmed.length - 4) + last4
     }
 
     private fun candidatesJson(candidates: List<SignalRow>): JSONArray {

@@ -1,35 +1,35 @@
-# C207 Drive — v5.29: итоги
+# C207 Drive РІР‚вЂќ v5.29: Р С‘РЎвЂљР С•Р С–Р С‘
 
-**Дата:** 2026-12-23
-**Ветка:** `v3-living-cockpit`
-**База:** `aa6a746` (perf(ui): reduce redundant Signals/MainActivity renders) поверх v5.28 `c29e821`
-**План:** `docs/superpowers/plans/2026-12-23-v5.29-no-car-foundation.md`
+**Р вЂќР В°РЎвЂљР В°:** 2026-12-23
+**Р вЂ™Р ВµРЎвЂљР С”Р В°:** `v3-living-cockpit`
+**Р вЂР В°Р В·Р В°:** `aa6a746` (perf(ui): reduce redundant Signals/MainActivity renders) Р С—Р С•Р Р†Р ВµРЎР‚РЎвЂ¦ v5.28 `c29e821`
+**Р СџР В»Р В°Р Р…:** `docs/superpowers/plans/2026-12-23-v5.29-no-car-foundation.md`
 **Spec:** `docs/superpowers/specs/2026-12-23-v5.29-no-car-foundation-design.md`
-**APK:** `E-Coupe-v5.29-no-car-foundation-platform.apk` — 38 730 399 Б,
+**APK:** `E-Coupe-v5.29-no-car-foundation-platform.apk` РІР‚вЂќ 38 730 399 Р вЂ,
 SHA-256 `9c1c8522ca88e889b7eeeaec2593c02fac46b56c76062cb8b17f36ec86ab943e`,
-подпись platform `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8`.
-**Тег:** `v5.29-no-car-foundation` (релизный коммит, см. git).
-**Bundle:** `D:\GT7\backup\C207Drive-v3-living-cockpit-v5.29-no-car-foundation.bundle` — 64 948 406 Б,
+Р С—Р С•Р Т‘Р С—Р С‘РЎРѓРЎРЉ platform `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8`.
+**Р СћР ВµР С–:** `v5.29-no-car-foundation` (РЎР‚Р ВµР В»Р С‘Р В·Р Р…РЎвЂ№Р в„– Р С”Р С•Р СР СР С‘РЎвЂљ, РЎРѓР С. git).
+**Bundle:** `D:\GT7\backup\C207Drive-v3-living-cockpit-v5.29-no-car-foundation.bundle` РІР‚вЂќ 64 948 406 Р вЂ,
 SHA-256 `f8767f3ac778c99142c2ea027bce7953a0b943e1dd119e611babcc3c66e74ef1`,
-`git bundle verify` — okay, полная история.
+`git bundle verify` РІР‚вЂќ okay, Р С—Р С•Р В»Р Р…Р В°РЎРЏ Р С‘РЎРѓРЎвЂљР С•РЎР‚Р С‘РЎРЏ.
 
-## Что реализовано (Tasks 1-8)
+## Р В§РЎвЂљР С• РЎР‚Р ВµР В°Р В»Р С‘Р В·Р С•Р Р†Р В°Р Р…Р С• (Tasks 1-8)
 
-- **Debug snapshot formatter (pure).** `system/DebugSnapshotFormatter`: JSON-снимок `VehicleState` + кандидаты сигналов + `nowMs/kind`; NDJSON-строка (`formatNdjsonLine`). Полный VIN/сырой личный дамп не пишется.
-- **NDJSON recorder.** `system/DebugRecorder`: запись NDJSON в файл, ротация по размеру (по умолчанию 2 000 000 Б), удержание до 3 файлов, `start/append/stop/isRunning/currentFile`.
-- **Localhost debug endpoint (OFF by default).** `system/DebugHttpServer` (`127.0.0.1`, порт по умолчанию 8765): `GET /state` -> JSON снапшота, `GET /health` -> `{"ok":true}`, прочее -> 404, не-GET -> 405. Включение из диагностики/настроек (`DriveSettings.debugHttpEnabled = false` по умолчанию, backup key). Доступ с ПК: `adb forward tcp:8765 tcp:8765`.
-- **Replay corpus.** `RealCanReplayCorpusTest` расширен реальными gzip-срезами из `hu_logs_20261222` (зеркала fold/unfold, плафон on/off, PDC levels, окно водителя и др.); `tools/extract-log-slice.js` отбрасывает CAN `0x204` (VIN). Ассерты только на доказанных логами фактах.
-- **Unknown lock variant (observable, no guessing).** `0x012D` вариант `01 62 A0 AA ...` не меняет `centralLock`; последнее lock-событие сохраняется как читаемая диагностика (`неизвестный вариант`) и показывается в «Сигналах/Кандидатах».
-- **Interior light hysteresis.** `interiorLightOn` выводится по дверям с гистерезисом (hold window) без мерцания на импульсах; `interiorLightLevel` (`0x31F.b7`) остаётся видимым как уровень-наблюдение.
-- **PDC odd-frame regression.** Реальный кадр `0x2EE` `0c 79 05 92 f0 04 00 00` (`b3=0x92, b4=0xF0`) зафиксирован как нормальный nibble-decode (не self-test); истинный self-test `b3==0x99 && b6==0x99` остаётся null.
-- **Perf (Signals render path).** `SignalsTabModel.signature/needsSignalsRender` + одно построение/кэш групп в `BoardJournalOverlay` при неизменной сигнатуре; кэш инвалидируется при обновлении состояния вне вкладки «Сигналы».
+- **Debug snapshot formatter (pure).** `system/DebugSnapshotFormatter`: JSON-РЎРѓР Р…Р С‘Р СР С•Р С” `VehicleState` + Р С”Р В°Р Р…Р Т‘Р С‘Р Т‘Р В°РЎвЂљРЎвЂ№ РЎРѓР С‘Р С–Р Р…Р В°Р В»Р С•Р Р† + `nowMs/kind`; NDJSON-РЎРѓРЎвЂљРЎР‚Р С•Р С”Р В° (`formatNdjsonLine`). Р СџР С•Р В»Р Р…РЎвЂ№Р в„– VIN/РЎРѓРЎвЂ№РЎР‚Р С•Р в„– Р В»Р С‘РЎвЂЎР Р…РЎвЂ№Р в„– Р Т‘Р В°Р СР С— Р Р…Р Вµ Р С—Р С‘РЎв‚¬Р ВµРЎвЂљРЎРѓРЎРЏ.
+- **NDJSON recorder.** `system/DebugRecorder`: writes NDJSON session lines to files, rotates by size (default 2 000 000 B), keeps max 3 files, `start/append/stop/isRunning/currentFile`. Wired into `MainActivity`: when recording is ON, appends redacted `state` snapshots (same formatter as `/state`, includes candidates, no VIN/raw CAN), throttled (~1/sec or on meaningful change) with file append off the UI thread via a single background executor.
+- **Localhost debug endpoint (OFF by default).** `system/DebugHttpServer` (`127.0.0.1`, default port 8765): `GET /state` -> JSON snapshot (state + candidates + debug status), `GET /health` -> `{"ok":true}`. Server socket bind/start runs off UI thread; snapshot is read from an atomic in-memory payload (no cross-thread mutable state reads). Enable in settings (`DriveSettings.debugHttpEnabled = false` by default, backup key). Use: `adb forward tcp:8765 tcp:8765`.
+- **Replay corpus.** `RealCanReplayCorpusTest` РЎР‚Р В°РЎРѓРЎв‚¬Р С‘РЎР‚Р ВµР Р… РЎР‚Р ВµР В°Р В»РЎРЉР Р…РЎвЂ№Р СР С‘ gzip-РЎРѓРЎР‚Р ВµР В·Р В°Р СР С‘ Р С‘Р В· `hu_logs_20261222` (Р В·Р ВµРЎР‚Р С”Р В°Р В»Р В° fold/unfold, Р С—Р В»Р В°РЎвЂћР С•Р Р… on/off, PDC levels, Р С•Р С”Р Р…Р С• Р Р†Р С•Р Т‘Р С‘РЎвЂљР ВµР В»РЎРЏ Р С‘ Р Т‘РЎР‚.); `tools/extract-log-slice.js` Р С•РЎвЂљР В±РЎР‚Р В°РЎРѓРЎвЂ№Р Р†Р В°Р ВµРЎвЂљ CAN `0x204` (VIN). Р С’РЎРѓРЎРѓР ВµРЎР‚РЎвЂљРЎвЂ№ РЎвЂљР С•Р В»РЎРЉР С”Р С• Р Р…Р В° Р Т‘Р С•Р С”Р В°Р В·Р В°Р Р…Р Р…РЎвЂ№РЎвЂ¦ Р В»Р С•Р С–Р В°Р СР С‘ РЎвЂћР В°Р С”РЎвЂљР В°РЎвЂ¦.
+- **Unknown lock variant (observable, no guessing).** `0x012D` Р Р†Р В°РЎР‚Р С‘Р В°Р Р…РЎвЂљ `01 62 A0 AA ...` Р Р…Р Вµ Р СР ВµР Р…РЎРЏР ВµРЎвЂљ `centralLock`; Р С—Р С•РЎРѓР В»Р ВµР Т‘Р Р…Р ВµР Вµ lock-РЎРѓР С•Р В±РЎвЂ№РЎвЂљР С‘Р Вµ РЎРѓР С•РЎвЂ¦РЎР‚Р В°Р Р…РЎРЏР ВµРЎвЂљРЎРѓРЎРЏ Р С”Р В°Р С” РЎвЂЎР С‘РЎвЂљР В°Р ВµР СР В°РЎРЏ Р Т‘Р С‘Р В°Р С–Р Р…Р С•РЎРѓРЎвЂљР С‘Р С”Р В° (`Р Р…Р ВµР С‘Р В·Р Р†Р ВµРЎРѓРЎвЂљР Р…РЎвЂ№Р в„– Р Р†Р В°РЎР‚Р С‘Р В°Р Р…РЎвЂљ`) Р С‘ Р С—Р С•Р С”Р В°Р В·РЎвЂ№Р Р†Р В°Р ВµРЎвЂљРЎРѓРЎРЏ Р Р† Р’В«Р РЋР С‘Р С–Р Р…Р В°Р В»Р В°РЎвЂ¦/Р С™Р В°Р Р…Р Т‘Р С‘Р Т‘Р В°РЎвЂљР В°РЎвЂ¦Р’В».
+- **Interior light hysteresis.** `interiorLightOn` Р Р†РЎвЂ№Р Р†Р С•Р Т‘Р С‘РЎвЂљРЎРѓРЎРЏ Р С—Р С• Р Т‘Р Р†Р ВµРЎР‚РЎРЏР С РЎРѓ Р С–Р С‘РЎРѓРЎвЂљР ВµРЎР‚Р ВµР В·Р С‘РЎРѓР С•Р С (hold window) Р В±Р ВµР В· Р СР ВµРЎР‚РЎвЂ Р В°Р Р…Р С‘РЎРЏ Р Р…Р В° Р С‘Р СР С—РЎС“Р В»РЎРЉРЎРѓР В°РЎвЂ¦; `interiorLightLevel` (`0x31F.b7`) Р С•РЎРѓРЎвЂљР В°РЎвЂРЎвЂљРЎРѓРЎРЏ Р Р†Р С‘Р Т‘Р С‘Р СРЎвЂ№Р С Р С”Р В°Р С” РЎС“РЎР‚Р С•Р Р†Р ВµР Р…РЎРЉ-Р Р…Р В°Р В±Р В»РЎР‹Р Т‘Р ВµР Р…Р С‘Р Вµ.
+- **PDC odd-frame regression.** Р В Р ВµР В°Р В»РЎРЉР Р…РЎвЂ№Р в„– Р С”Р В°Р Т‘РЎР‚ `0x2EE` `0c 79 05 92 f0 04 00 00` (`b3=0x92, b4=0xF0`) Р В·Р В°РЎвЂћР С‘Р С”РЎРѓР С‘РЎР‚Р С•Р Р†Р В°Р Р… Р С”Р В°Р С” Р Р…Р С•РЎР‚Р СР В°Р В»РЎРЉР Р…РЎвЂ№Р в„– nibble-decode (Р Р…Р Вµ self-test); Р С‘РЎРѓРЎвЂљР С‘Р Р…Р Р…РЎвЂ№Р в„– self-test `b3==0x99 && b6==0x99` Р С•РЎРѓРЎвЂљР В°РЎвЂРЎвЂљРЎРѓРЎРЏ null.
+- **Perf (Signals render path).** `SignalsTabModel.signature/needsSignalsRender` + Р С•Р Т‘Р Р…Р С• Р С—Р С•РЎРѓРЎвЂљРЎР‚Р С•Р ВµР Р…Р С‘Р Вµ/Р С”РЎРЊРЎв‚¬ Р С–РЎР‚РЎС“Р С—Р С— Р Р† `BoardJournalOverlay` Р С—РЎР‚Р С‘ Р Р…Р ВµР С‘Р В·Р СР ВµР Р…Р Р…Р С•Р в„– РЎРѓР С‘Р С–Р Р…Р В°РЎвЂљРЎС“РЎР‚Р Вµ; Р С”РЎРЊРЎв‚¬ Р С‘Р Р…Р Р†Р В°Р В»Р С‘Р Т‘Р С‘РЎР‚РЎС“Р ВµРЎвЂљРЎРѓРЎРЏ Р С—РЎР‚Р С‘ Р С•Р В±Р Р…Р С•Р Р†Р В»Р ВµР Р…Р С‘Р С‘ РЎРѓР С•РЎРѓРЎвЂљР С•РЎРЏР Р…Р С‘РЎРЏ Р Р†Р Р…Р Вµ Р Р†Р С”Р В»Р В°Р Т‘Р С”Р С‘ Р’В«Р РЋР С‘Р С–Р Р…Р В°Р В»РЎвЂ№Р’В».
 
-## Проверка
+## Р СџРЎР‚Р С•Р Р†Р ВµРЎР‚Р С”Р В°
 
-- **Unit/Robolectric:** `JAVA_HOME=...jdk ANDROID_HOME=...android-sdk gradle --offline testDebugUnitTest --rerun-tasks` →
-  **71 suites / 405 tests, 0 failures, 0 errors, 0 skipped** (было 68/385 в v5.28).
-- **Сборка APK:** `tools/build-platform-apk.ps1 -OutFile D:\GT7\pass5_final\v529\E-Coupe-v5.29-no-car-foundation-platform.apk -SkipTests` (tests уже прогнаны отдельно) — BUILD SUCCESSFUL, подпись platform проверена.
-- **Эмулятор (`emulator-5554`, только он, `192.168.1.92:5555` не трогался):** `adb -s emulator-5554 install -r ...` → Success; `am start com.c207.drive/.MainActivity` → процесс запущен (pid 21652), скриншот `D:\GT7\pass5_final\v529\v529_emulator_smoke.png`, FATAL/крашей в logcat не наблюдалось.
+- **Unit/Robolectric:** `JAVA_HOME=...jdk ANDROID_HOME=...android-sdk gradle --offline testDebugUnitTest --rerun-tasks` РІвЂ вЂ™
+  **71 suites / 405 tests, 0 failures, 0 errors, 0 skipped** (Р В±РЎвЂ№Р В»Р С• 68/385 Р Р† v5.28).
+- **Р РЋР В±Р С•РЎР‚Р С”Р В° APK:** `tools/build-platform-apk.ps1 -OutFile D:\GT7\pass5_final\v529\E-Coupe-v5.29-no-car-foundation-platform.apk -SkipTests` (tests РЎС“Р В¶Р Вµ Р С—РЎР‚Р С•Р С–Р Р…Р В°Р Р…РЎвЂ№ Р С•РЎвЂљР Т‘Р ВµР В»РЎРЉР Р…Р С•) РІР‚вЂќ BUILD SUCCESSFUL, Р С—Р С•Р Т‘Р С—Р С‘РЎРѓРЎРЉ platform Р С—РЎР‚Р С•Р Р†Р ВµРЎР‚Р ВµР Р…Р В°.
+- **Р В­Р СРЎС“Р В»РЎРЏРЎвЂљР С•РЎР‚ (`emulator-5554`, РЎвЂљР С•Р В»РЎРЉР С”Р С• Р С•Р Р…, `192.168.1.92:5555` Р Р…Р Вµ РЎвЂљРЎР‚Р С•Р С–Р В°Р В»РЎРѓРЎРЏ):** `adb -s emulator-5554 install -r ...` РІвЂ вЂ™ Success; `am start com.c207.drive/.MainActivity` РІвЂ вЂ™ Р С—РЎР‚Р С•РЎвЂ Р ВµРЎРѓРЎРѓ Р В·Р В°Р С—РЎС“РЎвЂ°Р ВµР Р… (pid 21652), РЎРѓР С”РЎР‚Р С‘Р Р…РЎв‚¬Р С•РЎвЂљ `D:\GT7\pass5_final\v529\v529_emulator_smoke.png`, FATAL/Р С”РЎР‚Р В°РЎв‚¬Р ВµР в„– Р Р† logcat Р Р…Р Вµ Р Р…Р В°Р В±Р В»РЎР‹Р Т‘Р В°Р В»Р С•РЎРѓРЎРЉ.
 
 ## Perf numbers (emulator, no car / no live CAN)
 
@@ -45,18 +45,18 @@ Baseline gfxinfo on `emulator-5554` (v5.28 build, Board Journal -> Signals tab, 
 After `gfxinfo reset` + 5s idle on Signals tab (no live CAN updates): 0 frames rendered in reset window.
 Honest note: live before/after jank delta cannot be claimed without car data; this pass removes redundant Signals rebuild/render work by signature guard.
 
-## Что проверить на следующем выезде (car checklist)
+## Р В§РЎвЂљР С• Р С—РЎР‚Р С•Р Р†Р ВµРЎР‚Р С‘РЎвЂљРЎРЉ Р Р…Р В° РЎРѓР В»Р ВµР Т‘РЎС“РЎР‹РЎвЂ°Р ВµР С Р Р†РЎвЂ№Р ВµР В·Р Т‘Р Вµ (car checklist)
 
-1. **Debug endpoint:** включить в диагностике, `adb forward tcp:8765 tcp:8765`, открыть `http://127.0.0.1:8765/health` и `/state`; убедиться что JSON обновляется и endpoint недоступен не с loopback.
-2. **NDJSON запись:** включить запись, сделать короткую поездку/цикл ACC, выгрузить файл, проверить ротацию и отсутствие полного VIN/сырого личного дампа.
-3. **Замок:** подтвердить полярность и автозапирание >20 км/ч; поймать вариант `01 62 A0 AA ...` — в UI/диагностике должен быть «неизвестный вариант», состояние замка не должно угадываться.
-4. **Плафон/двери:** сверить `interiorLightLevel` и `interiorLightOn` с реальным плафоном при открытии/закрытии дверей; убедиться что нет мерцания на импульсах.
-5. **PDC odd frame:** при манёвре у препятствия проверить, что `0x2EE` `b3=0x92,b4=0xF0` даёт осмысленную дистанцию, а не ложный self-test/null.
-6. **Зеркала/окна/PDC replay scenarios:** подтвердить на машине сценарии, добавленные в replay corpus (fold/unfold, окно водителя, PDC уровни).
-7. **Perf:** длинная сессия с живым CAN — снять `dumpsys gfxinfo com.c207.drive` до/после (сравнить с baseline 42.66% janky).
+1. **Debug endpoint:** Р Р†Р С”Р В»РЎР‹РЎвЂЎР С‘РЎвЂљРЎРЉ Р Р† Р Т‘Р С‘Р В°Р С–Р Р…Р С•РЎРѓРЎвЂљР С‘Р С”Р Вµ, `adb forward tcp:8765 tcp:8765`, Р С•РЎвЂљР С”РЎР‚РЎвЂ№РЎвЂљРЎРЉ `http://127.0.0.1:8765/health` Р С‘ `/state`; РЎС“Р В±Р ВµР Т‘Р С‘РЎвЂљРЎРЉРЎРѓРЎРЏ РЎвЂЎРЎвЂљР С• JSON Р С•Р В±Р Р…Р С•Р Р†Р В»РЎРЏР ВµРЎвЂљРЎРѓРЎРЏ Р С‘ endpoint Р Р…Р ВµР Т‘Р С•РЎРѓРЎвЂљРЎС“Р С—Р ВµР Р… Р Р…Р Вµ РЎРѓ loopback.
+2. **NDJSON Р В·Р В°Р С—Р С‘РЎРѓРЎРЉ:** Р Р†Р С”Р В»РЎР‹РЎвЂЎР С‘РЎвЂљРЎРЉ Р В·Р В°Р С—Р С‘РЎРѓРЎРЉ, РЎРѓР Т‘Р ВµР В»Р В°РЎвЂљРЎРЉ Р С”Р С•РЎР‚Р С•РЎвЂљР С”РЎС“РЎР‹ Р С—Р С•Р ВµР В·Р Т‘Р С”РЎС“/РЎвЂ Р С‘Р С”Р В» ACC, Р Р†РЎвЂ№Р С–РЎР‚РЎС“Р В·Р С‘РЎвЂљРЎРЉ РЎвЂћР В°Р в„–Р В», Р С—РЎР‚Р С•Р Р†Р ВµРЎР‚Р С‘РЎвЂљРЎРЉ РЎР‚Р С•РЎвЂљР В°РЎвЂ Р С‘РЎР‹ Р С‘ Р С•РЎвЂљРЎРѓРЎС“РЎвЂљРЎРѓРЎвЂљР Р†Р С‘Р Вµ Р С—Р С•Р В»Р Р…Р С•Р С–Р С• VIN/РЎРѓРЎвЂ№РЎР‚Р С•Р С–Р С• Р В»Р С‘РЎвЂЎР Р…Р С•Р С–Р С• Р Т‘Р В°Р СР С—Р В°.
+3. **Р вЂ”Р В°Р СР С•Р С”:** Р С—Р С•Р Т‘РЎвЂљР Р†Р ВµРЎР‚Р Т‘Р С‘РЎвЂљРЎРЉ Р С—Р С•Р В»РЎРЏРЎР‚Р Р…Р С•РЎРѓРЎвЂљРЎРЉ Р С‘ Р В°Р Р†РЎвЂљР С•Р В·Р В°Р С—Р С‘РЎР‚Р В°Р Р…Р С‘Р Вµ >20 Р С”Р С/РЎвЂЎ; Р С—Р С•Р в„–Р СР В°РЎвЂљРЎРЉ Р Р†Р В°РЎР‚Р С‘Р В°Р Р…РЎвЂљ `01 62 A0 AA ...` РІР‚вЂќ Р Р† UI/Р Т‘Р С‘Р В°Р С–Р Р…Р С•РЎРѓРЎвЂљР С‘Р С”Р Вµ Р Т‘Р С•Р В»Р В¶Р ВµР Р… Р В±РЎвЂ№РЎвЂљРЎРЉ Р’В«Р Р…Р ВµР С‘Р В·Р Р†Р ВµРЎРѓРЎвЂљР Р…РЎвЂ№Р в„– Р Р†Р В°РЎР‚Р С‘Р В°Р Р…РЎвЂљР’В», РЎРѓР С•РЎРѓРЎвЂљР С•РЎРЏР Р…Р С‘Р Вµ Р В·Р В°Р СР С”Р В° Р Р…Р Вµ Р Т‘Р С•Р В»Р В¶Р Р…Р С• РЎС“Р С–Р В°Р Т‘РЎвЂ№Р Р†Р В°РЎвЂљРЎРЉРЎРѓРЎРЏ.
+4. **Р СџР В»Р В°РЎвЂћР С•Р Р…/Р Т‘Р Р†Р ВµРЎР‚Р С‘:** РЎРѓР Р†Р ВµРЎР‚Р С‘РЎвЂљРЎРЉ `interiorLightLevel` Р С‘ `interiorLightOn` РЎРѓ РЎР‚Р ВµР В°Р В»РЎРЉР Р…РЎвЂ№Р С Р С—Р В»Р В°РЎвЂћР С•Р Р…Р С•Р С Р С—РЎР‚Р С‘ Р С•РЎвЂљР С”РЎР‚РЎвЂ№РЎвЂљР С‘Р С‘/Р В·Р В°Р С”РЎР‚РЎвЂ№РЎвЂљР С‘Р С‘ Р Т‘Р Р†Р ВµРЎР‚Р ВµР в„–; РЎС“Р В±Р ВµР Т‘Р С‘РЎвЂљРЎРЉРЎРѓРЎРЏ РЎвЂЎРЎвЂљР С• Р Р…Р ВµРЎвЂљ Р СР ВµРЎР‚РЎвЂ Р В°Р Р…Р С‘РЎРЏ Р Р…Р В° Р С‘Р СР С—РЎС“Р В»РЎРЉРЎРѓР В°РЎвЂ¦.
+5. **PDC odd frame:** Р С—РЎР‚Р С‘ Р СР В°Р Р…РЎвЂР Р†РЎР‚Р Вµ РЎС“ Р С—РЎР‚Р ВµР С—РЎРЏРЎвЂљРЎРѓРЎвЂљР Р†Р С‘РЎРЏ Р С—РЎР‚Р С•Р Р†Р ВµРЎР‚Р С‘РЎвЂљРЎРЉ, РЎвЂЎРЎвЂљР С• `0x2EE` `b3=0x92,b4=0xF0` Р Т‘Р В°РЎвЂРЎвЂљ Р С•РЎРѓР СРЎвЂ№РЎРѓР В»Р ВµР Р…Р Р…РЎС“РЎР‹ Р Т‘Р С‘РЎРѓРЎвЂљР В°Р Р…РЎвЂ Р С‘РЎР‹, Р В° Р Р…Р Вµ Р В»Р С•Р В¶Р Р…РЎвЂ№Р в„– self-test/null.
+6. **Р вЂ”Р ВµРЎР‚Р С”Р В°Р В»Р В°/Р С•Р С”Р Р…Р В°/PDC replay scenarios:** Р С—Р С•Р Т‘РЎвЂљР Р†Р ВµРЎР‚Р Т‘Р С‘РЎвЂљРЎРЉ Р Р…Р В° Р СР В°РЎв‚¬Р С‘Р Р…Р Вµ РЎРѓРЎвЂ Р ВµР Р…Р В°РЎР‚Р С‘Р С‘, Р Т‘Р С•Р В±Р В°Р Р†Р В»Р ВµР Р…Р Р…РЎвЂ№Р Вµ Р Р† replay corpus (fold/unfold, Р С•Р С”Р Р…Р С• Р Р†Р С•Р Т‘Р С‘РЎвЂљР ВµР В»РЎРЏ, PDC РЎС“РЎР‚Р С•Р Р†Р Р…Р С‘).
+7. **Perf:** Р Т‘Р В»Р С‘Р Р…Р Р…Р В°РЎРЏ РЎРѓР ВµРЎРѓРЎРѓР С‘РЎРЏ РЎРѓ Р В¶Р С‘Р Р†РЎвЂ№Р С CAN РІР‚вЂќ РЎРѓР Р…РЎРЏРЎвЂљРЎРЉ `dumpsys gfxinfo com.c207.drive` Р Т‘Р С•/Р С—Р С•РЎРѓР В»Р Вµ (РЎРѓРЎР‚Р В°Р Р†Р Р…Р С‘РЎвЂљРЎРЉ РЎРѓ baseline 42.66% janky).
 
-## Ограничения
+## Р С›Р С–РЎР‚Р В°Р Р…Р С‘РЎвЂЎР ВµР Р…Р С‘РЎРЏ
 
-- Истинная ОЖ, автозапирание/полярность замка, смысл `0x31F.b7`, семантика PDC `92 F0`, GPS/антенна — только на машине.
-- Debug endpoint выключен по умолчанию и слушает только loopback; это диагностический инструмент, не канал управления.
-- Эмуляторный smoke подтверждает запуск/установку, но не system-signed поведение на реальном ГУ.
+- Р ВРЎРѓРЎвЂљР С‘Р Р…Р Р…Р В°РЎРЏ Р С›Р вЂ“, Р В°Р Р†РЎвЂљР С•Р В·Р В°Р С—Р С‘РЎР‚Р В°Р Р…Р С‘Р Вµ/Р С—Р С•Р В»РЎРЏРЎР‚Р Р…Р С•РЎРѓРЎвЂљРЎРЉ Р В·Р В°Р СР С”Р В°, РЎРѓР СРЎвЂ№РЎРѓР В» `0x31F.b7`, РЎРѓР ВµР СР В°Р Р…РЎвЂљР С‘Р С”Р В° PDC `92 F0`, GPS/Р В°Р Р…РЎвЂљР ВµР Р…Р Р…Р В° РІР‚вЂќ РЎвЂљР С•Р В»РЎРЉР С”Р С• Р Р…Р В° Р СР В°РЎв‚¬Р С‘Р Р…Р Вµ.
+- Debug endpoint Р Р†РЎвЂ№Р С”Р В»РЎР‹РЎвЂЎР ВµР Р… Р С—Р С• РЎС“Р СР С•Р В»РЎвЂЎР В°Р Р…Р С‘РЎР‹ Р С‘ РЎРѓР В»РЎС“РЎв‚¬Р В°Р ВµРЎвЂљ РЎвЂљР С•Р В»РЎРЉР С”Р С• loopback; РЎРЊРЎвЂљР С• Р Т‘Р С‘Р В°Р С–Р Р…Р С•РЎРѓРЎвЂљР С‘РЎвЂЎР ВµРЎРѓР С”Р С‘Р в„– Р С‘Р Р…РЎРѓРЎвЂљРЎР‚РЎС“Р СР ВµР Р…РЎвЂљ, Р Р…Р Вµ Р С”Р В°Р Р…Р В°Р В» РЎС“Р С—РЎР‚Р В°Р Р†Р В»Р ВµР Р…Р С‘РЎРЏ.
+- Р В­Р СРЎС“Р В»РЎРЏРЎвЂљР С•РЎР‚Р Р…РЎвЂ№Р в„– smoke Р С—Р С•Р Т‘РЎвЂљР Р†Р ВµРЎР‚Р В¶Р Т‘Р В°Р ВµРЎвЂљ Р В·Р В°Р С—РЎС“РЎРѓР С”/РЎС“РЎРѓРЎвЂљР В°Р Р…Р С•Р Р†Р С”РЎС“, Р Р…Р С• Р Р…Р Вµ system-signed Р С—Р С•Р Р†Р ВµР Т‘Р ВµР Р…Р С‘Р Вµ Р Р…Р В° РЎР‚Р ВµР В°Р В»РЎРЉР Р…Р С•Р С Р вЂњР Р€.

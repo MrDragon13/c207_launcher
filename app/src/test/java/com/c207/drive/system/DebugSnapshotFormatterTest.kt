@@ -74,6 +74,26 @@ class DebugSnapshotFormatterTest {
         assertEquals(90, coolant.getInt("value"))
         assertEquals("c207_0x0355_coolant", coolant.getString("source"))
         assertEquals("VALID", coolant.getString("quality"))
+        val vinValue = root.getJSONObject("state").getJSONObject("vinMasked").getString("value")
+        assertTrue("masked VIN should keep last 4 chars", vinValue.endsWith("3456"))
+        assertFalse("masked VIN must not equal full VIN", vinValue == fullVin)
+    }
+
+    @Test
+    fun `maskVin masks short non-empty values too`() {
+        val shortVin = "VIN12345" // 8 chars, previously leaked as-is
+        val state = VehicleState(
+            vinMasked = VehicleSignal.valid(
+                value = shortVin,
+                source = "c207_0x0204_vin",
+                observedAtElapsedMs = 1L
+            )
+        )
+        val json = DebugSnapshotFormatter.format(state, emptyList(), 100L)
+        assertFalse("short VIN-like value must not leak", json.contains(shortVin))
+        val vinValue = JSONObject(json).getJSONObject("state").getJSONObject("vinMasked").getString("value")
+        assertTrue("masked short VIN should keep last 4 chars", vinValue.endsWith("2345"))
+        assertTrue("masked short VIN should contain mask chars", vinValue.startsWith("****"))
     }
 
     @Test

@@ -414,6 +414,33 @@ class MainActivity : AppCompatActivity() {
     private var lastDiagReport: java.io.File? = null
     private var debugHttpServer: DebugHttpServer? = null
     private var debugRecorder: DebugRecorder? = null
+    @Volatile private var debugHttpStarting: Boolean = false
+    private val debugRecordExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "debug-recorder").apply { isDaemon = true }
+    }
+    private val debugSnapshotRef = java.util.concurrent.atomic.AtomicReference(
+        DebugSnapshotPayload(
+            state = VehicleState(),
+            candidates = emptyList(),
+            nowMs = 0L,
+            httpEnabled = false,
+            httpRunning = false,
+            recording = false,
+            recordFile = null
+        )
+    )
+    @Volatile private var lastDebugRecordAtMs: Long = 0L
+    @Volatile private var lastDebugRecordSignature: String = ""
+
+    private data class DebugSnapshotPayload(
+        val state: VehicleState,
+        val candidates: List<com.c207.drive.journal.SignalRow>,
+        val nowMs: Long,
+        val httpEnabled: Boolean,
+        val httpRunning: Boolean,
+        val recording: Boolean,
+        val recordFile: String?
+    )
 
     // Quick Controls Views
     private lateinit var btnToggleStartup: Button
@@ -995,6 +1022,7 @@ class MainActivity : AppCompatActivity() {
         if (::dockSelectionIndicator.isInitialized) dockSelectionIndicator.release()
         stopDebugHttp()
         stopDebugRecorder()
+        debugRecordExecutor.shutdownNow()
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
         if (::musicAutostart.isInitialized) musicAutostart.cancel()
@@ -4576,6 +4604,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderVehicleState(state: VehicleState) {
         if (::boardJournalOverlay.isInitialized) boardJournalOverlay.updateLiveState(state, rawFrameCache)
         latestVehicleState = state
+        publishDebugSnapshot(state)
         val status = VehicleStatus.from(state, android.os.SystemClock.elapsedRealtime())
         val shownSpeed = status.displaySpeed
         val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
@@ -5320,28 +5349,89 @@ class MainActivity : AppCompatActivity() {
         val recorder = DebugRecorder(dir = dir)
         recorder.start()
         debugRecorder = recorder
+        lastDebugRecordAtMs = 0L
+        lastDebugRecordSignature = ""
+        publishDebugSnapshot()
     }
 
     private fun stopDebugRecorder() {
-        debugRecorder?.stop()
+        val recorder = debugRecorder
         debugRecorder = null
+        recorder?.stop()
+        publishDebugSnapshot()
     }
 
     private fun buildDebugSnapshotJson(): String {
-        val state = latestVehicleState
-        val payload = DebugSnapshotFormatter.format(state, emptyList(), android.os.SystemClock.elapsedRealtime())
+        val snap = debugSnapshotRef.get()
+        val payload = DebugSnapshotFormatter.format(snap.state, snap.candidates, snap.nowMs)
         // Include small runtime status without breaking the formatter's state payload.
         return try {
             val root = org.json.JSONObject(payload)
             val dbg = org.json.JSONObject()
-            dbg.put("httpEnabled", settings.debugHttpEnabled)
-            dbg.put("httpRunning", debugHttpServer?.isRunning() == true)
-            dbg.put("recording", debugRecorder?.isRunning() == true)
-            dbg.put("recordFile", debugRecorder?.currentFile()?.name ?: org.json.JSONObject.NULL)
+            dbg.put("httpEnabled", snap.httpEnabled)
+            dbg.put("httpRunning", snap.httpRunning)
+            dbg.put("recording", snap.recording)
+            dbg.put("recordFile", snap.recordFile ?: org.json.JSONObject.NULL)
             root.put("debug", dbg)
             root.toString()
         } catch (_: Exception) {
             payload
+        }
+    }
+
+    private fun publishDebugSnapshot(state: VehicleState = latestVehicleState, nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
+        val recorderRunning = debugRecorder?.isRunning() == true
+        val serverRunning = debugHttpServer?.isRunning() == true
+        val needsCandidates = recorderRunning || serverRunning
+        val candidates = if (needsCandidates) {
+            runCatching { com.c207.drive.vehicle.CandidateSignals.build(rawFrameCache, nowMs) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val snap = DebugSnapshotPayload(
+            state = state,
+            candidates = candidates,
+            nowMs = nowMs,
+            httpEnabled = settings.debugHttpEnabled,
+            httpRunning = serverRunning,
+            recording = recorderRunning,
+            recordFile = debugRecorder?.currentFile()?.name
+        )
+        debugSnapshotRef.set(snap)
+        maybeRecordDebugSnapshot(snap)
+    }
+
+    private fun maybeRecordDebugSnapshot(snap: DebugSnapshotPayload) {
+        val recorder = debugRecorder ?: return
+        if (!recorder.isRunning()) return
+        val signature = buildString {
+            append(snap.state.speedKmh.value); append('|')
+            append(snap.state.rpm.value); append('|')
+            append(snap.state.gearLabel.value); append('|')
+            append(snap.state.centralLock.value); append('|')
+            append(snap.state.doorAnyOpen.value); append('|')
+            append(snap.state.interiorLightOn.value); append('|')
+            append(snap.state.leftTurn.value); append('|')
+            append(snap.state.rightTurn.value); append('|')
+            append(snap.state.lowBeam.value); append('|')
+            append(snap.state.highBeam.value); append('|')
+            append(snap.state.parkGear.value); append('|')
+            append(snap.candidates.size)
+        }
+        val now = snap.nowMs
+        val age = now - lastDebugRecordAtMs
+        if (age < 1000L && signature == lastDebugRecordSignature) return
+        if (age < 250L) return
+        lastDebugRecordAtMs = now
+        lastDebugRecordSignature = signature
+        val recorderRef = recorder
+        debugRecordExecutor.execute {
+            try {
+                val payload = DebugSnapshotFormatter.format(snap.state, snap.candidates, snap.nowMs)
+                val line = DebugSnapshotFormatter.formatNdjsonLine("state", payload, snap.nowMs)
+                recorderRef.append(line)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -5350,23 +5440,49 @@ class MainActivity : AppCompatActivity() {
             stopDebugHttp()
             return
         }
-        if (debugHttpServer?.isRunning() == true) return
-        val server = DebugHttpServer(
-            port = 8765,
-            bindHost = "127.0.0.1",
-            snapshot = { buildDebugSnapshotJson() }
-        )
-        try {
-            server.start()
-            debugHttpServer = server
-        } catch (_: Exception) {
-            debugHttpServer = null
-        }
+        if (debugHttpServer?.isRunning() == true || debugHttpStarting) return
+        debugHttpStarting = true
+        val snapshotProvider: () -> String = { buildDebugSnapshotJson() }
+        Thread({
+            val server = DebugHttpServer(
+                port = 8765,
+                bindHost = "127.0.0.1",
+                snapshot = snapshotProvider
+            )
+            val started = runCatching { server.start() }.isSuccess
+            runOnUiThread {
+                debugHttpStarting = false
+                if (!started) {
+                    runCatching { server.stop() }
+                    if (!isDestroyed && !isFinishing) {
+                        updateDebugButtons()
+                        updateDiagnosticsView()
+                    }
+                    return@runOnUiThread
+                }
+                if (!settings.debugHttpEnabled || isDestroyed || isFinishing) {
+                    runCatching { server.stop() }
+                    return@runOnUiThread
+                }
+                debugHttpServer?.stop()
+                debugHttpServer = server
+                publishDebugSnapshot()
+                updateDebugButtons()
+                updateDiagnosticsView()
+            }
+        }, "debug-http-start").apply { isDaemon = true }.start()
     }
 
     private fun stopDebugHttp() {
-        debugHttpServer?.stop()
+        val server = debugHttpServer
         debugHttpServer = null
+        debugHttpStarting = false
+        if (server != null) {
+            Thread({
+                runCatching { server.stop() }
+            }, "debug-http-stop").apply { isDaemon = true }.start()
+        }
+        publishDebugSnapshot()
     }
 
     private fun syncDebugTools() {
