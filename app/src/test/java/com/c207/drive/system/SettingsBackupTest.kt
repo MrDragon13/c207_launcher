@@ -96,6 +96,18 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `a missing windowSmartLogic key uses the supplied fallback, not the default`() {
+        val json = """{"schemaVersion":4,"vdDpi":300}"""
+        val parsed = SettingsBackup.importStrictFromJson(json, DriveSettings(windowSmartLogic = false)).getOrThrow()
+        assertFalse(parsed.windowSmartLogic)
+        val withTrue = SettingsBackup.importStrictFromJson(
+            json.replace("\"vdDpi\":300", "\"vdDpi\":300,\"windowSmartLogic\":true"),
+            DriveSettings(windowSmartLogic = false)
+        ).getOrThrow()
+        assertTrue(withTrue.windowSmartLogic)
+    }
+
+    @Test
     fun strictImportRejectsInvalidTypesEnumsSchemaOnlyAndOutOfRangePercent() {
         assertTrue(SettingsBackup.importStrictFromJson("{}").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4}""").isFailure)

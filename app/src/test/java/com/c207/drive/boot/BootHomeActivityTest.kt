@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.UserManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,6 +63,17 @@ class BootHomeActivityTest {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolved = pm.queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY)
         assertTrue(resolved.any { it.activityInfo.name.contains("BootHomeActivity") })
+    }
+
+    @Test fun `main is not direct boot aware and has HOME priority 1`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val pm = ctx.packageManager
+        val main = pm.getActivityInfo(android.content.ComponentName(ctx, com.c207.drive.MainActivity::class.java), 0)
+        assertFalse(main.directBootAware)
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = pm.queryIntentActivities(home, PackageManager.GET_RESOLVED_FILTER)
+        val mainRes = resolved.first { it.activityInfo.name == "com.c207.drive.MainActivity" }
+        assertEquals(1, mainRes.filter.priority)
     }
 }
 
