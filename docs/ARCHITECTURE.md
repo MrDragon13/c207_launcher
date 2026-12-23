@@ -1,7 +1,7 @@
 # Архитектура C207 Drive
 
-**Версия:** v5.27 (подтверждённые решения и новые декодеры, 2026-12-23)
-**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.27"`
+**Версия:** v5.28 (выездные фиксы и вкладка «Сигналы», 2026-12-23)
+**Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.28"`
 **Спецификация v5.25:** `docs/superpowers/specs/2026-12-22-music-autostart-design.md`
 **Итоги v5.25:** `docs/MUSIC_AUTOSTART_RESULTS.md`
 **Спецификация фундамента:** `docs/superpowers/specs/2026-12-22-foundation-burndown-design.md`
@@ -724,3 +724,18 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
 - **OEM-ограничение.** Ложное «мало топлива» EventService (`0x27`) и нули `subtype=25`
   игнорируются UI (топливо/запас — из `0x010C`/`TripFuelTracker`); `0x0339`, `0x000C`,
   `0x01E9`, `0x037B/0x03BB`, `0x062F` не декодируются.
+
+---
+
+## 15. Выездные фиксы и вкладка «Сигналы» (v5.28)
+
+План: `docs/superpowers/plans/2026-12-23-v5.28-signals-and-field-fixes.md`; итоги и ограничения: `docs/V5_28_RESULTS.md`.
+
+- **Режимы.** `vehicle/DriveModeTracker` считает импульсы `0x03FC.b0 & 0x20` (rising edge) от последнего известного режима (`E→S→A→M→E`), `0x0388.b2 & 0x04` принудительно ставит `E`. Окна 500 мс больше нет: E-бит и импульс приходят с разницей до нескольких секунд.
+- **Замок.** `vehicle/CentralLockLatch` + `LockLatchStore`/`SharedPrefsLockLatchStore` (prefs `c207_lock_latch`): состояние защёлкивается по пульсам и восстанавливается только при совпадении `BOOT_COUNT`; новый boot или ACC-сессия → `UNLOCKED`. `Reading.LockFrameUnknown` для похожих на lock кадров с неизвестным `b2` только логируется.
+- **Двери.** `VehicleStateRepository` хранит последнее значение каждого источника (`mcu_12`, `0x002f`) и отдаёт OR: закрытый кадр одного источника не гасит открытую дверь другого.
+- **Температуры/плафон.** `VehicleState.coolantSecondaryC` (`0x355.b0−40`) и `interiorLightLevel` (`0x031F.b7`) доходят до `VehicleStatus` для диагностики и вкладки «Сигналы».
+- **Запуск приложений.** `windowing/LaunchWatch` (30 с, `CONFIRMED/WAITING/FAILED`); `MainActivity.rememberFullscreenApp` опрашивает видимость каждые 100 мс и показывает тост только при `FAILED`.
+- **Климат.** `ClimateComposer.airflowLabel(c)` возвращает `AUTO` при `autoOn == true`, иначе склейку направлений; используется в zone3 и в центре.
+- **Вкладка «Сигналы».** `journal/SignalsTabModel.build(state, candidates)` даёт группы `Температуры`, `Климат`, `Свет и поворотники`, `Двери, окна, замок`, `Двигатель и КПП`, `Топливо и электрика`, `Парктроник и тормоз`, `Кандидаты и наблюдения`, `Прочее` (свёрнута). `vehicle/CandidateSignals` читает последние кадры из `vehicle/LiveFrameCache` (`McuLogObserver.rawFrameCache`) и подписывает вторичную ОЖ, уровень плафона, `0x105.b2`, локальные часы `0x39F` и UTC `0x3E9` с уровнем уверенности. Значения только человекочитаемые, сырые массивы не выводятся.
+- **Реплей-корпус.** `journal/RealCanReplayCorpusTest` гоняет gzip-срезы реальных логов через боевой конвейер; `tools/extract-log-slice.js` вырезает срез по времени и отбрасывает CAN `0x204`.
