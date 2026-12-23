@@ -100,4 +100,68 @@ class RealCanReplayCorpusTest {
         assertTrue(seen.contains(true))
         assertEquals(false, seen.last())
     }
+
+    @Test fun `mirror fold and unfold captures decode folded state from 0x3D1`() {
+        val folded = mutableListOf<Boolean>()
+        replay("mirrors_folded_20261222.log.gz") { _, _, r ->
+            if (r is RawCanC207Decoder.Reading.MirrorsFolded) folded += r.folded
+        }
+        val unfolded = mutableListOf<Boolean>()
+        replay("mirrors_unfolded_20261222.log.gz") { _, _, r ->
+            if (r is RawCanC207Decoder.Reading.MirrorsFolded) unfolded += r.folded
+        }
+        assertTrue(folded.isNotEmpty())
+        assertTrue(folded.all { it })
+        assertTrue(unfolded.isNotEmpty())
+        assertTrue(unfolded.none { it })
+    }
+
+    @Test fun `interior light captures report lit level on and zero off`() {
+        val onLevels = mutableListOf<Int>()
+        replay("interior_light_on_20261222.log.gz") { _, _, r ->
+            if (r is RawCanC207Decoder.Reading.InteriorLight) {
+                assertTrue("expected lit interior light", r.on)
+                onLevels += r.level
+            }
+        }
+        val offReadings = mutableListOf<RawCanC207Decoder.Reading.InteriorLight>()
+        replay("interior_light_off_20261222.log.gz") { _, _, r ->
+            if (r is RawCanC207Decoder.Reading.InteriorLight) offReadings += r
+        }
+        assertTrue(onLevels.isNotEmpty())
+        assertTrue("expected observed level 0x14", onLevels.any { it == 0x14 })
+        assertTrue(onLevels.all { it in 0x08..0x1F })
+        assertTrue(offReadings.isNotEmpty())
+        assertTrue(offReadings.all { !it.on && it.level == 0 })
+    }
+
+    @Test fun `pdc captures decode front and rear proximity levels`() {
+        val front = mutableListOf<RawCanC207Decoder.Reading.ParkingSensors>()
+        replay("pdc_front_left_2_20261222.log.gz") { _, _, r ->
+            if (r is RawCanC207Decoder.Reading.ParkingSensors) front += r
+        }
+        val rear = mutableListOf<RawCanC207Decoder.Reading.ParkingSensors>()
+        replay("pdc_rear_l7_r4_20261222.log.gz") { _, _, r ->
+            if (r is RawCanC207Decoder.Reading.ParkingSensors) rear += r
+        }
+        assertTrue(front.isNotEmpty())
+        assertTrue(front.all { !it.pdcOff && it.frontLeft == 2 && it.frontRight == 0 && it.rearLeft == null && it.rearRight == null })
+        assertTrue(rear.isNotEmpty())
+        assertTrue(rear.all { !it.pdcOff && it.frontLeft == 0 && it.frontRight == 0 && it.rearLeft == 7 && it.rearRight == 4 })
+    }
+
+    @Test fun `driver window partial capture reports position from 0x002`() {
+        val positions = mutableListOf<Int?>()
+        val legacy = mutableListOf<Boolean>()
+        replay("driver_window_partial_20261222.log.gz") { _, _, r ->
+            if (r is RawCanC207Decoder.Reading.DoorSummary) {
+                assertTrue(r.driverFrontWindowFrameValid)
+                positions += r.driverFrontWindowPosition
+                legacy += r.driverFrontWindowLegacyOpen
+            }
+        }
+        assertTrue(positions.isNotEmpty())
+        assertTrue("expected observed position 0x77", positions.any { it == 0x77 })
+        assertTrue(legacy.any { it })
+    }
 }
