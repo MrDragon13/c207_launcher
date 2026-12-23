@@ -79,6 +79,23 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun exportAndStrictImportPreserveWindowSmartLogicAndRejectNonBoolean() {
+        val offFile = File.createTempFile("c207_window_off", ".json").apply { deleteOnExit() }
+        val offJson = SettingsBackup.exportToFile(DriveSettings(windowSmartLogic = false), offFile)
+            .getOrThrow().readText(Charsets.UTF_8)
+        assertFalse(SettingsBackup.importStrictFromJson(offJson).getOrThrow().windowSmartLogic)
+        val onJson = SettingsBackup.exportToFile(DriveSettings(), File.createTempFile("c207_window_on", ".json").apply { deleteOnExit() })
+            .getOrThrow().readText(Charsets.UTF_8)
+        assertTrue(onJson.contains("\"windowSmartLogic\":true"))
+        assertTrue(
+            SettingsBackup.importStrictFromJson(onJson.replace("\"windowSmartLogic\":true", "\"windowSmartLogic\":\"yes\""))
+                .isFailure
+        )
+        // Old backups without the key fall back to the default (smart on).
+        assertTrue(SettingsBackup.importStrictFromJson(onJson.replace("\"windowSmartLogic\":true,", "")).getOrThrow().windowSmartLogic)
+    }
+
+    @Test
     fun strictImportRejectsInvalidTypesEnumsSchemaOnlyAndOutOfRangePercent() {
         assertTrue(SettingsBackup.importStrictFromJson("{}").isFailure)
         assertTrue(SettingsBackup.importStrictFromJson("""{"schemaVersion":4}""").isFailure)

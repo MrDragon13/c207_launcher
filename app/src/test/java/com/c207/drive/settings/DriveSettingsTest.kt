@@ -63,6 +63,15 @@ class DriveSettingsTest {
         assertEquals(1400, DriveSettingsCodec.fromJson("{}").artworkTransitionMs)
     }
 
+    @Test fun windowSmartLogicDefaultsTrueAndRoundTrips() {
+        assertTrue(DriveSettings().windowSmartLogic)
+        assertTrue(DriveSettingsCodec.fromJson("{}").windowSmartLogic)
+        assertTrue(DriveSettingsCodec.toJson(DriveSettings()).contains("\"windowSmartLogic\":true"))
+        val off = DriveSettings(windowSmartLogic = false)
+        assertEquals(off, DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(off)))
+        assertFalse(DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(off)).windowSmartLogic)
+    }
+
     @Test
     fun swappedZonesKeepTheirContentAndWidthAfterReload() {
         val city = BuiltInProfiles.ID_CITY_70_30

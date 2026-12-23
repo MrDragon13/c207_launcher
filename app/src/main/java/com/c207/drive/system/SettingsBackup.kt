@@ -309,7 +309,8 @@ object SettingsBackup {
             artworkTransitionMs = reqInt("artworkTransitionMs")?.also { ms ->
                 require(ms in 500..5000) { "artworkTransitionMs вне диапазона (500..5000): $ms" }
             } ?: fallback.artworkTransitionMs,
-            showSteeringArtwork = reqBool("showSteeringArtwork") ?: fallback.showSteeringArtwork
+            showSteeringArtwork = reqBool("showSteeringArtwork") ?: fallback.showSteeringArtwork,
+            windowSmartLogic = reqBool("windowSmartLogic") ?: fallback.windowSmartLogic
         ).also {
             // Still touch explicit wifiAdbAutoStart key so wrong type like "true" is rejected.
             reqBool("wifiAdbAutoStart")

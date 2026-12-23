@@ -1356,6 +1356,7 @@ class MainActivity : AppCompatActivity() {
             speedSource = settings.speedSource,
             onVehicleStateChanged = { vs -> renderVehicleState(vs) }
         )
+        telemetryController.updateWindowSmartLogic(settings.windowSmartLogic)
         boardJournalService = com.c207.drive.journal.BoardJournalService(this) { highFreq ->
             mcuLogObserver.highRateWheelEnabled = highFreq
         }
@@ -2407,6 +2408,13 @@ class MainActivity : AppCompatActivity() {
             settings = settings.copy(preferredWifiAutoConnect = enabled)
             settingsStore.save(settings)
             if (enabled) preferredWifi.start() else preferredWifi.stop()
+        }
+        val windowSmart = findViewById<Switch>(R.id.switchWindowSmartLogic)
+        windowSmart.isChecked = settings.windowSmartLogic
+        windowSmart.setOnCheckedChangeListener { _, enabled ->
+            settings = settings.copy(windowSmartLogic = enabled)
+            settingsStore.save(settings)
+            telemetryController.updateWindowSmartLogic(enabled)
         }
         findViewById<ImageButton>(R.id.btnCloseSettingsV3).setOnClickListener {
             commandRouter.dispatch(CockpitCommand.ClosePanels)
@@ -5400,6 +5408,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         settings = loaded
+        if (::telemetryController.isInitialized) telemetryController.updateWindowSmartLogic(settings.windowSmartLogic)
         if (::musicAutostart.isInitialized) musicAutostart.onSettingChanged()
         vdHost.setDensityDpi(settings.vdDpi)
         cockpitStore.dispatch(ShellEvent.MotionModeChanged(settings.motionMode))

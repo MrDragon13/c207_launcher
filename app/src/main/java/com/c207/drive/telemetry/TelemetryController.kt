@@ -104,6 +104,10 @@ class TelemetryController(
         emitState()
     }
 
+    fun updateWindowSmartLogic(enabled: Boolean) {
+        vehicleRepo.updateWindowSmartLogic(enabled)
+    }
+
     fun setAccSleeping(sleeping: Boolean) {
         suspended = sleeping
         if (sleeping) {
