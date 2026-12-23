@@ -74,4 +74,20 @@ internal class SceneLayoutDrawable(
 
     @Deprecated("Deprecated in Android Drawable")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    override fun getConstantState(): Drawable.ConstantState =
+        LayoutState(fractions.toList(), paint.color, tintList)
+
+    private class LayoutState(
+        private val fractions: List<Int>,
+        private val color: Int,
+        private val tint: ColorStateList?
+    ) : Drawable.ConstantState() {
+        override fun newDrawable(): Drawable =
+            SceneLayoutDrawable(fractions, color).apply {
+                if (tint != null) setTintList(tint)
+            }
+
+        override fun getChangingConfigurations(): Int = 0
+    }
 }

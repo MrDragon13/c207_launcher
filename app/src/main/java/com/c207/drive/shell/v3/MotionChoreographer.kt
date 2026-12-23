@@ -6,6 +6,10 @@ import android.view.View
 import android.view.animation.PathInterpolator
 import androidx.core.view.doOnPreDraw
 
+/** Clones a drawable via its constant state, or returns null when it cannot be copied safely. */
+internal fun cloneDrawable(drawable: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable? =
+    drawable.constantState?.newDrawable()?.mutate()
+
 /**
  * 55Hz-aware semantic motion choreographer implementing docs/08_DESIGN_SYSTEM_AND_MOTION.md.
  * Eliminates abrupt pop-in/pop-out across startup, panels, capsules, sub-views, media art, and scene cards.
@@ -382,9 +386,9 @@ class MotionChoreographer {
         view.setImageDrawable(icon)
         if (icon == null || old == null || mode == MotionMode.OFF || !view.isShown) return
         val duration = if (mode == MotionMode.FULL) 160 else 80
-        fun copy(drawable: android.graphics.drawable.Drawable) =
-            drawable.constantState?.newDrawable()?.mutate() ?: drawable
-        val transition = android.graphics.drawable.TransitionDrawable(arrayOf(copy(old), copy(icon))).apply {
+        val oldClone = cloneDrawable(old) ?: return
+        val iconClone = cloneDrawable(icon) ?: return
+        val transition = android.graphics.drawable.TransitionDrawable(arrayOf(oldClone, iconClone)).apply {
             isCrossFadeEnabled = true
         }
         artworkTargets[view] = icon
@@ -512,11 +516,15 @@ class MotionChoreographer {
         if (mode == MotionMode.OFF || previous == null || view.visibility != View.VISIBLE || !view.isShown) return
         val duration = if (mode == MotionMode.FULL) totalMs.coerceIn(500L, 5000L).toInt() else 140
         artworkTargets[view] = current
-        fun copy(drawable: android.graphics.drawable.Drawable) =
-            drawable.constantState?.newDrawable()?.mutate() ?: drawable
-
         fun fade(from: android.graphics.drawable.Drawable, to: android.graphics.drawable.Drawable, ms: Int, after: () -> Unit) {
-            val transition = android.graphics.drawable.TransitionDrawable(arrayOf(copy(from), copy(to))).apply {
+            val fromClone = cloneDrawable(from)
+            val toClone = cloneDrawable(to)
+            if (fromClone == null || toClone == null) {
+                view.setImageDrawable(to)
+                after()
+                return
+            }
+            val transition = android.graphics.drawable.TransitionDrawable(arrayOf(fromClone, toClone)).apply {
                 isCrossFadeEnabled = false
             }
             view.setImageDrawable(transition)
