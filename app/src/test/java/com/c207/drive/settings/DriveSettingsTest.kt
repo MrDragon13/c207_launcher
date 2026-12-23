@@ -227,4 +227,13 @@ class DriveSettingsTest {
         assertEquals(10, SteeringThresholdSteps.next(45))
         assertEquals(10, SteeringThresholdSteps.next(99))
     }
+
+    @Test
+    fun debugHttpEnabledDefaultsOffAndRoundTrips() {
+        assertFalse(DriveSettings().debugHttpEnabled)
+        assertFalse(DriveSettingsCodec.fromJson("{}").debugHttpEnabled)
+        val enabled = DriveSettings(debugHttpEnabled = true)
+        assertEquals(enabled, DriveSettingsCodec.fromJson(DriveSettingsCodec.toJson(enabled)))
+        assertTrue(DriveSettingsCodec.toJson(enabled).contains("\"debugHttpEnabled\":true"))
+    }
 }

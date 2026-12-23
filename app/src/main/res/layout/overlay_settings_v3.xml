@@ -743,6 +743,38 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14px"
+                android:orientation="horizontal">
+
+                <Button android:tag="cockpit:quickAction|primary"
+                    android:id="@+id/btnToggleDebugHttp"
+                    android:layout_width="0dp"
+                    android:layout_height="82px"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_tile_oem"
+                    android:focusable="true"
+                    android:text="Debug HTTP: OFF"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+
+                <TextView android:tag="cockpit:|secondary"
+                    android:id="@+id/tvDebugHttpHint"
+                    android:layout_width="0dp"
+                    android:layout_height="82px"
+                    android:layout_marginStart="14px"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:paddingStart="12px"
+                    android:paddingEnd="12px"
+                    android:text="adb forward tcp:8765 tcp:8765"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
             <TextView android:tag="cockpit:|secondary"
                 android:id="@+id/tvSettingsTopBarHeight"
                 android:layout_width="match_parent"

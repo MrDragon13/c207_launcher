@@ -86,6 +86,9 @@ import com.c207.drive.shell.v3.ShellPanel
 import com.c207.drive.shell.v3.ShellStateV3
 import com.c207.drive.shell.v3.TransactionPhase
 import com.c207.drive.shell.v3.VisibilityHysteresis
+import com.c207.drive.system.DebugHttpServer
+import com.c207.drive.system.DebugRecorder
+import com.c207.drive.system.DebugSnapshotFormatter
 import com.c207.drive.system.DiagnosticsExporter
 import com.c207.drive.system.SensorProbe
 import com.c207.drive.system.SettingsBackup
@@ -409,6 +412,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDiagnosticEvents: TextView
     private lateinit var tvDiagnosticsInfo: TextView
     private var lastDiagReport: java.io.File? = null
+    private var debugHttpServer: DebugHttpServer? = null
+    private var debugRecorder: DebugRecorder? = null
 
     // Quick Controls Views
     private lateinit var btnToggleStartup: Button
@@ -420,6 +425,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleWindowHost: Button
     private lateinit var btnToggleVdDpi: Button
     private lateinit var btnToggleWifiAdbAuto: Button
+    private lateinit var btnToggleDebugHttp: Button
+    private lateinit var btnToggleDebugRecord: Button
     private lateinit var btnToggleWifiAdb: Button
     private lateinit var btnRestartZoneApp: Button
     private lateinit var tvSettingsTopBarHeight: TextView
@@ -682,6 +689,7 @@ class MainActivity : AppCompatActivity() {
         if (settings.wifiAdbAutoStart) {
             Thread { WifiAdbController.enableTcp5555() }.start()
         }
+        syncDebugTools()
         window.decorView.post { if (!isDestroyed && ::musicAutostart.isInitialized) musicAutostart.onLauncherReady() }
     }
 
@@ -985,6 +993,8 @@ class MainActivity : AppCompatActivity() {
             eventBridge.notifyThirdPartyMediaActive(false)
         }
         if (::dockSelectionIndicator.isInitialized) dockSelectionIndicator.release()
+        stopDebugHttp()
+        stopDebugRecorder()
         super.onDestroy()
         snapBackHandler.removeCallbacksAndMessages(null)
         if (::musicAutostart.isInitialized) musicAutostart.cancel()
@@ -1197,6 +1207,8 @@ class MainActivity : AppCompatActivity() {
         btnToggleWindowHost = findViewById(R.id.btnToggleWindowHost)
         btnToggleVdDpi = findViewById(R.id.btnToggleVdDpi)
         btnToggleWifiAdbAuto = findViewById(R.id.btnToggleWifiAdbAuto)
+        btnToggleDebugHttp = findViewById(R.id.btnToggleDebugHttp)
+        btnToggleDebugRecord = findViewById(R.id.btnToggleDebugRecord)
         btnToggleWifiAdb = findViewById(R.id.btnToggleWifiAdb)
         btnRestartZoneApp = findViewById(R.id.btnRestartZoneApp)
         tvSettingsTopBarHeight = findViewById(R.id.tvSettingsTopBarHeight)
@@ -1910,6 +1922,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }.start()
         }
+        btnToggleDebugRecord.setOnClickListener {
+            if (debugRecorder?.isRunning() == true) stopDebugRecorder() else startDebugRecorder()
+            updateDebugButtons()
+            updateDiagnosticsView()
+        }
         findViewById<View>(R.id.btnOpenWireGuard)?.setOnClickListener {
             val launch = packageManager.getLaunchIntentForPackage("com.wireguard.android")
             if (launch != null) {
@@ -2489,6 +2506,13 @@ class MainActivity : AppCompatActivity() {
             settings = settings.copy(wifiAdbAutoStart = next)
             settingsStore.save(settings)
             applyThemeAndLabels()
+        }
+        btnToggleDebugHttp.setOnClickListener {
+            val next = !settings.debugHttpEnabled
+            settings = settings.copy(debugHttpEnabled = next)
+            settingsStore.save(settings)
+            syncDebugTools()
+            updateDiagnosticsView()
         }
         findViewById<Button>(R.id.btnSyncCarTime).setOnClickListener { button ->
             button.isEnabled = false
@@ -4212,6 +4236,7 @@ class MainActivity : AppCompatActivity() {
         btnToggleVdDpi.text = "VD DPI: ${settings.vdDpi}"
         btnToggleWifiAdbAuto.text = if (settings.wifiAdbAutoStart) "Авто Wi-Fi ADB: вкл" else "Авто Wi-Fi ADB: выкл"
         btnToggleAccRestore.text = if (settings.autoRestoreAfterAcc) "После ACC: восстановить" else "После ACC: не трогать"
+        updateDebugButtons()
         updateWifiAdbLabel()
         btnToggleSpeedSource.text = when (settings.speedSource) {
             SpeedSource.AUTO_CAN_GPS -> "Скорость: CAN + GPS"
@@ -5280,6 +5305,85 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun debugStatusLine(): String {
+        val server = debugHttpServer
+        val recorder = debugRecorder
+        val serverState = if (server?.isRunning() == true) "ON :${server.listeningPort()}" else "OFF"
+        val recState = if (recorder?.isRunning() == true) "ON (${recorder.currentFile()?.name ?: "-"})" else "OFF"
+        val hint = if (settings.debugHttpEnabled) "adb forward tcp:8765 tcp:8765" else "adb forward tcp:8765 tcp:8765 (disabled)"
+        return "Debug HTTP: $serverState | REC: $recState | $hint"
+    }
+
+    private fun startDebugRecorder() {
+        if (debugRecorder?.isRunning() == true) return
+        val dir = java.io.File(getExternalFilesDir(null) ?: filesDir, "debug")
+        val recorder = DebugRecorder(dir = dir)
+        recorder.start()
+        debugRecorder = recorder
+    }
+
+    private fun stopDebugRecorder() {
+        debugRecorder?.stop()
+        debugRecorder = null
+    }
+
+    private fun buildDebugSnapshotJson(): String {
+        val state = latestVehicleState
+        val payload = DebugSnapshotFormatter.format(state, emptyList(), android.os.SystemClock.elapsedRealtime())
+        // Include small runtime status without breaking the formatter's state payload.
+        return try {
+            val root = org.json.JSONObject(payload)
+            val dbg = org.json.JSONObject()
+            dbg.put("httpEnabled", settings.debugHttpEnabled)
+            dbg.put("httpRunning", debugHttpServer?.isRunning() == true)
+            dbg.put("recording", debugRecorder?.isRunning() == true)
+            dbg.put("recordFile", debugRecorder?.currentFile()?.name ?: org.json.JSONObject.NULL)
+            root.put("debug", dbg)
+            root.toString()
+        } catch (_: Exception) {
+            payload
+        }
+    }
+
+    private fun startDebugHttpIfEnabled() {
+        if (!settings.debugHttpEnabled) {
+            stopDebugHttp()
+            return
+        }
+        if (debugHttpServer?.isRunning() == true) return
+        val server = DebugHttpServer(
+            port = 8765,
+            bindHost = "127.0.0.1",
+            snapshot = { buildDebugSnapshotJson() }
+        )
+        try {
+            server.start()
+            debugHttpServer = server
+        } catch (_: Exception) {
+            debugHttpServer = null
+        }
+    }
+
+    private fun stopDebugHttp() {
+        debugHttpServer?.stop()
+        debugHttpServer = null
+    }
+
+    private fun syncDebugTools() {
+        startDebugHttpIfEnabled()
+        updateDebugButtons()
+    }
+
+    private fun updateDebugButtons() {
+        if (::btnToggleDebugHttp.isInitialized) {
+            btnToggleDebugHttp.text = if (settings.debugHttpEnabled) "Debug HTTP: ON" else "Debug HTTP: OFF"
+        }
+        if (::btnToggleDebugRecord.isInitialized) {
+            val recOn = debugRecorder?.isRunning() == true
+            btnToggleDebugRecord.text = if (recOn) "REC: ON" else "REC: OFF"
+        }
+    }
+
     private fun updateDiagnosticsView() {
         if (cockpitStore.state.activePanel != ShellPanel.DIAGNOSTICS) return
         val nowMs = android.os.SystemClock.elapsedRealtime()
@@ -5302,6 +5406,7 @@ class MainActivity : AppCompatActivity() {
         val rangeStatus = VehicleStatus.from(latestVehicleState, android.os.SystemClock.elapsedRealtime())
         val diagText = buildString {
             appendLine("UID: ${Process.myUid()} | Host: ${settings.windowHostMode} (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbProbe)} | NL: ${mediaController.isListenerGranted()}")
+            appendLine(debugStatusLine())
             appendLine(iEventServiceBridge.summaryStatus())
             appendLine("Gear: " + latestVehicleState.gearLabel.value + " [" + latestVehicleState.gearLabel.quality + "] | belt: " + latestVehicleState.seatbeltAlert.value + " [" + latestVehicleState.seatbeltAlert.quality + "] | light: " + latestVehicleState.lights.value)
             appendLine("Range km: " + latestVehicleState.rangeKm.value + " | est=" + rangeStatus.rangeKmIsEstimate +

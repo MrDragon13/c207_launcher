@@ -96,6 +96,27 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun exportAndStrictImportPreserveDebugHttpEnabledAndRejectNonBoolean() {
+        val onFile = File.createTempFile("c207_debug_on", ".json").apply { deleteOnExit() }
+        val onJson = SettingsBackup.exportToFile(DriveSettings(debugHttpEnabled = true), onFile)
+            .getOrThrow().readText(Charsets.UTF_8)
+        assertTrue(onJson.contains("\"debugHttpEnabled\":true"))
+        assertTrue(SettingsBackup.importStrictFromJson(onJson).getOrThrow().debugHttpEnabled)
+
+        val offFile = File.createTempFile("c207_debug_off", ".json").apply { deleteOnExit() }
+        val offJson = SettingsBackup.exportToFile(DriveSettings(debugHttpEnabled = false), offFile)
+            .getOrThrow().readText(Charsets.UTF_8)
+        assertFalse(SettingsBackup.importStrictFromJson(offJson).getOrThrow().debugHttpEnabled)
+
+        assertTrue(
+            SettingsBackup.importStrictFromJson(onJson.replace("\"debugHttpEnabled\":true", "\"debugHttpEnabled\":\"yes\""))
+                .isFailure
+        )
+        // Old backups without the key fall back to default (off).
+        assertFalse(SettingsBackup.importStrictFromJson(onJson.replace(",\"debugHttpEnabled\":true", "")).getOrThrow().debugHttpEnabled)
+    }
+
+    @Test
     fun `a missing windowSmartLogic key uses the supplied fallback, not the default`() {
         val json = """{"schemaVersion":4,"vdDpi":300}"""
         val parsed = SettingsBackup.importStrictFromJson(json, DriveSettings(windowSmartLogic = false)).getOrThrow()

@@ -310,7 +310,8 @@ object SettingsBackup {
                 require(ms in 500..5000) { "artworkTransitionMs вне диапазона (500..5000): $ms" }
             } ?: fallback.artworkTransitionMs,
             showSteeringArtwork = reqBool("showSteeringArtwork") ?: fallback.showSteeringArtwork,
-            windowSmartLogic = reqBool("windowSmartLogic") ?: fallback.windowSmartLogic
+            windowSmartLogic = reqBool("windowSmartLogic") ?: fallback.windowSmartLogic,
+            debugHttpEnabled = reqBool("debugHttpEnabled") ?: fallback.debugHttpEnabled
         ).also {
             // Still touch explicit wifiAdbAutoStart key so wrong type like "true" is rejected.
             reqBool("wifiAdbAutoStart")
