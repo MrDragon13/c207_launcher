@@ -42,15 +42,14 @@ class VehicleStateRepository(
         const val INTERIOR_LIGHT_OFF_HOLD_MS = 1_000L
         const val STOP_LIGHTS_DEBOUNCE_MS = 250L
         const val BRAKE_FAST_FALLBACK_MS = 2_000L
+        const val WINDOW_OPEN_MIN_POSITION = 0x50
     }
 
     private var canSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("zxw_can_speed")
     private var gpsSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("gps")
     private var state: VehicleState = VehicleState()
     private val turnSignalFreshness = SourceFreshness(TURN_SIGNAL_SOURCE_FRESH_MS)
-    // Last 0x010d driver-side aggregate (front OR rear window open); the rear
-    // window state is derived from it plus the driver-front signal.
-    private var driverSideAggregateOpen: Boolean? = null
+    private var windowSmartLogic = true
     // Multiplexed 0x0204 VIN assembler; only the masked identity leaves it.
     private val vinAccumulator = VinAccumulator(OwnerHistorySeed.VIN_SHA256)
     private var coolantEma: Double? = null
@@ -136,7 +135,6 @@ class VehicleStateRepository(
     fun resetVehicleReadings() {
         canSpeed = VehicleSignal.unavailable("zxw_can_speed")
         gpsSpeed = VehicleSignal.unavailable("gps")
-        driverSideAggregateOpen = null
         turnSignalFreshness.reset()
         coolantEma = null
         coolantEmaAtMs = 0L
@@ -172,6 +170,13 @@ class VehicleStateRepository(
         speedSource = source
         return recomputeSpeed()
     }
+
+    fun updateWindowSmartLogic(enabled: Boolean) {
+        windowSmartLogic = enabled
+    }
+
+    private fun resolveWindowOpen(position: Int?, legacyOpen: Boolean, frameValid: Boolean): Boolean? =
+        if (!frameValid) null else if (windowSmartLogic) position != null && position >= WINDOW_OPEN_MIN_POSITION else legacyOpen
 
     fun onCanSpeed(rawSpeed: Int): VehicleState {
         val valid = BroadcastSanitizer.sanitizeSpeed(rawSpeed) ?: return currentState()
@@ -274,7 +279,16 @@ class VehicleStateRepository(
             }
             is RawCanC207Decoder.Reading.DoorSummary -> {
                 reading.lockCommand?.let { applyCentralLock(it, tag, canId, now) }
-                state
+                val open = resolveWindowOpen(
+                    reading.driverFrontWindowPosition,
+                    reading.driverFrontWindowLegacyOpen,
+                    reading.driverFrontWindowFrameValid
+                )
+                if (open != null) {
+                    state.copy(windowDriverFront = applyIfNotValid(state.windowDriverFront, open, verified = true))
+                } else {
+                    state
+                }
             }
             is RawCanC207Decoder.Reading.CentralLockPulse -> {
                 applyCentralLock(reading.command, tag, canId, now)
@@ -323,19 +337,20 @@ class VehicleStateRepository(
                     )
                 )
             }
-            is RawCanC207Decoder.Reading.PassengerFrontWindow -> state.copy(
-                windowPassengerFront = applyIfNotValid(state.windowPassengerFront, reading.open, verified = true)
-            )
-            is RawCanC207Decoder.Reading.PassengerRearWindow -> state.copy(
-                windowPassengerRear = applyIfNotValid(state.windowPassengerRear, reading.open, verified = true)
-            )
-            is RawCanC207Decoder.Reading.DriverWindowAndMirrors -> state.copy(
-                mirrorsFolded = applyIfNotValid(state.mirrorsFolded, reading.mirrorsFolded, verified = true)
-            )
-            is RawCanC207Decoder.Reading.DriverSideWindowAggregate -> {
-                driverSideAggregateOpen = reading.open
-                state
+            is RawCanC207Decoder.Reading.WindowPosition -> {
+                val open = resolveWindowOpen(reading.position, reading.legacyOpen, reading.frameValid)
+                if (open == null) {
+                    state
+                } else when (canId) {
+                    0x0004 -> state.copy(windowPassengerFront = applyIfNotValid(state.windowPassengerFront, open, verified = true))
+                    0x010d -> state.copy(windowDriverRear = applyIfNotValid(state.windowDriverRear, open, verified = true))
+                    0x010e -> state.copy(windowPassengerRear = applyIfNotValid(state.windowPassengerRear, open, verified = true))
+                    else -> state
+                }
             }
+            is RawCanC207Decoder.Reading.MirrorsFolded -> state.copy(
+                mirrorsFolded = applyIfNotValid(state.mirrorsFolded, reading.folded, verified = true)
+            )
             is RawCanC207Decoder.Reading.InteriorLight -> {
                 val doorOpen = (state.doorDriver.isUsable() && state.doorDriver.value == true) ||
                     (state.doorPassenger.isUsable() && state.doorPassenger.value == true)
@@ -462,42 +477,6 @@ class VehicleStateRepository(
                         vinMatchesHistory = VehicleSignal.valid(obs.matchesHistory, tag, now, RawCanC207Decoder.DECODER_VERSION)
                     )
                 } ?: state
-        }
-        // Driver front window comes from two frames (0x0002.b3, 0x03d1); the
-        // driver rear window has no dedicated bit and is derived: rear open
-        // = 0x010d aggregate open while the front window is closed.
-        val frontFromReading: Boolean? = when (reading) {
-            is RawCanC207Decoder.Reading.DoorSummary -> reading.driverFrontWindowOpen
-            is RawCanC207Decoder.Reading.DriverWindowAndMirrors -> reading.driverFrontOpen
-            else -> null
-        }
-        fun derivedBool(old: VehicleSignal<Boolean>, value: Boolean, source: String): VehicleSignal<Boolean> =
-            if (old.value == value && old.source == source && old.quality == SignalQuality.VALID) old
-            else VehicleSignal(value, SignalQuality.VALID, source, now, RawCanC207Decoder.DECODER_VERSION)
-        if (frontFromReading != null) {
-            state = state.copy(
-                windowDriverFront = derivedBool(state.windowDriverFront, frontFromReading, "c207_0x03d1_0x0002_window")
-            )
-        }
-        if (reading is RawCanC207Decoder.Reading.DoorSummary ||
-            reading is RawCanC207Decoder.Reading.DriverWindowAndMirrors ||
-            reading is RawCanC207Decoder.Reading.DriverSideWindowAggregate
-        ) {
-            val aggregate = driverSideAggregateOpen
-            val front = state.windowDriverFront.value.takeIf { state.windowDriverFront.isUsable() }
-            if (aggregate != null && front != null) {
-                // aggregate=false confirms both closed; aggregate=true with front closed
-                // confirms rear open; with front open the rear state is ambiguous (unknown).
-                val rear: Boolean? = when {
-                    !aggregate -> false
-                    !front -> true
-                    else -> null
-                }
-                state = state.copy(
-                    windowDriverRear = if (rear == null) VehicleSignal.unavailable("c207_0x010d_derived_window")
-                    else derivedBool(state.windowDriverRear, rear, "c207_0x010d_derived_window")
-                )
-            }
         }
         updateBrakeLightsOnly(now)
         return state

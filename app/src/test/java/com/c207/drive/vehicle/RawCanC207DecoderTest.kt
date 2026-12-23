@@ -278,38 +278,41 @@ class RawCanC207DecoderTest {
 
     @Test
     fun decodesWindowsMirrorsWipersInteriorLightPdcAndSunroof() {
-        // Passenger front window 0x004: b2 & 0x40 = closed (c0) vs open (80)
+        // Passenger front window 0x004: closed c0 00 vs open 80 76 (position 118)
         assertFalse((RawCanC207Decoder.decode(0x004, bytes(0x01, 0x00, 0xc0, 0x00, 0x0f))
-            as RawCanC207Decoder.Reading.PassengerFrontWindow).open)
+            as RawCanC207Decoder.Reading.WindowPosition).legacyOpen)
         assertTrue((RawCanC207Decoder.decode(0x004, bytes(0x01, 0x00, 0x80, 0x76, 0x0f))
-            as RawCanC207Decoder.Reading.PassengerFrontWindow).open)
-        // Passenger rear window 0x010e: b1 & 0x20 = open (a1/a2 vs 80/8f)
+            as RawCanC207Decoder.Reading.WindowPosition).legacyOpen)
+        assertEquals(118, (RawCanC207Decoder.decode(0x004, bytes(0x01, 0x00, 0x80, 0x76, 0x0f))
+            as RawCanC207Decoder.Reading.WindowPosition).position)
+        // Passenger rear window 0x010e: closed 80 00 vs open a1 54 / a2 0e
         assertFalse((RawCanC207Decoder.decode(0x010e, bytes(0x00, 0x80, 0x00, 0x00))
-            as RawCanC207Decoder.Reading.PassengerRearWindow).open)
+            as RawCanC207Decoder.Reading.WindowPosition).legacyOpen)
         assertTrue((RawCanC207Decoder.decode(0x010e, bytes(0x00, 0xa1, 0x54, 0x00))
-            as RawCanC207Decoder.Reading.PassengerRearWindow).open)
-        assertTrue((RawCanC207Decoder.decode(0x010e, bytes(0x00, 0xa2, 0x0e, 0x00))
-            as RawCanC207Decoder.Reading.PassengerRearWindow).open)
-        // Driver-side aggregate 0x010d: b1 & 0x20 = open (a0/a1 vs c0/80)
+            as RawCanC207Decoder.Reading.WindowPosition).legacyOpen)
+        assertEquals(340, (RawCanC207Decoder.decode(0x010e, bytes(0x00, 0xa1, 0x54, 0x00))
+            as RawCanC207Decoder.Reading.WindowPosition).position)
+        assertEquals(526, (RawCanC207Decoder.decode(0x010e, bytes(0x00, 0xa2, 0x0e, 0x00))
+            as RawCanC207Decoder.Reading.WindowPosition).position)
+        // Driver rear window 0x010d: closed c0 00 vs open a0 e1 (position 225)
         assertFalse((RawCanC207Decoder.decode(0x010d, bytes(0x00, 0xc0, 0x00, 0x02))
-            as RawCanC207Decoder.Reading.DriverSideWindowAggregate).open)
+            as RawCanC207Decoder.Reading.WindowPosition).legacyOpen)
         assertTrue((RawCanC207Decoder.decode(0x010d, bytes(0x00, 0xa0, 0xe1, 0x00))
-            as RawCanC207Decoder.Reading.DriverSideWindowAggregate).open)
-        // Driver front + mirrors 0x03d1
+            as RawCanC207Decoder.Reading.WindowPosition).legacyOpen)
+        assertEquals(225, (RawCanC207Decoder.decode(0x010d, bytes(0x00, 0xa0, 0xe1, 0x00))
+            as RawCanC207Decoder.Reading.WindowPosition).position)
+        // Mirrors in 0x03d1
         val drvClosed = RawCanC207Decoder.decode(0x03d1, bytes(0xc9, 0x08, 0x00, 0x00))
-            as RawCanC207Decoder.Reading.DriverWindowAndMirrors
-        assertFalse(drvClosed.driverFrontOpen); assertFalse(drvClosed.mirrorsFolded)
+            as RawCanC207Decoder.Reading.MirrorsFolded
+        assertFalse(drvClosed.folded)
         val drvFolded = RawCanC207Decoder.decode(0x03d1, bytes(0xc9, 0x04, 0x00, 0x00))
-            as RawCanC207Decoder.Reading.DriverWindowAndMirrors
-        assertTrue(drvFolded.mirrorsFolded)
-        val drvOpen = RawCanC207Decoder.decode(0x03d1, bytes(0xc1, 0x0b, 0x00, 0x00))
-            as RawCanC207Decoder.Reading.DriverWindowAndMirrors
-        assertTrue(drvOpen.driverFrontOpen)
-        // 0x002 driver front position (b3 > 1 = open/partial)
+            as RawCanC207Decoder.Reading.MirrorsFolded
+        assertTrue(drvFolded.folded)
+        // 0x002 driver front legacy flag (b3 > 1) and position
         assertTrue((RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x80, 0x77, 0x0f))
-            as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowOpen == true)
+            as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowLegacyOpen)
         assertFalse((RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x80, 0x01, 0x0f))
-            as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowOpen == true)
+            as RawCanC207Decoder.Reading.DoorSummary).driverFrontWindowLegacyOpen)
         // Interior light 0x031f: b7 >= 0x08 = bright/lit, low PWM pulses are not "on"
         val interiorOn = RawCanC207Decoder.decode(0x031f, bytes(0x2e, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x0e))
             as RawCanC207Decoder.Reading.InteriorLight
@@ -354,6 +357,42 @@ class RawCanC207DecoderTest {
         assertTrue(lightsAhb.autoHighBeam)
     }
 
+    @Test fun decodesWindowPositionsAndMirrors() {
+        fun pos(id: Int, vararg v: Int) = RawCanC207Decoder.decode(id, bytes(*v)) as RawCanC207Decoder.Reading.WindowPosition
+        val d47 = RawCanC207Decoder.decode(0x002, bytes(0x02, 0x80, 0xa0, 0x2f, 0x4f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertEquals(47, d47.driverFrontWindowPosition)
+        assertTrue(d47.driverFrontWindowFrameValid)
+        assertTrue(d47.driverFrontWindowLegacyOpen)
+        val d323 = RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x81, 0x43, 0x4f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertEquals(323, d323.driverFrontWindowPosition)
+        val d238 = RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x80, 0xee, 0x0f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertEquals(238, d238.driverFrontWindowPosition)
+        val dSent = RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0x8f, 0xfc, 0x4f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertNull(dSent.driverFrontWindowPosition)
+        assertFalse(dSent.driverFrontWindowFrameValid)
+
+        assertEquals(0, pos(0x004, 0x01, 0x00, 0xc0, 0x00, 0x0f).position)
+        assertFalse(pos(0x004, 0x01, 0x00, 0xc0, 0x00, 0x0f).legacyOpen)
+        assertEquals(46, pos(0x004, 0x02, 0x00, 0xa0, 0x2e, 0x4f).position)
+        assertTrue(pos(0x004, 0x02, 0x00, 0xa0, 0x2e, 0x4f).legacyOpen)
+        assertEquals(380, pos(0x004, 0x01, 0x00, 0x81, 0x7c, 0x4f).position)
+        assertFalse(pos(0x004, 0x01, 0x00, 0x8f, 0xfc, 0x4f).frameValid)
+
+        assertEquals(0, pos(0x010d, 0x00, 0xc0, 0x00, 0x42).position)
+        assertEquals(61, pos(0x010d, 0x00, 0xa0, 0x3d, 0x40).position)
+        assertEquals(60, pos(0x010d, 0x00, 0xa0, 0x3c, 0x40).position)
+        assertEquals(468, pos(0x010d, 0x00, 0xa1, 0xd4, 0x40).position)
+        assertFalse(pos(0x010d, 0x00, 0x8f, 0xff, 0x40).frameValid)
+        assertEquals(63, pos(0x010e, 0x00, 0xa0, 0x3f, 0x40).position)
+        assertEquals(517, pos(0x010e, 0x00, 0xa2, 0x05, 0x40).position)
+        assertFalse(pos(0x010e, 0x00, 0x8f, 0xff, 0x40).frameValid)
+
+        val mirrors = RawCanC207Decoder.decode(0x03d1, bytes(0xc9, 0x08, 0x00, 0x00)) as RawCanC207Decoder.Reading.MirrorsFolded
+        assertFalse(mirrors.folded)
+        val folded = RawCanC207Decoder.decode(0x03d1, bytes(0xc9, 0x04, 0x00, 0x00)) as RawCanC207Decoder.Reading.MirrorsFolded
+        assertTrue(folded.folded)
+    }
+
     @Test fun decodesCentralLockPulsesFrom012dAnd0002() {
         assertEquals(
             RawCanC207Decoder.CentralLockCommand.LOCK,
@@ -381,20 +420,18 @@ class RawCanC207DecoderTest {
     }
 
     @Test
-    fun driverRearWindowDerivedFromAggregateAndFront() {
+    fun driverRearWindowFromDirectPosition() {
         val repo = VehicleStateRepository(clockMs = { 7000L })
-        // Front closed, aggregate open -> rear open
-        repo.onRawCanFrame(0x03d1, bytes(0xc9, 0x08, 0x00, 0x00))
+        // Front closed via 0x002 position 0; rear open directly via 0x010d position 225.
+        repo.onRawCanFrame(0x002, bytes(0x01, 0x80, 0xc0, 0x00, 0x0f))
         var state = repo.onRawCanFrame(0x010d, bytes(0x00, 0xa0, 0xe1, 0x00))
         assertEquals(false, state.windowDriverFront.value)
         assertEquals(true, state.windowDriverRear.value)
-        // Front opens (aggregate still open) -> rear is ambiguous, must be unknown (not false)
-        state = repo.onRawCanFrame(0x03d1, bytes(0xc1, 0x0b, 0x00, 0x00))
+        // Front opens via 0x002 position 323; rear stays independently known.
+        state = repo.onRawCanFrame(0x002, bytes(0x01, 0x80, 0x81, 0x43, 0x4f))
         assertEquals(true, state.windowDriverFront.value)
-        assertNull(state.windowDriverRear.value)
-        assertEquals(SignalQuality.UNAVAILABLE, state.windowDriverRear.quality)
-        assertNull(VehicleStatus.from(state, 7000L).windowDriverRearOpen)
-        // Aggregate closes -> both closed
+        assertEquals(true, state.windowDriverRear.value)
+        // Rear closes directly; front is untouched.
         state = repo.onRawCanFrame(0x010d, bytes(0x00, 0xc0, 0x00, 0x02))
         assertEquals(true, state.windowDriverFront.value)
         assertEquals(false, state.windowDriverRear.value)

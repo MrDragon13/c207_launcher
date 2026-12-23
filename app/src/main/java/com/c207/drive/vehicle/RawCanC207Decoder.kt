@@ -24,23 +24,23 @@ object RawCanC207Decoder {
         /** 0x001 (CAN1/CAN2): b0 = 0xCF off, 0xC2 acc, 0xCC ignition on, 0x07/0xC4/0xC5 crank; b1 bit 1 (0x02) = brake pedal pressed. */
         data class Ignition(val state: IgnitionState, val brakePedalPressed: Boolean? = null) : Reading
 
-        /** 0x002 (CAN1): b0 bit1 = any door open, bit5 (0x20) = lock pulse, bit4 (0x10) = unlock pulse; b3 = driver front window position (legacy). */
-        data class DoorSummary(val anyOpen: Boolean, val driverFrontWindowOpen: Boolean? = null, val lockCommand: CentralLockCommand? = null) : Reading
+        /** 0x002 (CAN1): b0 bit1 = any door open, bit5 = lock pulse, bit4 = unlock pulse; window position from b2/b3 (0x8F = service frame). */
+        data class DoorSummary(
+            val anyOpen: Boolean,
+            val lockCommand: CentralLockCommand? = null,
+            val driverFrontWindowPosition: Int? = null,
+            val driverFrontWindowLegacyOpen: Boolean = false,
+            val driverFrontWindowFrameValid: Boolean = true
+        ) : Reading
 
         /** 0x012d (CAN1): b2=0x20/b3=0xAA-or-00 = lock pulse, b2=0x50/b3=0x55-or-00 = unlock pulse. */
         data class CentralLockPulse(val command: CentralLockCommand) : Reading
 
-        /** 0x004 (CAN1): b2 bit 6 (0x40) set = passenger front window closed; clear = open (`80 76` vs `c0 00`). */
-        data class PassengerFrontWindow(val open: Boolean) : Reading
+        /** Window position frames 0x0004 / 0x010d / 0x010e: position = ((high & 0x03) << 8) | low; high == 0x8F is a service frame. */
+        data class WindowPosition(val position: Int?, val legacyOpen: Boolean, val frameValid: Boolean) : Reading
 
-        /** 0x03d1 (CAN1): b0 bit 3 (0x08) set = driver front closed; b1 low nibble `0x04` folded / `0x08` unfolded mirrors. */
-        data class DriverWindowAndMirrors(val driverFrontOpen: Boolean, val mirrorsFolded: Boolean) : Reading
-
-        /** 0x010d (CAN1): b1 bit 5 (0x20) set = a driver-side window (front or rear) is open (`0xa0`/`0xa1`). */
-        data class DriverSideWindowAggregate(val open: Boolean) : Reading
-
-        /** 0x010e (CAN1): b1 bit 5 (0x20) set = passenger rear window open (`a1`/`a2` vs `80`/`8f`). */
-        data class PassengerRearWindow(val open: Boolean) : Reading
+        /** 0x03d1 (CAN1): mirrors only; b1 & 0x0C == 0x04 means folded. */
+        data class MirrorsFolded(val folded: Boolean) : Reading
 
         /**
          * 0x031f (CAN1, ~8 Hz): b7 = interior dome light brightness level 0..0x1f
@@ -239,14 +239,17 @@ object RawCanC207Decoder {
 
             0x002 -> {
                 val flags = b(0)
+                val frameValid = data.size >= 4 && b(2) != 0x8F
                 Reading.DoorSummary(
                     anyOpen = (flags and 0x02) != 0,
-                    driverFrontWindowOpen = if (data.size >= 4) b(3) > 1 else null,
                     lockCommand = when {
                         (flags and 0x20) != 0 -> CentralLockCommand.LOCK
                         (flags and 0x10) != 0 -> CentralLockCommand.UNLOCK
                         else -> null
-                    }
+                    },
+                    driverFrontWindowPosition = if (frameValid) ((b(2) and 0x03) shl 8) or b(3) else null,
+                    driverFrontWindowLegacyOpen = data.size >= 4 && b(3) > 1,
+                    driverFrontWindowFrameValid = frameValid
                 )
             }
 
@@ -259,23 +262,35 @@ object RawCanC207Decoder {
                 command?.let { Reading.CentralLockPulse(it) }
             } else null
 
-            0x004 -> if (data.size >= 3) {
-                Reading.PassengerFrontWindow(open = (b(2) and 0x40) == 0)
+            0x004 -> if (data.size >= 4) {
+                val valid = b(2) != 0x8F
+                Reading.WindowPosition(
+                    position = if (valid) ((b(2) and 0x03) shl 8) or b(3) else null,
+                    legacyOpen = (b(2) and 0x40) == 0,
+                    frameValid = valid
+                )
             } else null
 
-            0x010d -> if (data.size >= 2) {
-                Reading.DriverSideWindowAggregate(open = (b(1) and 0x20) != 0)
+            0x010d -> if (data.size >= 3) {
+                val valid = b(1) != 0x8F
+                Reading.WindowPosition(
+                    position = if (valid) ((b(1) and 0x03) shl 8) or b(2) else null,
+                    legacyOpen = (b(1) and 0x20) != 0,
+                    frameValid = valid
+                )
             } else null
 
-            0x010e -> if (data.size >= 2) {
-                Reading.PassengerRearWindow(open = (b(1) and 0x20) != 0)
+            0x010e -> if (data.size >= 3) {
+                val valid = b(1) != 0x8F
+                Reading.WindowPosition(
+                    position = if (valid) ((b(1) and 0x03) shl 8) or b(2) else null,
+                    legacyOpen = (b(1) and 0x20) != 0,
+                    frameValid = valid
+                )
             } else null
 
             0x03d1 -> if (data.size >= 2) {
-                Reading.DriverWindowAndMirrors(
-                    driverFrontOpen = (b(0) and 0x08) == 0,
-                    mirrorsFolded = (b(1) and 0x0C) == 0x04
-                )
+                Reading.MirrorsFolded(folded = (b(1) and 0x0C) == 0x04)
             } else null
 
             0x031f -> if (data.size >= 8) {

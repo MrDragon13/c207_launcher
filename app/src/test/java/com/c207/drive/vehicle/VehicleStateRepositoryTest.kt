@@ -266,6 +266,65 @@ class VehicleStateRepositoryTest {
         assertEquals(89, other.currentState().oilTempC.value)
     }
 
+    @Test fun `smart windows ignore short drop and sentinel but show real openings`() {
+        fun b(vararg v: Int) = v.map { it.toByte() }.toByteArray()
+        val repo = VehicleStateRepository { 1_000L }
+        // Short drops (doors): all four closed in smart mode.
+        repo.onRawCanFrame(0x002, b(0x02, 0x80, 0xa0, 0x2f, 0x4f))
+        repo.onRawCanFrame(0x004, b(0x02, 0x00, 0xa0, 0x2e, 0x4f))
+        repo.onRawCanFrame(0x010d, b(0x00, 0xa0, 0x3d, 0x40))
+        repo.onRawCanFrame(0x010e, b(0x00, 0xa0, 0x3f, 0x40))
+        var st = repo.currentState()
+        assertEquals(false, st.windowDriverFront.value)
+        assertEquals(false, st.windowPassengerFront.value)
+        assertEquals(false, st.windowDriverRear.value)
+        assertEquals(false, st.windowPassengerRear.value)
+        // Real openings.
+        repo.onRawCanFrame(0x002, b(0x01, 0x80, 0x81, 0x43, 0x4f))
+        repo.onRawCanFrame(0x004, b(0x01, 0x00, 0x81, 0x7c, 0x4f))
+        repo.onRawCanFrame(0x010d, b(0x00, 0xa1, 0xd4, 0x40))
+        repo.onRawCanFrame(0x010e, b(0x00, 0xa2, 0x05, 0x40))
+        st = repo.currentState()
+        assertEquals(true, st.windowDriverFront.value)
+        assertEquals(true, st.windowPassengerFront.value)
+        assertEquals(true, st.windowDriverRear.value)
+        assertEquals(true, st.windowPassengerRear.value)
+        // Sentinel frames must not change state.
+        repo.onRawCanFrame(0x002, b(0x01, 0x80, 0x8f, 0xfc, 0x4f))
+        repo.onRawCanFrame(0x010d, b(0x00, 0x8f, 0xff, 0x40))
+        st = repo.currentState()
+        assertEquals(true, st.windowDriverFront.value)
+        assertEquals(true, st.windowDriverRear.value)
+        // Closed baselines close again.
+        repo.onRawCanFrame(0x002, b(0x01, 0x80, 0xc0, 0x00, 0x0f))
+        repo.onRawCanFrame(0x004, b(0x01, 0x00, 0xc0, 0x00, 0x0f))
+        repo.onRawCanFrame(0x010d, b(0x00, 0xc0, 0x00, 0x42))
+        repo.onRawCanFrame(0x010e, b(0x00, 0xc0, 0x00, 0x42))
+        st = repo.currentState()
+        assertEquals(false, st.windowDriverFront.value)
+        assertEquals(false, st.windowPassengerFront.value)
+        assertEquals(false, st.windowDriverRear.value)
+        assertEquals(false, st.windowPassengerRear.value)
+        // Legacy mode: any movement counts as open.
+        repo.updateWindowSmartLogic(false)
+        repo.onRawCanFrame(0x002, b(0x02, 0x80, 0xa0, 0x2f, 0x4f))
+        repo.onRawCanFrame(0x004, b(0x02, 0x00, 0xa0, 0x2e, 0x4f))
+        repo.onRawCanFrame(0x010d, b(0x00, 0xa0, 0x3d, 0x40))
+        repo.onRawCanFrame(0x010e, b(0x00, 0xa0, 0x3f, 0x40))
+        st = repo.currentState()
+        assertEquals(true, st.windowDriverFront.value)
+        assertEquals(true, st.windowPassengerFront.value)
+        assertEquals(true, st.windowDriverRear.value)
+        assertEquals(true, st.windowPassengerRear.value)
+        // Sentinel still ignored in legacy mode.
+        repo.onRawCanFrame(0x010d, b(0x00, 0x8f, 0xff, 0x40))
+        assertEquals(true, repo.currentState().windowDriverRear.value)
+        // Back to smart: short drop closes again.
+        repo.updateWindowSmartLogic(true)
+        repo.onRawCanFrame(0x010d, b(0x00, 0xa0, 0x3d, 0x40))
+        assertEquals(false, repo.currentState().windowDriverRear.value)
+    }
+
     @Test fun `central lock starts unlocked and latches pulses then resets unlocked`() {
         val repo = VehicleStateRepository { 1_000L }
         assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)
