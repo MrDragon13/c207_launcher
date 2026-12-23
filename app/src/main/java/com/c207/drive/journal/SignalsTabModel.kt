@@ -156,8 +156,9 @@ object SignalsTabModel {
             SignalGroup(title, SPECS.filter { it.group == title }.map { row(state, it) })
         }.toMutableList()
         if (candidates.isNotEmpty()) groups += SignalGroup(CANDIDATES, candidates)
-        groups += SignalGroup(OTHER, SPECS.filter { it.group == null }.map { row(state, it) }, collapsed = true)
-        return groups
+        groups += SignalGroup(OTHER, SPECS.filter { it.group == null }.map { row(state, it) })
+        // All groups start collapsed on the tab; the header chevron expands them on demand.
+        return groups.map { it.copy(collapsed = true) }
     }
 
     private fun row(state: VehicleState, spec: Spec): SignalRow {

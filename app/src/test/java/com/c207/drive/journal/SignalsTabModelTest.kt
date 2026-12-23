@@ -17,7 +17,7 @@ class SignalsTabModelTest {
             listOf("Температуры", "Климат", "Свет и поворотники", "Двери, окна, замок", "Двигатель и КПП", "Топливо, пробег и электрика", "Парктроник и тормоз", "Кузов и безопасность", "Прочее"),
             groups.map { it.title }
         )
-        assertTrue(groups.last().collapsed)
+        assertTrue(groups.all { it.collapsed })
         val temps = groups.first().rows
         assertEquals("100 °C", temps.first { it.label == "ОЖ (осн.)" }.value)
         assertTrue(temps.first { it.label == "АКПП" }.detail!!.contains("предварительно"))

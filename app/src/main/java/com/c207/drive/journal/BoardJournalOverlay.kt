@@ -418,16 +418,43 @@ class BoardJournalOverlay(
             return
         }
         for (group in currentSignalsGroups()) {
-            val expanded = !group.collapsed || expandedGroups.contains(group.title)
-            val card = sectionCard(group.title, strong = !group.collapsed)
-            if (group.collapsed) {
-                card.setOnClickListener {
-                    if (expanded) expandedGroups.remove(group.title) else expandedGroups.add(group.title)
-                    renderCurrentTab()
-                }
-                card.addView(bodyText(if (expanded) "Свернуть" else "Показать (${group.rows.size})", textMuted))
+            // Group.collapsed means "collapsed by default"; expandedGroups holds toggled-ON groups.
+            val expanded = expandedGroups.contains(group.title)
+            val card = sectionCard("", strong = false)
+            val header = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
-            if (expanded) addSignalRows(card, group.rows)
+            header.addView(TextView(context).apply {
+                text = group.title.uppercase(Locale.getDefault())
+                textSize = 12f
+                setTextColor(accent)
+                letterSpacing = 0.08f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            header.addView(TextView(context).apply {
+                text = if (expanded) "▴" else "▾"
+                textSize = 16f
+                setTextColor(textSecondary)
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setPadding(24, 4, 0, 4)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            card.addView(header)
+            card.setOnClickListener {
+                if (expanded) expandedGroups.remove(group.title) else expandedGroups.add(group.title)
+                renderCurrentTab()
+            }
+            if (expanded) {
+                val divider = View(context).apply {
+                    setBackgroundColor(Color.parseColor("#18FFFFFF"))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = 8; bottomMargin = 4 }
+                }
+                card.addView(divider)
+                addSignalRows(card, group.rows)
+            }
             contentContainer.addView(card)
         }
     }
