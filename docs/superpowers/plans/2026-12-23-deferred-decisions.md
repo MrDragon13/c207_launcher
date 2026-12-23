@@ -29,3 +29,35 @@ credential-protected storage.
   chooser и после unlock нет лишнего экрана.
 
 **Статус:** решение принято 2026-12-23, реализовать отдельной задачей (v5.27).
+
+## 2. `C207_nav` VD OFF после `warm_launch` — РЕШЕНО: чинить по корню + инвариант
+
+**Контекст:** во всех 4 загрузках `DisplayDeviceRepository: "C207_nav", OFF` через 2.1–2.8 с после
+`C207AutoStart: warm_launch` (A 00:17:40.953, B 00:30:42.563, C 00:52:59.747, D 01:49:13.003);
+ON возвращался только после действия пользователя (B 00:31:32/42, C 01:02:55, D 01:51:06).
+`wm_on_stop_called` у C207 нет, крешей нет. Вызовы, способные погасить VD: `applyZones` (зона не в
+`expected`), `closeZone`/`hideIfEmpty` (пустая зона), `setDisplayAwake("nav", false)` из
+`applySystemPriority`/`onStop`, `releaseInactiveZones`/`release`. Точный вызывающий по логам пока
+не определён.
+
+**Решение (идеальный продукт):**
+1. Инструментировать `VirtualDisplayZoneHost.invokeSetDisplayState` — логировать причину/стек
+   (`applyZones:not-expected`, `closeZone:empty`, `closeZone:explicit`,
+   `setDisplayAwake:priority`, `setDisplayAwake:onStop`, `release...`), `zoneId`, `displayId`,
+   `expected` keys, `windowChangesSuspended`/`displayAwake`.
+2. Воспроизвести cold boot + `warm_launch` на эмуляторе/машине и точно назвать виновника.
+3. Исправить корень по одному из вариантов, не ломая сценарии:
+   - `hideIfEmpty`: не закрывать сконфигурированную/активную `nav` во время стартового grace-
+     периода, пока приложение зоны не успело показать задачу; гасить только по явному
+     закрытию/удалению из сцены;
+   - `applyZones`: не скрывать зону на промежуточных/временных шагах (`temporaryLayout`,
+     `directZone`, rollback); гарантировать `nav` в `expected`, если сцена его содержит;
+   - `setDisplayAwake`: не реагировать на ложный/начальный статус при `onCreate/onResume/
+     warm_launch`; симметрично возвращать ON при resume.
+4. Добавить инвариант-страховку: если зона входит в активную сцену, а её VD OFF — восстановить
+   и записать предупреждение `C207.VD` с причиной (страховка не заменяет фикс корня).
+5. Тесты: чистый тест на сохранение `nav` в `expected`/не-скрытие при временных операциях;
+   эмуляторный/машинный smoke: после `warm_launch` `dumpsys display` показывает `C207_nav
+   state ON`; на машине — проверить, что nav-зона обновляется после холодного старта.
+
+**Статус:** решение принято 2026-12-23, реализовать отдельной задачей (v5.27).
