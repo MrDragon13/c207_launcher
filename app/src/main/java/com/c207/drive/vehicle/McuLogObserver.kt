@@ -81,7 +81,6 @@ internal class McuLogObserver(
     }
 
     companion object {
-        private val hex = Regex("0x([0-9a-fA-F]{2})(?=\\s|$)")
         fun sourceTimestampMs(line: String): Long? {
             val seconds = line.trimStart().substringBefore(' ').toDoubleOrNull() ?: return null
             if (!seconds.isFinite() || seconds < 1_000_000_000.0) return null
@@ -105,18 +104,6 @@ internal class McuLogObserver(
                 FactoryMcuFrame.controls(frame) != null ||
                 FactoryMcuFrame.dashboard(frame) != null ||
                 FactoryClimate.decode(frame) != null
-        fun parseReceived(line: String): ByteArray? {
-            if (!line.contains("SerialPortData") || !line.contains("receiveData:")) return null
-            val payload = line.substringAfter("receiveData:").trim()
-            if (payload.length > 1280) return null
-            val tokens = payload.split(Regex("\\s+"))
-            if (tokens.size !in 6..256) return null
-            val bytes = ByteArray(tokens.size)
-            for (index in tokens.indices) {
-                val match = hex.matchEntire(tokens[index]) ?: return null
-                bytes[index] = match.groupValues[1].toInt(16).toByte()
-            }
-            return bytes.takeIf { FactoryMcuFrame.isValid(it, it[4].toInt() and 255) }
-        }
+        fun parseReceived(line: String): ByteArray? = McuLogLineParser.parse(line)
     }
 }

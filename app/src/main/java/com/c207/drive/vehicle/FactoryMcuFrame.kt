@@ -5,9 +5,10 @@ object FactoryMcuFrame {
     fun isValid(frame: ByteArray?, command: Int): Boolean {
         if (frame == null || frame.size !in 6..256) return false
         fun b(i: Int) = frame[i].toInt() and 255
-        return b(0) == 0xf2 && b(1) == 0 && b(2) == 0xa1 &&
-            b(3) + 5 == frame.size && b(4) == command &&
-            (frame.drop(1).sumOf { it.toInt() and 255 } and 255) == 255
+        if (b(0) != 0xf2 || b(1) != 0 || b(2) != 0xa1 || b(3) + 5 != frame.size || b(4) != command) return false
+        var sum = 0
+        for (i in 1 until frame.size) sum += frame[i].toInt() and 0xFF
+        return (sum and 0xFF) == 255
     }
 
     /** RPM and signed ambient temperature are independent of the display unit.
