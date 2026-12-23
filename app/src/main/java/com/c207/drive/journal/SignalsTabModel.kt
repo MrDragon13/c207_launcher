@@ -102,6 +102,7 @@ object SignalsTabModel {
         Spec("Окно пасс. зад.", DOORS, { it.windowPassengerRear }),
         Spec("Зеркала сложены", DOORS, { it.mirrorsFolded }),
         Spec("Замок", DOORS, { it.centralLock }),
+        Spec("Последнее событие замка", DOORS, { it.lastLockEvent }),
 
         // --- Двигатель и КПП ---
         Spec("Скорость", ENGINE, { it.speedKmh }, "км/ч"),

@@ -429,6 +429,24 @@ class VehicleStateRepositoryTest {
         assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)
     }
 
+    @Test fun `unknown lock variant is observable but does not change central lock`() {
+        val repo = VehicleStateRepository { 1_000L }
+        assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)
+        // Known lock pulse first.
+        repo.onRawCanFrame(0x012d, byteArrayOf(0x01, 0x07, 0x20, 0xaa.toByte(), 0xf0.toByte(), 0x25, 0xb7.toByte(), 0x7c))
+        val locked = repo.currentState()
+        assertEquals(com.c207.drive.core.model.CentralLockState.LOCKED, locked.centralLock.value)
+        assertEquals("\u0437\u0430\u043F\u0435\u0440\u0442", locked.lastLockEvent.value)
+        assertEquals("c207_can1_0x012d", locked.lastLockEvent.source)
+        // Unknown variant (real drive frame 01 62 A0 AA F0 25 B7 7C): must not change lock state.
+        repo.onRawCanFrame(0x012d, byteArrayOf(0x01, 0x62, 0xA0.toByte(), 0xAA.toByte(), 0xF0.toByte(), 0x25, 0xB7.toByte(), 0x7C))
+        val afterUnknown = repo.currentState()
+        assertEquals(com.c207.drive.core.model.CentralLockState.LOCKED, afterUnknown.centralLock.value)
+        assertEquals("\u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0432\u0430\u0440\u0438\u0430\u043D\u0442", afterUnknown.lastLockEvent.value)
+        assertEquals("c207_can1_0x012d", afterUnknown.lastLockEvent.source)
+        assertEquals(1_000L, afterUnknown.lastLockEvent.observedAtElapsedMs)
+    }
+
     private fun mcuFrame(cmd: Int, vararg payload: Int): ByteArray {
         val body = mutableListOf(0xf2, 0x00, 0xa1, payload.size + 1, cmd)
         body += payload.toList()

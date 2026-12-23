@@ -347,7 +347,14 @@ class VehicleStateRepository(
                 runCatching {
                     android.util.Log.d("C207Lock", "unknown frame=${reading.payloadHex}")
                 }
-                state
+                state.copy(
+                    lastLockEvent = VehicleSignal.valid(
+                        "\u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0432\u0430\u0440\u0438\u0430\u043D\u0442",
+                        tag,
+                        now,
+                        RawCanC207Decoder.DECODER_VERSION
+                    )
+                )
             }
             is RawCanC207Decoder.Reading.Steering -> state.copy(
                 steeringAngleDeg = applyIfNotValid(state.steeringAngleDeg, reading.angleDeg)
@@ -600,6 +607,11 @@ class VehicleStateRepository(
         } else {
             com.c207.drive.core.model.CentralLockState.UNLOCKED
         }
+        val label = if (command == RawCanC207Decoder.CentralLockCommand.LOCK) {
+            "\u0437\u0430\u043F\u0435\u0440\u0442"
+        } else {
+            "\u043E\u0442\u043F\u0435\u0440\u0442"
+        }
         lockLatch.onPulse(command, bootCount)
         runCatching {
             android.util.Log.d(
@@ -608,7 +620,8 @@ class VehicleStateRepository(
             )
         }
         state = state.copy(
-            centralLock = VehicleSignal.valid(next, tag, now, RawCanC207Decoder.DECODER_VERSION)
+            centralLock = VehicleSignal.valid(next, tag, now, RawCanC207Decoder.DECODER_VERSION),
+            lastLockEvent = VehicleSignal.valid(label, tag, now, RawCanC207Decoder.DECODER_VERSION)
         )
     }
 
