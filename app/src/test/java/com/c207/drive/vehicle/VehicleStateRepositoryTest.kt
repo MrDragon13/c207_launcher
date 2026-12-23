@@ -364,6 +364,35 @@ class VehicleStateRepositoryTest {
         assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
     }
 
+    @Test fun `door flags from 002f drive doors any door and interior light`() {
+        var now = 1_000L
+        val repo = VehicleStateRepository { now }
+        fun b(vararg v: Int) = v.map { it.toByte() }.toByteArray()
+        val lowPulse = b(0x2e, 0x03, 0x00, 0x36, 0xff, 0xfe, 0x0d, 0x01)
+        repo.onRawCanFrame(0x02f, b(0x00, 0x30, 0x64, 0x3c, 0x04, 0x01, 0x01))
+        assertEquals(true, repo.currentState().doorDriver.value)
+        assertEquals(false, repo.currentState().doorPassenger.value)
+        repo.onRawCanFrame(0x02f, b(0x00, 0x30, 0x64, 0x3c, 0x04, 0x02, 0x02))
+        assertEquals(false, repo.currentState().doorDriver.value)
+        assertEquals(true, repo.currentState().doorPassenger.value)
+        repo.onRawCanFrame(0x02f, b(0x00, 0x30, 0x64, 0x3c, 0x04, 0x30, 0x00))
+        assertEquals(false, repo.currentState().doorDriver.value)
+        assertEquals(false, repo.currentState().doorPassenger.value)
+        // Any-door from 0x0002 alone drives the interior-light latch.
+        repo.onRawCanFrame(0x0002, b(0x02, 0x80, 0xc0, 0x00, 0x0f))
+        assertEquals(true, repo.currentState().doorAnyOpen.value)
+        repo.onRawCanFrame(0x031f, lowPulse)
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        repo.onRawCanFrame(0x0002, b(0x01, 0x80, 0xc0, 0x00, 0x0f))
+        assertEquals(false, repo.currentState().doorAnyOpen.value)
+        now += 100
+        repo.onRawCanFrame(0x031f, lowPulse)
+        assertEquals(true, repo.currentState().interiorLightOn.value)
+        now += 1_100
+        repo.onRawCanFrame(0x031f, lowPulse)
+        assertEquals(false, repo.currentState().interiorLightOn.value)
+    }
+
     @Test fun `central lock starts unlocked and latches pulses then resets unlocked`() {
         val repo = VehicleStateRepository { 1_000L }
         assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)

@@ -91,8 +91,8 @@ object RawCanC207Decoder {
         /** 0x006 (CAN1, IC204): b0 bit 6 (0x40) = high beam, b4 bit 1 (0x02) = parking brake. */
         data class HighBeamAndPark(val highBeam: Boolean, val parkEngaged: Boolean) : Reading
 
-        /** 0x02f (CAN1): b5 bit 1 (0x02) = cleanest 2-state passenger-door toggle on C207. */
-        data class PassengerDoor(val open: Boolean) : Reading
+        /** 0x02f (CAN1): b5 bit0 = driver door open, bit1 = passenger door open (01 01 / 02 02 observed; 0x04/0x30 are not doors). */
+        data class DoorFlags(val driverOpen: Boolean, val passengerOpen: Boolean) : Reading
 
         /** 0x007 (CAN1): b1 & 0x0c (`0x04` closed, `0x08` open, `0x0c` glitch) = hood; b2 & 0x40 = rear defrost; b2 & 0x02 = brake lights/active. */
         data class BodyStatus(
@@ -362,7 +362,8 @@ object RawCanC207Decoder {
             } else null
 
             0x02f -> if (data.size >= 7) {
-                Reading.PassengerDoor(open = (b(5) and 0x02) != 0)
+                val flags = b(5)
+                Reading.DoorFlags(driverOpen = (flags and 0x01) != 0, passengerOpen = (flags and 0x02) != 0)
             } else null
 
             0x007 -> if (data.size >= 3) {

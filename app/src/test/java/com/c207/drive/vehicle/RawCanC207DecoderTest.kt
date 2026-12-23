@@ -398,6 +398,20 @@ class RawCanC207DecoderTest {
         assertTrue((RawCanC207Decoder.decode(0x03fc, bytes(0xec, 0x0f)) as RawCanC207Decoder.Reading.ModeButton).pressed)
     }
 
+    @Test fun decodesDoorFlagsFrom002f() {
+        fun flags(vararg v: Int) = RawCanC207Decoder.decode(0x02f, bytes(*v)) as RawCanC207Decoder.Reading.DoorFlags
+        val drv = flags(0x00, 0x30, 0x64, 0x3c, 0x04, 0x01, 0x01)
+        assertTrue(drv.driverOpen); assertFalse(drv.passengerOpen)
+        val pass = flags(0x00, 0x30, 0x64, 0x3c, 0x04, 0x02, 0x02)
+        assertFalse(pass.driverOpen); assertTrue(pass.passengerOpen)
+        val closed = flags(0x00, 0x30, 0x64, 0x3c, 0x04, 0x00, 0x00)
+        assertFalse(closed.driverOpen); assertFalse(closed.passengerOpen)
+        val b530 = flags(0x00, 0x30, 0x64, 0x3c, 0x04, 0x30, 0x00)
+        assertFalse(b530.driverOpen); assertFalse(b530.passengerOpen)
+        val b504 = flags(0x00, 0x30, 0x64, 0x3c, 0x00, 0x04, 0x00)
+        assertFalse(b504.driverOpen); assertFalse(b504.passengerOpen)
+    }
+
     @Test fun decodesCentralLockPulsesFrom012dAnd0002() {
         assertEquals(
             RawCanC207Decoder.CentralLockCommand.LOCK,

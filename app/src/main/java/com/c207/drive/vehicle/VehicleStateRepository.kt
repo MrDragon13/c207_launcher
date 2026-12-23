@@ -317,6 +317,9 @@ class VehicleStateRepository(
             }
             is RawCanC207Decoder.Reading.DoorSummary -> {
                 reading.lockCommand?.let { applyCentralLock(it, tag, canId, now) }
+                state = state.copy(
+                    doorAnyOpen = applyIfNotValid(state.doorAnyOpen, reading.anyOpen, verified = true)
+                )
                 val open = resolveWindowOpen(
                     reading.driverFrontWindowPosition,
                     reading.driverFrontWindowLegacyOpen,
@@ -340,8 +343,9 @@ class VehicleStateRepository(
                     else applyIfNotValid(state.highBeam, reading.highBeam, verified = true),
                 parkGear = applyIfNotValid(state.parkGear, reading.parkEngaged)
             )
-            is RawCanC207Decoder.Reading.PassengerDoor -> state.copy(
-                doorPassenger = applyIfNotValid(state.doorPassenger, reading.open)
+            is RawCanC207Decoder.Reading.DoorFlags -> state.copy(
+                doorDriver = applyMultiSource(state.doorDriver, reading.driverOpen, "_0x002f", "_mcu_door_12"),
+                doorPassenger = applyMultiSource(state.doorPassenger, reading.passengerOpen, "_0x002f", "_mcu_door_12")
             )
             is RawCanC207Decoder.Reading.BodyStatus -> state.copy(
                 hood = reading.hoodOpen?.let { applyIfNotValid(state.hood, it, verified = true) } ?: state.hood,
@@ -416,8 +420,8 @@ class VehicleStateRepository(
                 mirrorsFolded = applyIfNotValid(state.mirrorsFolded, reading.folded, verified = true)
             )
             is RawCanC207Decoder.Reading.InteriorLight -> {
-                val doorOpen = (state.doorDriver.isUsable() && state.doorDriver.value == true) ||
-                    (state.doorPassenger.isUsable() && state.doorPassenger.value == true)
+                val doorOpen = listOf(state.doorDriver, state.doorPassenger, state.doorAnyOpen)
+                    .any { it.isUsable() && it.value == true }
                 val evidence = doorOpen || reading.level >= 0x08
                 if (evidence) interiorLightEvidenceAtMs = now
                 val on = evidence || (interiorLightEvidenceAtMs != Long.MIN_VALUE &&

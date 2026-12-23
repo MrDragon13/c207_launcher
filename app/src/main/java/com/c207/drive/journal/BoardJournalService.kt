@@ -306,7 +306,7 @@ class BoardJournalService(
                         fogOn = r.frontFogOn || r.rearFogOn
                     }
                     is RawCanC207Decoder.Reading.HighBeamAndPark -> highBeamOn = r.highBeam
-                    is RawCanC207Decoder.Reading.PassengerDoor -> Unit // Normalized VehicleState owns contours.
+                    is RawCanC207Decoder.Reading.DoorFlags -> Unit // Normalized VehicleState owns contours.
                     is RawCanC207Decoder.Reading.WheelSpeeds -> {
                         flKmh = r.frontLeftKmh; frKmh = r.frontRightKmh
                         rlKmh = r.rearLeftKmh; rrKmh = r.rearRightKmh
