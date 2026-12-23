@@ -347,17 +347,14 @@ class VehicleStateRepositoryTest {
         // E bit resyncs.
         repo.onDecodedCanFrame(0x0388, dyn(true))
         assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
-        // Lost pulse: non-E with no button -> UNKNOWN only after 500 ms.
+        // A long gap between the E bit clearing and the pulse does not lose the press.
         now += 5_000
         repo.onDecodedCanFrame(0x0388, dyn(false))
         assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
-        now += 500
+        now += 10_000
         assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
-        now += 1
-        assertEquals(com.c207.drive.core.model.DriveMode.UNKNOWN, repo.currentState().driveMode.value)
-        // Button in UNKNOWN does not guess; E resyncs.
         press()
-        assertEquals(com.c207.drive.core.model.DriveMode.UNKNOWN, repo.currentState().driveMode.value)
+        assertEquals(com.c207.drive.core.model.DriveMode.S, repo.currentState().driveMode.value)
         repo.onDecodedCanFrame(0x0388, dyn(true))
         assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
         repo.resetVehicleReadings()
