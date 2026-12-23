@@ -178,3 +178,31 @@ ON возвращался только после действия пользо�
 `gearType`/`0x010C` (не обязателен).
 
 **Статус:** закрыто 2026-12-23 (подтверждено владельцем).
+
+## 7. `LayerDrawable` в `MotionChoreographer.transitionIcon` — РЕШЕНО: `constantState` + безопасный клон
+
+**Контекст (лог):** один эпизод 00:41:34.203:
+`W LayerDrawable: Invalid drawable added to LayerDrawable! Drawable already belongs to another owner
+but does not expose a constant state.` Стек: `MotionChoreographer.transitionIcon
+(MotionChoreographer.kt:391)` ← `MainActivity.renderDockScene(MainActivity.kt:4128/4141)` →
+`ImageView.applyImageTint` → `LayerDrawable.mutate`.
+`renderDockScene` выбирает иконку `ic_map`/`ic_music_note`/`ic_c207_coupe` или `SceneLayoutDrawable`
+(многозонная сцена). У `SceneLayoutDrawable` нет `constantState`; `transitionIcon` использует
+`constantState?.newDrawable()?.mutate() ?: drawable` и при `null` кладёт в `TransitionDrawable`
+тот же drawable, который ещё принадлежит `dockSceneIcon`. Тот же паттерн `copy` есть в
+`transitionArtwork` (строки 515–519). Крэша нет, но это ошибка владения и грязный лог.
+
+**Решение:**
+- Реализовать `constantState` у `SceneLayoutDrawable`: сохранять `fractions`, цвет и tint;
+  `newDrawable()` возвращает независимую копию.
+- В `MotionChoreographer` заменить `copy()` на `cloneDrawable(): Drawable?`: при наличии
+  `constantState` — клонировать; при `null` — никогда не переиспользовать исходный drawable.
+  В `transitionIcon` при неудачном клоне пропускать crossfade (иконка уже установлена); в
+  `transitionArtwork` — аналогично без анимации.
+- Тесты: `constantState.newDrawable()` даёт независимый объект с теми же `fractions`/tint;
+  `cloneDrawable` для drawable без `constantState` → `null`; `transitionIcon` не падает и не
+  кладёт чужой drawable в `TransitionDrawable`.
+- Проверка: переключение сцены «одна зона ↔ несколько зон» на эмуляторе/в машине; в логе больше
+  нет `LayerDrawable: Invalid drawable added…`.
+
+**Статус:** решение принято 2026-12-23, реализовать отдельной задачей (v5.27).
