@@ -393,6 +393,11 @@ class RawCanC207DecoderTest {
         assertTrue(folded.folded)
     }
 
+    @Test fun decodesModeButtonPulses() {
+        assertFalse((RawCanC207Decoder.decode(0x03fc, bytes(0xcc, 0x0f)) as RawCanC207Decoder.Reading.ModeButton).pressed)
+        assertTrue((RawCanC207Decoder.decode(0x03fc, bytes(0xec, 0x0f)) as RawCanC207Decoder.Reading.ModeButton).pressed)
+    }
+
     @Test fun decodesCentralLockPulsesFrom012dAnd0002() {
         assertEquals(
             RawCanC207Decoder.CentralLockCommand.LOCK,

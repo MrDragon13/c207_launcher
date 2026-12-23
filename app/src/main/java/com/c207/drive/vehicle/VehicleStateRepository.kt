@@ -43,6 +43,7 @@ class VehicleStateRepository(
         const val STOP_LIGHTS_DEBOUNCE_MS = 250L
         const val BRAKE_FAST_FALLBACK_MS = 2_000L
         const val WINDOW_OPEN_MIN_POSITION = 0x50
+        const val DRIVE_MODE_RACE_MS = 500L
     }
 
     private var canSpeed: VehicleSignal<Int> = VehicleSignal.unavailable("zxw_can_speed")
@@ -60,10 +61,44 @@ class VehicleStateRepository(
     private var brakeFastObservedAtMs: Long = Long.MIN_VALUE
     private var stopLightsCandidateSinceMs: Long? = null
     private var stopLightsDebouncedOn = false
+    private var modeButtonPressed = false
+    private var pendingNonEAtMs: Long? = null
 
     fun currentState(): VehicleState {
+        resolveDriveModeTimeout(clockMs())
         refreshStaleness(clockMs())
         return state
+    }
+
+    private fun setDriveMode(
+        next: com.c207.drive.core.model.DriveMode,
+        source: String,
+        now: Long,
+        reason: String
+    ) {
+        val current = state.driveMode.value
+        if (current == next && state.driveMode.isUsable()) return
+        runCatching {
+            android.util.Log.d("C207Mode", "mode=$next source=$source reason=$reason")
+        }
+        state = state.copy(
+            driveMode = VehicleSignal.valid(next, source, now, RawCanC207Decoder.DECODER_VERSION)
+        )
+    }
+
+    private fun resolveDriveModeTimeout(now: Long) {
+        val pending = pendingNonEAtMs ?: return
+        if (state.driveMode.value == com.c207.drive.core.model.DriveMode.E &&
+            now - pending > DRIVE_MODE_RACE_MS
+        ) {
+            pendingNonEAtMs = null
+            setDriveMode(
+                com.c207.drive.core.model.DriveMode.UNKNOWN,
+                "c207_0x0388_mode",
+                now,
+                "lost_pulse_timeout"
+            )
+        }
     }
 
     fun onCanReading(reading: CanReading): VehicleState = when (reading) {
@@ -144,6 +179,8 @@ class VehicleStateRepository(
         brakeFastObservedAtMs = Long.MIN_VALUE
         stopLightsCandidateSinceMs = null
         stopLightsDebouncedOn = false
+        modeButtonPressed = false
+        pendingNonEAtMs = null
         state = VehicleState(weatherTempC = state.weatherTempC, weatherLabel = state.weatherLabel)
     }
 
@@ -251,6 +288,7 @@ class VehicleStateRepository(
 
     fun onDecodedCanFrame(canId: Int, reading: RawCanC207Decoder.Reading, bus: Int = 1): VehicleState {
         val now = clockMs()
+        resolveDriveModeTimeout(now)
         val tag = "c207_can${bus}_0x${canId.toString(16).padStart(4, '0')}"
         fun <T> applyIfNotValid(old: VehicleSignal<T>, value: T?, verified: Boolean = false): VehicleSignal<T> {
             if (value == null || (old.quality == SignalQuality.VALID && old.source != tag)) return old
@@ -327,7 +365,7 @@ class VehicleStateRepository(
             )
             is RawCanC207Decoder.Reading.DriveDynamics -> {
                 brakeFastObservedAtMs = now
-                state.copy(
+                state = state.copy(
                     economyMode = applyIfNotValid(state.economyMode, reading.economyMode, verified = true),
                     holdActive = applyIfNotValid(state.holdActive, reading.holdActive, verified = true),
                     ecoStartStop = applyIfNotValid(state.ecoStartStop, reading.ecoStartStop, verified = true),
@@ -336,6 +374,32 @@ class VehicleStateRepository(
                         "_0x0001", "_0x0388", "_0x041f"
                     )
                 )
+                if (reading.economyMode) {
+                    pendingNonEAtMs = null
+                    setDriveMode(com.c207.drive.core.model.DriveMode.E, tag, now, "e_bit_resync")
+                } else if (state.driveMode.value == com.c207.drive.core.model.DriveMode.E && pendingNonEAtMs == null) {
+                    pendingNonEAtMs = now
+                }
+                state
+            }
+            is RawCanC207Decoder.Reading.ModeButton -> {
+                val rising = reading.pressed && !modeButtonPressed
+                modeButtonPressed = reading.pressed
+                if (rising) {
+                    val pending = pendingNonEAtMs
+                    if (pending != null && now - pending <= DRIVE_MODE_RACE_MS) {
+                        pendingNonEAtMs = null
+                    }
+                    val next = when (state.driveMode.value) {
+                        com.c207.drive.core.model.DriveMode.E -> com.c207.drive.core.model.DriveMode.S
+                        com.c207.drive.core.model.DriveMode.S -> com.c207.drive.core.model.DriveMode.A
+                        com.c207.drive.core.model.DriveMode.A -> com.c207.drive.core.model.DriveMode.M
+                        com.c207.drive.core.model.DriveMode.M -> com.c207.drive.core.model.DriveMode.E
+                        else -> null
+                    }
+                    if (next != null) setDriveMode(next, tag, now, "button_edge")
+                }
+                state
             }
             is RawCanC207Decoder.Reading.WindowPosition -> {
                 val open = resolveWindowOpen(reading.position, reading.legacyOpen, reading.frameValid)

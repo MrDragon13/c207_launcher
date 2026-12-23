@@ -57,6 +57,7 @@ data class VehicleState(
     val brakeLightsOnly: VehicleSignal<Boolean> = VehicleSignal.unavailable("c207_stop_lights_only"),
     val holdActive: VehicleSignal<Boolean> = VehicleSignal.unavailable("c207_0x0388_hold"),
     val economyMode: VehicleSignal<Boolean> = VehicleSignal.unavailable("c207_0x0388_mode"),
+    val driveMode: VehicleSignal<DriveMode> = VehicleSignal.valid(DriveMode.E, "c207_boot_default", 0L),
     val driverSeatHeat: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x0369_seat"),
     val driverSeatVent: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x0369_seat"),
     val passengerSeatHeat: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x0369_seat"),

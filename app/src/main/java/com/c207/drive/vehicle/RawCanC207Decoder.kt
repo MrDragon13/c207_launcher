@@ -24,6 +24,9 @@ object RawCanC207Decoder {
         /** 0x001 (CAN1/CAN2): b0 = 0xCF off, 0xC2 acc, 0xCC ignition on, 0x07/0xC4/0xC5 crank; b1 bit 1 (0x02) = brake pedal pressed. */
         data class Ignition(val state: IgnitionState, val brakePedalPressed: Boolean? = null) : Reading
 
+        /** 0x03fc (CAN1): b0 bit 0x20 set = drive-mode button pressed pulse (CC→EC). */
+        data class ModeButton(val pressed: Boolean) : Reading
+
         /** 0x002 (CAN1): b0 bit1 = any door open, bit5 = lock pulse, bit4 = unlock pulse; window position from b2/b3 (0x8F = service frame). */
         data class DoorSummary(
             val anyOpen: Boolean,
@@ -236,6 +239,10 @@ object RawCanC207Decoder {
                     brakePedalPressed = if (data.size >= 2) (b(1) and 0x02) != 0 else null
                 )
             }
+
+            0x03fc -> if (data.size >= 1) {
+                Reading.ModeButton(pressed = (b(0) and 0x20) != 0)
+            } else null
 
             0x002 -> {
                 val flags = b(0)

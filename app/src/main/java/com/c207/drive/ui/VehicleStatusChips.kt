@@ -28,7 +28,10 @@ object VehicleStatusChips {
             StatusChip("HOLD", 2).takeIf { status.holdActive == true },
             StatusChip("Тормоз", 1).takeIf { status.brakePedalCan1 == true && status.holdActive != true },
             StatusChip("Стоп-сигналы", 1).takeIf { status.brakeLightsOnly == true },
-            StatusChip("E", 1).takeIf { status.economyMode == true },
+            (status.driveMode?.takeIf {
+                it != com.c207.drive.core.model.DriveMode.UNKNOWN
+            }?.let { StatusChip(it.name, 1) })
+                ?: StatusChip("E", 1).takeIf { status.economyMode == true },
             StatusChip("Обогр. задн.", 1).takeIf { status.rearDefrost == true },
             StatusChip("MAX Обдув", 1).takeIf { status.frontDefrost == true },
             status.driverSeatHeat?.takeIf { it > 0 }?.let { StatusChip("Подогр. вод. $it", 2) },

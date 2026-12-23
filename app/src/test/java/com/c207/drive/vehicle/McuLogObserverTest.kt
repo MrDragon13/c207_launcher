@@ -9,6 +9,7 @@ class McuLogObserverTest {
     fun `vin 0x204 is supported and multiplexed fragments bypass per-id coalescing`() {
         assertTrue(McuLogObserver.isSupportedCanId(0x204))
         assertTrue(McuLogObserver.isSupportedCanId(0x012d))
+        assertTrue(McuLogObserver.isSupportedCanId(0x03fc))
         assertTrue(McuLogObserver.isIndependentReading(RawCanC207Decoder.Reading.VinFragment(0, "WDD2073")))
         assertFalse(McuLogObserver.isIndependentReading(RawCanC207Decoder.Reading.Fuel(50, 33)))
     }

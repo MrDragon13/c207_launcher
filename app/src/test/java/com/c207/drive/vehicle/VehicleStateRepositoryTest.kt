@@ -325,6 +325,45 @@ class VehicleStateRepositoryTest {
         assertEquals(false, repo.currentState().windowDriverRear.value)
     }
 
+    @Test fun `drive mode cycles by button edge and resyncs on E bit`() {
+        var now = 1_000L
+        val repo = VehicleStateRepository { now }
+        fun dyn(economy: Boolean) = RawCanC207Decoder.Reading.DriveDynamics(brakePedal = false, economyMode = economy, holdActive = false)
+        fun press() {
+            repo.onDecodedCanFrame(0x03fc, RawCanC207Decoder.Reading.ModeButton(true))
+            repo.onDecodedCanFrame(0x03fc, RawCanC207Decoder.Reading.ModeButton(true))
+            repo.onDecodedCanFrame(0x03fc, RawCanC207Decoder.Reading.ModeButton(false))
+        }
+        assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
+        press(); assertEquals(com.c207.drive.core.model.DriveMode.S, repo.currentState().driveMode.value)
+        press(); assertEquals(com.c207.drive.core.model.DriveMode.A, repo.currentState().driveMode.value)
+        press(); assertEquals(com.c207.drive.core.model.DriveMode.M, repo.currentState().driveMode.value)
+        press(); assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
+        // Race: non-E bit then button within 500 ms -> S, not UNKNOWN.
+        repo.onDecodedCanFrame(0x0388, dyn(false))
+        now += 16
+        press()
+        assertEquals(com.c207.drive.core.model.DriveMode.S, repo.currentState().driveMode.value)
+        // E bit resyncs.
+        repo.onDecodedCanFrame(0x0388, dyn(true))
+        assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
+        // Lost pulse: non-E with no button -> UNKNOWN only after 500 ms.
+        now += 5_000
+        repo.onDecodedCanFrame(0x0388, dyn(false))
+        assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
+        now += 500
+        assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
+        now += 1
+        assertEquals(com.c207.drive.core.model.DriveMode.UNKNOWN, repo.currentState().driveMode.value)
+        // Button in UNKNOWN does not guess; E resyncs.
+        press()
+        assertEquals(com.c207.drive.core.model.DriveMode.UNKNOWN, repo.currentState().driveMode.value)
+        repo.onDecodedCanFrame(0x0388, dyn(true))
+        assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
+        repo.resetVehicleReadings()
+        assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
+    }
+
     @Test fun `central lock starts unlocked and latches pulses then resets unlocked`() {
         val repo = VehicleStateRepository { 1_000L }
         assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)

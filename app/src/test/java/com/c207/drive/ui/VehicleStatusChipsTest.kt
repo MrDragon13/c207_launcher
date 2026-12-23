@@ -17,6 +17,15 @@ class VehicleStatusChipsTest {
         assertFalse("S/M" in on)
     }
 
+    @Test fun `drive mode chips show current mode not codes`() {
+        for (mode in listOf(com.c207.drive.core.model.DriveMode.E, com.c207.drive.core.model.DriveMode.S, com.c207.drive.core.model.DriveMode.A, com.c207.drive.core.model.DriveMode.M)) {
+            val labels = labels(VehicleStatus(speed = null, speedFromGps = false, rpm = null, driveMode = mode))
+            assertTrue(mode.name in labels)
+        }
+        val unknown = labels(VehicleStatus(speed = null, speedFromGps = false, rpm = null, driveMode = com.c207.drive.core.model.DriveMode.UNKNOWN))
+        assertTrue(unknown.none { it in setOf("E", "S", "A", "M") })
+    }
+
     @Test
     fun `eco start stop label reflects the function being enabled`() {
         val on = labels(VehicleStatus(speed = null, speedFromGps = false, rpm = null, ecoStartStop = true))
