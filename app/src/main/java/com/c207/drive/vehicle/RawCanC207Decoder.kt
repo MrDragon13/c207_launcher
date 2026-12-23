@@ -59,10 +59,10 @@ object RawCanC207Decoder {
         data class CoolantTemp(val tempC: Int?) : Reading
 
         /**
-         * 0x0355 (CAN1): b0−40 = secondary coolant/head temperature, b2−40 = engine oil
-         * temperature (confirmed live: oil 70→79→80→82→83→89; all-FF before start).
+         * 0x0355 (CAN1): b0−40 = secondary coolant/head temperature, b1−40 = gearbox (ATF)
+         * temperature, b2−40 = engine oil temperature (confirmed live; all-FF before start).
          */
-        data class EngineTemperatures(val oilTempC: Int?, val coolantSecondaryC: Int?) : Reading
+        data class EngineTemperatures(val oilTempC: Int?, val coolantSecondaryC: Int?, val gearboxTempC: Int? = null) : Reading
 
         /**
          * 0x004b (CAN1): b0 = parking-light mode (0x80 regular both, 0x04 left only,
@@ -318,7 +318,8 @@ object RawCanC207Decoder {
             0x355 -> if (data.size >= 3) {
                 val oil = if (b(2) == 0xFF) null else Ntg45TelemetrySanitizer.sanitizeOilTempC(b(2) - 40)
                 val secondary = if (b(0) == 0xFF) null else Ntg45TelemetrySanitizer.sanitizeCoolantTempC(b(0) - 40)
-                if (oil == null && secondary == null) null else Reading.EngineTemperatures(oil, secondary)
+                val gearbox = if (b(1) == 0xFF) null else Ntg45TelemetrySanitizer.sanitizeGearboxTempC(b(1) - 40)
+                if (oil == null && secondary == null && gearbox == null) null else Reading.EngineTemperatures(oil, secondary, gearbox)
             } else null
 
             0x04b -> if (data.size >= 1) {

@@ -4563,7 +4563,7 @@ class MainActivity : AppCompatActivity() {
         // Event-driven CAN goes quiet while parked, so last known values stay
         // visible with a stale marker instead of blinking out after 2.5s.
         val shownRpm = status.displayRpm
-        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null || status.oilTempC != null ||
+        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null || status.oilTempC != null || status.gearboxTempC != null ||
             status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null || status.rangeKm != null
         val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
@@ -4594,24 +4594,17 @@ class MainActivity : AppCompatActivity() {
                 else motion.layoutMotion.cancel(cell)
             }
         }
-        val temps = listOfNotNull(
-            status.coolantTempC?.let { "$it°" },
-            status.oilTempC?.let { "$it°" },
-            status.outsideTempC?.let { "%.0f°".format(it) }
+        val temps = com.c207.drive.ui.TemperatureStripFormatter.values(
+            status.coolantTempC, status.oilTempC, status.gearboxTempC, status.outsideTempC
         )
         val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" }, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
         tvZone3Temps.text = temps.joinToString("  /  ")
         tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null && status.oilTempC == null) 0.55f else 1f
         tvZone3Power.text = power.joinToString("  /  ")
-        ((tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text = when {
-            status.coolantTempC != null && status.oilTempC != null && status.outsideTempC != null -> "ОЖ / МАСЛО / УЛИЦА"
-            status.coolantTempC != null && status.oilTempC != null -> "ОЖ / МАСЛО"
-            status.oilTempC != null && status.outsideTempC != null -> "МАСЛО / УЛИЦА"
-            status.coolantTempC != null && status.outsideTempC != null -> "ОЖ / УЛИЦА"
-            status.coolantTempC != null -> "ОЖ"
-            status.oilTempC != null -> "МАСЛО"
-            else -> "УЛИЦА"
-        }
+        ((tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text =
+            com.c207.drive.ui.TemperatureStripFormatter.header(
+                status.coolantTempC, status.oilTempC, status.gearboxTempC, status.outsideTempC
+            )
         ((tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = listOfNotNull(
             "АКБ".takeIf { status.batteryVoltage != null },
             "БАК".takeIf { status.fuelPercent != null },

@@ -32,6 +32,7 @@ data class ClimateState(
 object Ntg45TelemetrySanitizer {
     fun sanitizeCoolantTempC(raw: Int?): Int? = raw?.takeIf { it in -60..200 }
     fun sanitizeOilTempC(raw: Int?): Int? = raw?.takeIf { it in -40..150 }
+    fun sanitizeGearboxTempC(raw: Int?): Int? = raw?.takeIf { it in -40..150 }
     fun sanitizeOutsideTempC(raw: Float?): Float? = raw?.takeIf { it.isFinite() && it in -60f..80f }
     fun sanitizeBatteryVoltage(raw: Float?): Float? = raw?.takeIf { it.isFinite() && it in 5.0f..20.0f }
     fun sanitizeClimateTempC(raw: Float?): Float? = raw?.takeIf { it.isFinite() && it in 14.0f..35.0f }

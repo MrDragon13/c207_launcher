@@ -440,6 +440,13 @@ class VehicleStateRepository(
             }
             is RawCanC207Decoder.Reading.EngineTemperatures -> {
                 reading.oilTempC?.let { acceptOilTemp(it, now, tag) }
+                reading.gearboxTempC?.let { gearbox ->
+                    state = state.copy(
+                        gearboxTempC = VehicleSignal.provisional(
+                            gearbox, tag, now, RawCanC207Decoder.DECODER_VERSION
+                        )
+                    )
+                }
                 reading.coolantSecondaryC?.let { secondary ->
                     if (!state.coolantTempC.isUsable()) {
                         state = state.copy(

@@ -364,6 +364,18 @@ class VehicleStateRepositoryTest {
         assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
     }
 
+    @Test fun `gearbox temp from 0355 b1 maps and sentinel keeps previous`() {
+        val repo = VehicleStateRepository { 1_000L }
+        fun b(vararg v: Int) = v.map { it.toByte() }.toByteArray()
+        repo.onRawCanFrame(0x355, b(0x85, 0x5f, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a))
+        assertEquals(55, repo.currentState().gearboxTempC.value)
+        assertEquals(55, VehicleStatus.from(repo.currentState(), 1_000L).gearboxTempC)
+        repo.onRawCanFrame(0x355, b(0x85, 0xff, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a))
+        assertEquals(55, repo.currentState().gearboxTempC.value)
+        repo.resetVehicleReadings()
+        assertNull(repo.currentState().gearboxTempC.value)
+    }
+
     @Test fun `can fan auto and level map to status`() {
         val repo = VehicleStateRepository { 1_000L }
         fun b(vararg v: Int) = v.map { it.toByte() }.toByteArray()

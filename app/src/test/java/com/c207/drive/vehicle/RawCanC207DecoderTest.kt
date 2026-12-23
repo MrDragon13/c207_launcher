@@ -357,6 +357,19 @@ class RawCanC207DecoderTest {
         assertTrue(lightsAhb.autoHighBeam)
     }
 
+    @Test fun decodesGearboxTempFrom0355b1() {
+        fun temps(vararg v: Int) = RawCanC207Decoder.decode(0x355, bytes(*v)) as RawCanC207Decoder.Reading.EngineTemperatures
+        val a = temps(0x85, 0x5f, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
+        assertEquals(89, a.oilTempC); assertEquals(93, a.coolantSecondaryC); assertEquals(55, a.gearboxTempC)
+        val b = temps(0x85, 0xff, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
+        assertNull(b.gearboxTempC); assertEquals(89, b.oilTempC)
+        val c = temps(0xff, 0xfe, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
+        assertNull(c.gearboxTempC); assertNull(c.coolantSecondaryC); assertEquals(89, c.oilTempC)
+        val d = temps(0xff, 0x00, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
+        assertEquals(-40, d.gearboxTempC)
+        assertNull(RawCanC207Decoder.decode(0x355, bytes(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)))
+    }
+
     @Test fun decodesFanAutoAndLevelFrom00bb() {
         fun air(vararg v: Int) = RawCanC207Decoder.decode(0x0bb, bytes(*v)) as RawCanC207Decoder.Reading.ClimateAirflow
         val a = air(0xff, 0x8c, 0x6d, 0x37, 0x00)
