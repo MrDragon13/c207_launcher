@@ -8,8 +8,8 @@
 SHA-256 `e98e5c38f43a07cc0a84011d882e075d1445945b3074402a925fe1b0faa47faf`,
 подпись platform `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8`.
 **Тег:** `v5.28-signals` → `c29e821` (релизный коммит).
-**Bundle:** `D:\GT7\backup\C207Drive-v3-living-cockpit-v5.28-signals.bundle` — 64 855 262 Б,
-SHA-256 `66480F585BFC28C02C2CBA03A3E2E9EB23AEB8AF2EBA02A0F3D968C157B307D4`,
+**Bundle:** `D:\GT7\backup\C207Drive-v3-living-cockpit-v5.28-signals.bundle` — 64 858 203 Б,
+SHA-256 `08962BC4F8AE2A052F96ED29F364F47326776AFC3FADBDBC387CBE615634026C`,
 `git bundle verify` — okay, полная история.
 
 ## Что реализовано
