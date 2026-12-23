@@ -26,7 +26,7 @@
 | Бортжурнал | `journal/`: `BoardJournalService`, `BoardJournalDb`, `EnginePhaseResolver`, `BootStartDetector`, `TripAggregator`, `SmartJourneyTracker`, `JournalConsumptionBaseline`, `TripFuelTracker`-метрики, `RefuelDetector`, `ConsumptionRegressionEngine`, `RouteClusterer`, `AccelerationTimerEngine`, `AssystOilEstimator`, `BatteryAndThermalTracker`, `WheelDiagnosticsEngine`, `JournalCostAccounting`, `JournalExporter`, `OwnerHistorySeed`, `JournalModels`, `BoardJournalOverlay`, `BoardJournalChartView` | Поездки, умный маршрут, фазы двигателя и ECO Start/Stop, отложенный старт, расход/запас хода, стоимость, сервисная история; SQLite `c207_journal.db` (версия 5) |
 | Презентеры и UI | `ui/`: `BlinkerAnimator`, `VehicleStatusChips`, `RangeFormatter`, `SportCockpitView`, `MiniCockpitWidgetView`, `CarTelemetryOverlayView`, `InstrumentMotion`, `InstrumentTexture`; `ui/climate/ClimateComposer`; `ui/art/`: `VehicleArtwork` (`VehicleAppearance`, `VehicleArtworkRenderer`), `CarRenderView`, `AlbumBackdrop`; `ui/panels/`, `ui/theme/` | Чистые функции представления (мигание, климат, плашки, запас хода, слои арта) и кастомные View/темы |
 | Оболочка v3 | `shell/v3/`: `ShellStateV3`, `ShellReducer`, `CockpitStore`, `Commands`, `CommandRouter`, `CockpitEffectHandler`, `ShellOverlayWindowHost`, `AdaptiveSurfacePolicy`, `MotionChoreographer`, `NativeLayoutMotion`, `ArtworkTransition`, `SceneLayoutDrawable`; `shell/CockpitCoordinator` | Единая точка входа пользовательских интентов, детерминированная state machine сцен/панелей, хосты overlay-окон (Top Command Bar, панели), политика контекстного слота |
-| Оконные хосты | `windowing/`: `AppTaskController`, `FreeformTaskController`, `TaskGeometryResolver`, `VirtualDisplayZoneHost`, `TaskDisplayMover`, `WarmMusicDisplayHost`, `ZoneFrameOverlay`, `ZoneTransitionVeilOverlay` | Размещение чужих приложений в зонах: freeform-задачи (fallback) и VirtualDisplay-хосты, геометрия задач, перенос существующих задач между дисплеями, скрытый тёплый дисплей музыки, рамки/переходы |
+| Оконные хосты | `windowing/`: `AppTaskController`, `TaskGeometryResolver`, `VirtualDisplayZoneHost`, `TaskDisplayMover`, `WarmMusicDisplayHost`, `ZoneFrameOverlay`, `ZoneTransitionVeilOverlay` | Размещение чужих приложений в зонах на VirtualDisplay (единственный window host; freeform удалён, не fallback), геометрия задач, перенос существующих задач между дисплеями, скрытый тёплый дисплей музыки, рамки/переходы |
 | Настройки и система | `settings/`: `DriveSettings`, `DriveSettingsCodec`, `DriveSettingsStore`; `system/`: `SettingsBackup`, `DiagnosticsExporter`, `NetworkTimeProbe`, `PreferredWifiController`, `WifiAdbController`, `SensorProbe` | Модель настроек, JSON-кодек с клампами, SharedPreferences-хранилище, строгий импорт/экспорт бэкапа, диагностика, Wi-Fi/ADB/время/сенсоры |
 | Медиа | `media/`: `MediaSessionController`, `MediaSessionMapper`, `MediaWakePlanner`, `MusicNotificationListener`; `MusicAutostartPolicy`, `MusicAutostartStore`, `MusicAutostartController`, `AccSleepSessionGate`, `PlaybackTransitionTracker` | MediaSession-управление, маппинг пакетов, один подтверждённый путь фонового запуска музыки; автозапуск Яндекс Музыки (сессионная политика, скрытый старт, классификация ручной/автопаузы) |
 | Каталог и лаборатория | `catalog/`: `AppDrawerCatalog`, `CatalogPresentation`; `vdlab/VirtualDisplayLabActivity` | Каталог приложений (поиск/сортировка/категории), лаборатория VirtualDisplay |
@@ -236,16 +236,15 @@ flush), а не по `deliver`:
   OEM-команд), вызывает `store.dispatch(...)` и `CockpitEffectHandler`, возвращает
   `CommandResult(traceId, command, progress, reason)`; последние 32 трассы хранятся для диагностики.
 - `CockpitEffectHandler` реализован в `MainActivity` (`createEffectHandler()`): `applyScene` /
-  `restoreScene` → `applySceneV3`/`restoreCockpitScene` → `FreeformTaskController` (fallback) или
-  `VirtualDisplayZoneHost` (VD-режим по умолчанию), `launchAppInZone`, `maximizeZone`, `swapZones`,
+  `restoreScene` → `applySceneV3`/`restoreCockpitScene` → `VirtualDisplayZoneHost` (единственный window host), `launchAppInZone`, `maximizeZone`, `swapZones`,
   OEM-камера/COMAND, медиа, тема, screen off, status bar.
 - `ShellOverlayWindowHost` размещает Top Command Bar и панели (settings, scene picker, vehicle center,
   board journal, diagnostics, drawer, quick controls, workspace studio и др.) в геометрии
   `DisplayLayoutSnapshot` (`core/geometry/WorkspaceGeometryEngine`).
-- `FreeformTaskController` работает через `AppTaskController` и `TaskGeometryResolver`
-  (`TaskSummary`, `PlacementPhase.PENDING/VERIFIED`); `VirtualDisplayZoneHost` хостит приложения в
-  `SurfaceView` на trusted VirtualDisplay (требует `android.uid.system`). Оверлеи
-  `ZoneFrameOverlay`/`ZoneTransitionVeilOverlay` рисуют рамки зон и вуаль перехода.
+- `VirtualDisplayZoneHost` хостит приложения в `SurfaceView` на trusted VirtualDisplay (требует
+  `android.uid.system`); `AppTaskController`/`TaskGeometryResolver` предоставляют геометрию/таски.
+  Оверлеи `ZoneFrameOverlay`/`ZoneTransitionVeilOverlay` рисуют рамки зон и вуаль перехода.
+  Freeform window host удалён (не fallback): путь размещения — только VD.
 
 ---
 
@@ -416,8 +415,8 @@ onLauncherReady() ──(2 с, один раз на активацию)──►
 - **Перенос существующей задачи:** `TaskDisplayMover.moveExistingTaskToDisplay` вызывается:
   (1) `WarmMusicDisplayHost.ensureLaunched` перед запуском (переиспользовать уже существующий таск);
   (2) `WarmMusicDisplayHost.moveTaskToDisplay(pkg, Display.DEFAULT_DISPLAY)` из
-  `MainActivity.launchAppFullscreen` до `freeformTasks.openFullscreen`/OEM-запуска при
-  `useVirtualDisplay` — fullscreen-запуск поднимает тёплый таск на display 0; (3) в VD-зоне —
+  `MainActivity.launchAppFullscreen` до OEM/обычного fullscreen-запуска — fullscreen-запуск поднимает
+  тёплый таск на display 0; (3) в VD-зоне —
   `VirtualDisplayZoneHost.launchOnDisplay` → `TaskDisplayMover` переносит таск на VD зоны. Второй
   экземпляр/дубль сессии не создаётся; после закрытия медиа-зоны играющая музыка продолжает работу.
 - **ACC-сон:** старт сна фиксируется только по наблюдённому OEM-вещанию через
@@ -437,12 +436,11 @@ onLauncherReady() ──(2 с, один раз на активацию)──►
   `manualPause`. На пробуждении (`accSleeping true → false`) и в `recheckDisplayOwnership()` после
   снятия `waitingForDisplayReturn` вызывается `onLauncherReady()`.
 - **Точки запуска `onLauncherReady()`:** конец `onCreate` (через `decorView.post`), `onResume()`,
-  `recheckDisplayOwnership()`, пробуждение ACC. `canAttempt = useVirtualDisplay && cockpitStarted &&
-  !isDestroyed && !accSleeping && !windowChangesSuspended && !waitingForDisplayReturn`. Повторные
+  `recheckDisplayOwnership()`, пробуждение ACC. `canAttempt = cockpitStarted && !isDestroyed &&
+  !accSleeping && !windowChangesSuspended && !waitingForDisplayReturn`. Повторные
   вызовы дедуплицируются контроллером; возврат в лаунчер из другого приложения в ту же сессию
   повторный запуск не инициирует.
-- **Freeform no-op:** при `windowHostMode = Freeform` (`useVirtualDisplay == false`) `canAttempt`
-  ложен — автозапуск тихо не выполняется, без диалогов, крашей и звука.
+- **VD-only:** window host — только VirtualDisplay (freeform удалён, не fallback); `WindowHostMode`/переключатель режима удалены.
 - **`onDestroy`:** `musicAutostart.cancel()` и `warmMusicHost.release()` до `mediaController.stop()`.
 - **Настройка и импорт:** клик по `switchMusicAutostart` → `saveMusicOptions(...)` +
   `musicAutostart.onSettingChanged()`; `applyImportedSettings` (ветка без смены режима окон) →
@@ -640,7 +638,7 @@ powershell -ExecutionPolicy Bypass -File tools\build-platform-apk.ps1 `
   с дока/виджета/кнопок/приложения; звонок не ставит латч; медиа-зона/fullscreen подхватывают тёплый
   таск без второго экземпляра; ACC-сон освобождает `C207_music_warm`; чек-лист —
   `docs/MUSIC_AUTOSTART_RESULTS.md`.
-- Оболочка/окна на ГУ: порядок окон и z-order, freeform-fallback и VD-режим, жесты, фокус, DPAD/крутилка,
+- Оболочка/окна на ГУ: порядок окон и z-order, VD-only (freeform удалён), жесты, фокус, DPAD/крутилка,
   OEM-камера/COMAND, системный приоритет и ACC-сон (мигание и устаревший запас хода гаснут).
 - Вне рамок фазы (не-цели): CAN2/CAN3 дамп (решение владельца №1), заднее водительское стекло при
   обоих открытых, кнопки руля, физические ACC/360/HOLD/HFP/55 Гц, калибровка вентилятора/климата,

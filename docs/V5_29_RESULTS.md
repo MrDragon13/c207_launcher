@@ -70,3 +70,7 @@ Honest note: live before/after jank delta cannot be claimed without car data; th
 - APK rebuilt from same HEAD with `tools/build-platform-apk.ps1` (platform key, SkipTests after separate test run).
 - Emulator smoke (`emulator-5554` only): install OK, launch OK, `versionName=5.29` confirmed, screenshot `D:\GT7\pass5_final\v529\smoke_postfix.png`.
 - Unit tests (rebuild): **71 suites / 406 tests, 0 failures, 0 errors, 0 skipped** (`:app:testDebugUnitTest --rerun-tasks --offline`).
+
+## Post-v5.29 cleanup (2026-12-23)
+
+- VD-only cleanup (commit `4271df4`): removed `FreeformTaskController` and `WindowHostMode` (freeform window host path and mode toggle). VirtualDisplay is the only window host (not a fallback). See `docs/ARCHITECTURE.md` section 6.
