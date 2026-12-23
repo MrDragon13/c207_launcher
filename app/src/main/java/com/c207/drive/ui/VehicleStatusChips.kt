@@ -51,6 +51,8 @@ object VehicleStatusChips {
             StatusChip("Люк проветр", 1).takeIf { status.sunroofState == 2 },
             StatusChip("Габарит Л", 1).takeIf { status.parkingLightLeft == true },
             StatusChip("Габарит П", 1).takeIf { status.parkingLightRight == true },
+            StatusChip("Замок: отперт", 1).takeIf { status.centralLock == com.c207.drive.core.model.CentralLockState.UNLOCKED },
+            StatusChip("Замок: заперт", 1).takeIf { status.centralLock == com.c207.drive.core.model.CentralLockState.LOCKED },
             StatusChip("Вод. дверь", 3).takeIf { status.driverDoorOpen == true },
             StatusChip("Пасс. дверь", 3).takeIf { status.passengerDoorOpen == true },
             StatusChip("Багажник", 3).takeIf { status.trunkOpen == true },

@@ -164,6 +164,15 @@ class VehicleStatusChipsTest {
         assertTrue(StatusChip("Ремень пасс.", 2) in chips)
     }
 
+    @Test fun `central lock chips show unlocked and locked states`() {
+        val unlocked = chips(VehicleStatus(speed = null, speedFromGps = false, rpm = null, centralLock = com.c207.drive.core.model.CentralLockState.UNLOCKED))
+        assertTrue(StatusChip("Замок: отперт", 1) in unlocked)
+        val locked = chips(VehicleStatus(speed = null, speedFromGps = false, rpm = null, centralLock = com.c207.drive.core.model.CentralLockState.LOCKED))
+        assertTrue(StatusChip("Замок: заперт", 1) in locked)
+        val unknown = labels(VehicleStatus(speed = null, speedFromGps = false, rpm = null, centralLock = null))
+        assertTrue(unknown.none { it.startsWith("Замок:") })
+    }
+
     private fun chips(status: VehicleStatus): List<StatusChip> = VehicleStatusChips.build(status)
 
     private fun labels(status: VehicleStatus): List<String> = chips(status).map { it.label }

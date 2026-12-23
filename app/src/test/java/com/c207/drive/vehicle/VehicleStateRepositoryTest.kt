@@ -265,4 +265,18 @@ class VehicleStateRepositoryTest {
         assertEquals(95, other.currentState().coolantTempC.value)
         assertEquals(89, other.currentState().oilTempC.value)
     }
+
+    @Test fun `central lock starts unlocked and latches pulses then resets unlocked`() {
+        val repo = VehicleStateRepository { 1_000L }
+        assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)
+        repo.onRawCanFrame(0x012d, byteArrayOf(0x01, 0x07, 0x20, 0xaa.toByte(), 0xf0.toByte(), 0x25, 0xb7.toByte(), 0x7c))
+        assertEquals(com.c207.drive.core.model.CentralLockState.LOCKED, repo.currentState().centralLock.value)
+        assertEquals(com.c207.drive.core.model.CentralLockState.LOCKED, VehicleStatus.from(repo.currentState(), 1_000L).centralLock)
+        repo.onRawCanFrame(0x002, byteArrayOf(0x11, 0x80.toByte(), 0xc0.toByte(), 0x00, 0x0f))
+        assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)
+        repo.onRawCanFrame(0x002, byteArrayOf(0x21, 0x80.toByte(), 0xc0.toByte(), 0x00, 0x0f))
+        assertEquals(com.c207.drive.core.model.CentralLockState.LOCKED, repo.currentState().centralLock.value)
+        repo.resetVehicleReadings()
+        assertEquals(com.c207.drive.core.model.CentralLockState.UNLOCKED, repo.currentState().centralLock.value)
+    }
 }

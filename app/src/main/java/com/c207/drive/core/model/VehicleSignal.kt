@@ -85,6 +85,7 @@ data class VehicleState(
     val sunroofState: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x034d_sunroof"),
     val doorDriver: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_door_decoder"),
     val doorPassenger: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_door_decoder"),
+    val centralLock: VehicleSignal<CentralLockState> = VehicleSignal.valid(CentralLockState.UNLOCKED, "c207_boot_unlocked", 0L, "boot"),
     val steeringAngleDeg: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_steer_decoder"),
     val gasPedalPercent: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_gas_decoder"),
     val frontFog: VehicleSignal<Boolean> = VehicleSignal.unavailable("no_can_fog_decoder"),

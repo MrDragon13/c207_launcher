@@ -272,7 +272,14 @@ class VehicleStateRepository(
                     )
                 )
             }
-            is RawCanC207Decoder.Reading.DoorSummary -> state
+            is RawCanC207Decoder.Reading.DoorSummary -> {
+                reading.lockCommand?.let { applyCentralLock(it, tag, canId, now) }
+                state
+            }
+            is RawCanC207Decoder.Reading.CentralLockPulse -> {
+                applyCentralLock(reading.command, tag, canId, now)
+                state
+            }
             is RawCanC207Decoder.Reading.Steering -> state.copy(
                 steeringAngleDeg = applyIfNotValid(state.steeringAngleDeg, reading.angleDeg)
             )
@@ -521,6 +528,23 @@ class VehicleStateRepository(
                 )
             }
         }
+    }
+
+    private fun applyCentralLock(command: RawCanC207Decoder.CentralLockCommand, tag: String, canId: Int, now: Long) {
+        val next = if (command == RawCanC207Decoder.CentralLockCommand.LOCK) {
+            com.c207.drive.core.model.CentralLockState.LOCKED
+        } else {
+            com.c207.drive.core.model.CentralLockState.UNLOCKED
+        }
+        runCatching {
+            android.util.Log.d(
+                "C207Lock",
+                "can=0x${canId.toString(16)} source=$tag event=$command state=$next"
+            )
+        }
+        state = state.copy(
+            centralLock = VehicleSignal.valid(next, tag, now, RawCanC207Decoder.DECODER_VERSION)
+        )
     }
 
     private fun acceptCoolant(raw: Int, now: Long, tag: String) {

@@ -18,13 +18,17 @@ object RawCanC207Decoder {
     const val C207_TANK_LITERS = 66f
 
     enum class IgnitionState { OFF, ACC, ON, CRANK }
+    enum class CentralLockCommand { LOCK, UNLOCK }
 
     sealed interface Reading {
         /** 0x001 (CAN1/CAN2): b0 = 0xCF off, 0xC2 acc, 0xCC ignition on, 0x07/0xC4/0xC5 crank; b1 bit 1 (0x02) = brake pedal pressed. */
         data class Ignition(val state: IgnitionState, val brakePedalPressed: Boolean? = null) : Reading
 
-        /** 0x002 (CAN1): b0 = 0x01 closed, 0x02 open; b3 = driver front window position (0x00/0x01 closed, >0x01 open/partial). */
-        data class DoorSummary(val anyOpen: Boolean, val driverFrontWindowOpen: Boolean? = null) : Reading
+        /** 0x002 (CAN1): b0 bit1 = any door open, bit5 (0x20) = lock pulse, bit4 (0x10) = unlock pulse; b3 = driver front window position (legacy). */
+        data class DoorSummary(val anyOpen: Boolean, val driverFrontWindowOpen: Boolean? = null, val lockCommand: CentralLockCommand? = null) : Reading
+
+        /** 0x012d (CAN1): b2=0x20/b3=0xAA-or-00 = lock pulse, b2=0x50/b3=0x55-or-00 = unlock pulse. */
+        data class CentralLockPulse(val command: CentralLockCommand) : Reading
 
         /** 0x004 (CAN1): b2 bit 6 (0x40) set = passenger front window closed; clear = open (`80 76` vs `c0 00`). */
         data class PassengerFrontWindow(val open: Boolean) : Reading
@@ -233,17 +237,27 @@ object RawCanC207Decoder {
                 )
             }
 
-            0x002 -> when (b(0)) {
-                0x01 -> Reading.DoorSummary(
-                    anyOpen = false,
-                    driverFrontWindowOpen = if (data.size >= 4) b(3) > 1 else null
+            0x002 -> {
+                val flags = b(0)
+                Reading.DoorSummary(
+                    anyOpen = (flags and 0x02) != 0,
+                    driverFrontWindowOpen = if (data.size >= 4) b(3) > 1 else null,
+                    lockCommand = when {
+                        (flags and 0x20) != 0 -> CentralLockCommand.LOCK
+                        (flags and 0x10) != 0 -> CentralLockCommand.UNLOCK
+                        else -> null
+                    }
                 )
-                0x02 -> Reading.DoorSummary(
-                    anyOpen = true,
-                    driverFrontWindowOpen = if (data.size >= 4) b(3) > 1 else null
-                )
-                else -> null
             }
+
+            0x012d -> if (data.size >= 4) {
+                val command = when {
+                    b(2) == 0x20 && (b(3) == 0xAA || b(3) == 0x00) -> CentralLockCommand.LOCK
+                    b(2) == 0x50 && (b(3) == 0x55 || b(3) == 0x00) -> CentralLockCommand.UNLOCK
+                    else -> null
+                }
+                command?.let { Reading.CentralLockPulse(it) }
+            } else null
 
             0x004 -> if (data.size >= 3) {
                 Reading.PassengerFrontWindow(open = (b(2) and 0x40) == 0)

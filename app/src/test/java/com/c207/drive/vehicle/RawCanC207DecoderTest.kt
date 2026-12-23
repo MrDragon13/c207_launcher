@@ -354,6 +354,32 @@ class RawCanC207DecoderTest {
         assertTrue(lightsAhb.autoHighBeam)
     }
 
+    @Test fun decodesCentralLockPulsesFrom012dAnd0002() {
+        assertEquals(
+            RawCanC207Decoder.CentralLockCommand.LOCK,
+            (RawCanC207Decoder.decode(0x012d, bytes(0x01, 0x07, 0x20, 0xaa, 0xf0, 0x25, 0xb7, 0x7c)) as RawCanC207Decoder.Reading.CentralLockPulse).command
+        )
+        assertEquals(
+            RawCanC207Decoder.CentralLockCommand.LOCK,
+            (RawCanC207Decoder.decode(0x012d, bytes(0x01, 0x07, 0x20, 0x00, 0xf0, 0x25, 0xb7, 0x7c)) as RawCanC207Decoder.Reading.CentralLockPulse).command
+        )
+        assertEquals(
+            RawCanC207Decoder.CentralLockCommand.UNLOCK,
+            (RawCanC207Decoder.decode(0x012d, bytes(0x01, 0x07, 0x50, 0x55, 0xf0, 0x25, 0xb7, 0x7c)) as RawCanC207Decoder.Reading.CentralLockPulse).command
+        )
+        assertNull(RawCanC207Decoder.decode(0x012d, bytes(0x01, 0x0f, 0x00, 0x00, 0xf0, 0x25, 0xb7, 0x7c)))
+        val lock2 = RawCanC207Decoder.decode(0x002, bytes(0x21, 0x80, 0xc0, 0x00, 0x0f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertEquals(RawCanC207Decoder.CentralLockCommand.LOCK, lock2.lockCommand)
+        assertFalse(lock2.anyOpen)
+        val unlock2 = RawCanC207Decoder.decode(0x002, bytes(0x11, 0x80, 0xc0, 0x00, 0x0f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertEquals(RawCanC207Decoder.CentralLockCommand.UNLOCK, unlock2.lockCommand)
+        val base = RawCanC207Decoder.decode(0x002, bytes(0x01, 0x80, 0xc0, 0x00, 0x0f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertNull(base.lockCommand)
+        val door = RawCanC207Decoder.decode(0x002, bytes(0x02, 0x80, 0xc0, 0x00, 0x0f)) as RawCanC207Decoder.Reading.DoorSummary
+        assertTrue(door.anyOpen)
+        assertNull(door.lockCommand)
+    }
+
     @Test
     fun driverRearWindowDerivedFromAggregateAndFront() {
         val repo = VehicleStateRepository(clockMs = { 7000L })
