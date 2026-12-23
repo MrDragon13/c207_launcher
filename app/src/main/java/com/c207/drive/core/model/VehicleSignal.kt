@@ -123,5 +123,7 @@ data class VehicleState(
     val weatherTempC: Int? = null,
     val weatherLabel: String = "",
     val rangeBasisL100: VehicleSignal<Float> = VehicleSignal.unavailable("c207_trip_calc"),
-    val climatePassengerDirCode: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x00bb_dir")
+    val climatePassengerDirCode: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x00bb_dir"),
+    val climateFanAutoCan1: VehicleSignal<Boolean> = VehicleSignal.unavailable("c207_0x00bb_fan"),
+    val climateFanLevelCan1: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x00bb_fan")
 )

@@ -362,7 +362,9 @@ class VehicleStateRepository(
                 climateDirCode = applyIfNotValid(state.climateDirCode, reading.driverDirCode, verified = true),
                 climatePassengerDirCode = applyIfNotValid(state.climatePassengerDirCode, reading.passengerDirCode, verified = true),
                 frontDefrost = applyMultiSource(state.frontDefrost, reading.maxDefrost, "_0x00bb", "_0x020b"),
-                climateAutoCan1 = applyMultiSource(state.climateAutoCan1, reading.autoOn, "_0x00bb", "_0x020b")
+                climateAutoCan1 = applyMultiSource(state.climateAutoCan1, reading.autoOn, "_0x00bb", "_0x020b"),
+                climateFanAutoCan1 = applyIfNotValid(state.climateFanAutoCan1, reading.fanAuto, verified = true),
+                climateFanLevelCan1 = applyIfNotValid(state.climateFanLevelCan1, reading.fanLevel, verified = true)
             )
             is RawCanC207Decoder.Reading.ClimateZone -> state.copy(
                 climateZoneSplit = applyIfNotValid(state.climateZoneSplit, reading.zoneSplit, verified = true)

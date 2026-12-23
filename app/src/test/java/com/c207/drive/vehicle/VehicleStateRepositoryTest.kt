@@ -364,6 +364,19 @@ class VehicleStateRepositoryTest {
         assertEquals(com.c207.drive.core.model.DriveMode.E, repo.currentState().driveMode.value)
     }
 
+    @Test fun `can fan auto and level map to status`() {
+        val repo = VehicleStateRepository { 1_000L }
+        fun b(vararg v: Int) = v.map { it.toByte() }.toByteArray()
+        repo.onRawCanFrame(0x0bb, b(0x36, 0x8c, 0x6d, 0x37, 0x00))
+        val st = repo.currentState()
+        assertEquals(true, st.climateFanAutoCan1.value)
+        assertEquals(3, st.climateFanLevelCan1.value)
+        val status = VehicleStatus.from(st, 1_000L)
+        assertEquals(true, status.climateFanAutoCan1)
+        assertEquals(3, status.climateFanLevelCan1)
+        assertEquals(3, st.climateDirCode.value)
+    }
+
     @Test fun `door flags from 002f drive doors any door and interior light`() {
         var now = 1_000L
         val repo = VehicleStateRepository { now }

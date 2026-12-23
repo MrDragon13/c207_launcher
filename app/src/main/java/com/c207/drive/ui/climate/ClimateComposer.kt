@@ -13,7 +13,9 @@ data class ClimateCanInput(
     val maxDefrost: Boolean? = null,
     val zoneSplit: Boolean? = null,
     val driverSetpointC: Float? = null,
-    val passengerSetpointC: Float? = null
+    val passengerSetpointC: Float? = null,
+    val fanAuto: Boolean? = null,
+    val fanLevel: Int? = null
 )
 
 data class TempDisplay(val valueC: Float? = null, val limit: String? = null)
@@ -44,11 +46,11 @@ object ClimateComposer {
         val f = factory?.takeIf { it.hasVerifiedReading() }
         val available = f != null || listOf(
             can.driverDirCode, can.passengerDirCode, can.autoOn, can.maxDefrost,
-            can.zoneSplit, can.driverSetpointC, can.passengerSetpointC
+            can.zoneSplit, can.driverSetpointC, can.passengerSetpointC, can.fanAuto, can.fanLevel
         ).any { it != null }
         val auto = when {
-            can.autoOn == true || f?.autoOn == true || f?.fanAuto == true || f?.rightFanAuto == true -> true
-            can.autoOn == false || f?.autoOn == false -> false
+            can.autoOn == true || can.fanAuto == true || f?.autoOn == true || f?.fanAuto == true || f?.rightFanAuto == true -> true
+            can.autoOn == false || can.fanAuto == false || f?.autoOn == false -> false
             else -> null
         }
         val zone = when {
@@ -82,7 +84,8 @@ object ClimateComposer {
             passengerTemp = passengerTemp,
             driverAirflow = dirLabel(can.driverDirCode) ?: factoryMaskLabel(f?.airflowMode),
             passengerAirflow = dirLabel(can.passengerDirCode) ?: factoryMaskLabel(f?.rightAirflowMode ?: f?.airflowMode),
-            fanLevel = f?.fanLevel?.coerceIn(0, FAN_LEVEL_MAX),
+            fanLevel = f?.fanLevel?.coerceIn(0, FAN_LEVEL_MAX)
+                ?: can.fanLevel?.takeIf { it in 0..FAN_LEVEL_MAX },
             fanSidesDiffer = f?.rightFanLevel != null && f.fanLevel != null && f.rightFanLevel != f.fanLevel
         )
     }

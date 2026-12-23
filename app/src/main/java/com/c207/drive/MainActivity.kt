@@ -4556,7 +4556,7 @@ class MainActivity : AppCompatActivity() {
             ClimateCanInput(
                 status.climateDirCode, status.climatePassengerDirCode, status.climateAutoCan1,
                 status.frontDefrost, status.climateZoneSplit, status.climateTempDriverC,
-                status.climateTempPassengerC
+                status.climateTempPassengerC, status.climateFanAutoCan1, status.climateFanLevelCan1
             ),
             factoryClimate
         )

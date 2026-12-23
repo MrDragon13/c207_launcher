@@ -226,6 +226,23 @@ class ClimateComposerTest {
         assertEquals(0, clampedLow.fanLevel)
     }
 
+    @Test fun `can fan level and auto are fallback besides factory`() {
+        val canOnly = ClimateComposer.compose(ClimateCanInput(fanLevel = 4), null)
+        assertTrue(canOnly.available)
+        assertEquals(4, canOnly.fanLevel)
+        val factoryWins = ClimateComposer.compose(
+            ClimateCanInput(fanLevel = 4),
+            ClimateState(fanLevel = 2, verified = true)
+        )
+        assertEquals(2, factoryWins.fanLevel)
+        assertEquals(true, ClimateComposer.compose(ClimateCanInput(fanAuto = true), null).autoOn)
+        assertEquals(false, ClimateComposer.compose(ClimateCanInput(fanAuto = false), null).autoOn)
+        assertEquals(true, ClimateComposer.compose(
+            ClimateCanInput(fanAuto = true),
+            ClimateState(autoOn = false, verified = true)
+        ).autoOn)
+    }
+
     @Test fun `factory-only reading still available and powerOn false passes through`() {
         val factory = ClimateState(
             powerOn = false, acOn = false, ecoOn = false, recircOn = false,

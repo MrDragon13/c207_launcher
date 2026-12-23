@@ -357,6 +357,22 @@ class RawCanC207DecoderTest {
         assertTrue(lightsAhb.autoHighBeam)
     }
 
+    @Test fun decodesFanAutoAndLevelFrom00bb() {
+        fun air(vararg v: Int) = RawCanC207Decoder.decode(0x0bb, bytes(*v)) as RawCanC207Decoder.Reading.ClimateAirflow
+        val a = air(0xff, 0x8c, 0x6d, 0x37, 0x00)
+        assertTrue(a.autoOn); assertEquals(true, a.fanAuto); assertEquals(3, a.fanLevel); assertFalse(a.maxDefrost)
+        val b = air(0xff, 0x0c, 0x6d, 0x27, 0x00)
+        assertTrue(b.autoOn); assertEquals(false, b.fanAuto); assertEquals(2, b.fanLevel)
+        val c = air(0xff, 0x8c, 0x6d, 0x07, 0x00)
+        assertEquals(true, c.fanAuto); assertNull(c.fanLevel)
+        val d = air(0xff, 0x8c, 0x6d, 0x67, 0x00)
+        assertNull(d.fanLevel)
+        val e = air(0xff, 0x9c, 0x6d, 0x07, 0x00)
+        assertEquals(true, e.fanAuto)
+        val f = air(0xff, 0x8c, 0x6c, 0x27, 0x00)
+        assertFalse(f.maxDefrost)
+    }
+
     @Test fun decodesWindowPositionsAndMirrors() {
         fun pos(id: Int, vararg v: Int) = RawCanC207Decoder.decode(id, bytes(*v)) as RawCanC207Decoder.Reading.WindowPosition
         val d47 = RawCanC207Decoder.decode(0x002, bytes(0x02, 0x80, 0xa0, 0x2f, 0x4f)) as RawCanC207Decoder.Reading.DoorSummary

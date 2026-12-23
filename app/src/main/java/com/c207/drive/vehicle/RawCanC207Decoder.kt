@@ -109,12 +109,14 @@ object RawCanC207Decoder {
             val passengerVent: Int
         ) : Reading
 
-        /** 0x00bb (CAN1): climate airflow direction (7 modes, separate driver/passenger nibbles), AUTO & MAX defrost. */
+        /** 0x00bb (CAN1): airflow nibbles, AUTO/MAX, fan AUTO (b1 & 0x80) and fan level (b3 >> 4, valid 1..5). */
         data class ClimateAirflow(
             val driverDirCode: Int,
             val passengerDirCode: Int,
             val autoOn: Boolean,
-            val maxDefrost: Boolean
+            val maxDefrost: Boolean,
+            val fanAuto: Boolean? = null,
+            val fanLevel: Int? = null
         ) : Reading
 
         /** 0x00bc (CAN1): b5 bit 2 (0x04) active-low = dual-zone split (`0x02` ZONE ON, `0x06` SYNC). */
@@ -385,7 +387,9 @@ object RawCanC207Decoder {
                     driverDirCode = (b(0) shr 4) and 0x0F,
                     passengerDirCode = b(0) and 0x0F,
                     autoOn = (b(1) and 0x0c) != 0,
-                    maxDefrost = (b(2) and 0x02) != 0
+                    maxDefrost = (b(2) and 0x02) != 0,
+                    fanAuto = (b(1) and 0x80) != 0,
+                    fanLevel = if (data.size >= 4) (b(3) shr 4).takeIf { it in 1..5 } else null
                 )
             } else null
 
