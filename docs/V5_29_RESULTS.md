@@ -6,11 +6,11 @@
 **╨Я╨╗╨░╨╜:** `docs/superpowers/plans/2026-12-23-v5.29-no-car-foundation.md`
 **Spec:** `docs/superpowers/specs/2026-12-23-v5.29-no-car-foundation-design.md`
 **APK:** `E-Coupe-v5.29-no-car-foundation-platform.apk` тАФ 38 730 399 ╨С,
-SHA-256 `9c1c8522ca88e889b7eeeaec2593c02fac46b56c76062cb8b17f36ec86ab943e`,
+SHA-256 `9835721b807357ab18440ba73ac2013a51c84d505b1c89959a8cdb1f6b4390a4`,
 ╨┐╨╛╨┤╨┐╨╕╤Б╤М platform `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8`.
 **╨в╨╡╨│:** `v5.29-no-car-foundation` (╤А╨╡╨╗╨╕╨╖╨╜╤Л╨╣ ╨║╨╛╨╝╨╝╨╕╤В, ╤Б╨╝. git).
 **Bundle:** `D:\GT7\backup\C207Drive-v3-living-cockpit-v5.29-no-car-foundation.bundle` тАФ 64 948 406 ╨С,
-SHA-256 `f8767f3ac778c99142c2ea027bce7953a0b943e1dd119e611babcc3c66e74ef1`,
+SHA-256 `6e49855eacfa9807d075707c9251133d35d82642c7a030bd2b7a552c6987bbe1`,
 `git bundle verify` тАФ okay, ╨┐╨╛╨╗╨╜╨░╤П ╨╕╤Б╤В╨╛╤А╨╕╤П.
 
 ## ╨з╤В╨╛ ╤А╨╡╨░╨╗╨╕╨╖╨╛╨▓╨░╨╜╨╛ (Tasks 1-8)
