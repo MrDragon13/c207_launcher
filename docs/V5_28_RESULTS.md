@@ -5,7 +5,7 @@
 **База:** `c6e73f3` (релиз v5.27) + docs-фикс `93873de`
 **План:** `docs/superpowers/plans/2026-12-23-v5.28-signals-and-field-fixes.md`
 **APK:** `E-Coupe-v5.28-platform.apk` — 38 697 631 Б,
-SHA-256 `e98e5c38f43a07cc0a84011d882e075d1445945b3074402a925fe1b0faa47faf`,
+SHA-256 `c38561fe6dcdcbca236ca7c204cde177d62b12f8a3f648a77ba19399a7eac42c`,
 подпись platform `c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8`.
 **Тег:** `v5.28-signals` → `c29e821` (релизный коммит).
 **Bundle:** `D:\GT7\backup\C207Drive-v3-living-cockpit-v5.28-signals.bundle` — 64 858 203 Б,
