@@ -24,10 +24,6 @@ class DriveSettingsStore(context: Context) {
     fun saveConfirmed(settings: DriveSettings): Boolean =
         prefs.edit().putString("settings_json", DriveSettingsCodec.toJson(settings)).commit()
 
-    fun saveHostImport(previous: DriveSettings, next: DriveSettings): Boolean =
-        prefs.edit().putString("host_import_rollback", DriveSettingsCodec.toJson(previous))
-            .putString("settings_json", DriveSettingsCodec.toJson(next)).commit()
-
     fun pendingHostImport(): DriveSettings? = prefs.getString("host_import_rollback", null)
         ?.let { DriveSettingsCodec.fromJson(it) }
 

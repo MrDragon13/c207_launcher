@@ -3218,17 +3218,14 @@ class MainActivity : AppCompatActivity() {
         val visibleZones = profile.zones
         val media = visibleZones.firstOrNull { it.id == "media" }?.content
         val mediaPackage = (media as? ContentSpec.AndroidApp)?.packageName
-        val mediaBounds = if (state.maximizedZoneId == "media") fullContentBounds else mediaZoneBounds
-        val mediaVisibility = mediaPackage?.let { observeZonePackageVisibility("media", it, mediaBounds) }
+        val mediaVisibility = mediaPackage?.let { observeZonePackageVisibility("media", it) }
         val widgetExposed = media != null && musicCompanionPanel.isShown &&
             (mediaPackage == null || mediaVisibility == ObservedVisibility.HIDDEN)
         if (widgetExposed) return ObservedVisibility.VISIBLE to true
         val musicApp = visibleZones.firstOrNull { (it.content as? ContentSpec.AndroidApp)?.packageName == "ru.yandex.music" }
         val observed = when (musicApp?.id) {
             "media" -> mediaVisibility ?: ObservedVisibility.UNKNOWN
-            "nav" -> observeZonePackageVisibility(
-                "nav", "ru.yandex.music", if (state.maximizedZoneId == "nav") fullContentBounds else navZoneBounds
-            )
+            "nav" -> observeZonePackageVisibility("nav", "ru.yandex.music")
             else -> ObservedVisibility.HIDDEN
         }
         return observed to false
@@ -3847,7 +3844,7 @@ class MainActivity : AppCompatActivity() {
         val windows = expectedSceneWindows(profile)
         val music = windows["media"]
         return if (temporaryMusicSceneId == profile.id && music != null &&
-            observeZonePackageVisibility("media", music.first, music.second) == ObservedVisibility.HIDDEN
+            observeZonePackageVisibility("media", music.first) == ObservedVisibility.HIDDEN
         ) windows.keys - "media" else windows.keys
     }
 
@@ -3976,10 +3973,6 @@ class MainActivity : AppCompatActivity() {
             motion.transitionIcon(dockSceneIcon, icon, mode)
         }
         dockScene.stateDescription = profile.title
-    }
-    private fun bringCockpitTaskToFront() {
-        val activityManager = getSystemService(ActivityManager::class.java) ?: return
-        runCatching { activityManager.moveTaskToFront(taskId, 0) }
     }
 
     private fun isCurrentSceneOperation(generation: Long): Boolean {
@@ -5337,7 +5330,7 @@ class MainActivity : AppCompatActivity() {
         dockSystemShade.contentDescription = getString(R.string.open_system_shade_with_network, getString(label))
     }
 
-    private fun observeZonePackageVisibility(zoneId: String, packageName: String, _bounds: Rect?): ObservedVisibility =
+    private fun observeZonePackageVisibility(zoneId: String, packageName: String): ObservedVisibility =
         if (vdHost.isZoneVisible(zoneId, packageName)) ObservedVisibility.VISIBLE else ObservedVisibility.HIDDEN
 
     private fun workspaceLayerBoundsPost(block: () -> Unit) {
