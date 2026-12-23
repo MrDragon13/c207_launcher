@@ -3151,16 +3151,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun rememberFullscreenApp(packageName: String) {
         val generation = cockpitStore.state.transactionGeneration
-        val deadline = android.os.SystemClock.uptimeMillis() + 1_500L
+        val watch = com.c207.drive.windowing.LaunchWatch()
+        watch.start(packageName, android.os.SystemClock.uptimeMillis(), launchAccepted = true)
         val verify = object : Runnable {
             override fun run() {
                 if (cockpitStore.state.windowChangesSuspended || cockpitStore.state.transactionGeneration != generation) return
-                if (freeformTasks.isFullscreenAppVisible(packageName)) {
-                    settingsStore.recordRecentApp(packageName)
-                } else if (android.os.SystemClock.uptimeMillis() < deadline) {
-                    snapBackHandler.postDelayed(this, 100L)
-                } else {
-                    Toast.makeText(this@MainActivity, R.string.catalog_launch_failed, Toast.LENGTH_SHORT).show()
+                val outcome = watch.onTick(android.os.SystemClock.uptimeMillis(), freeformTasks.isFullscreenAppVisible(packageName))
+                when (outcome) {
+                    com.c207.drive.windowing.LaunchWatch.Outcome.CONFIRMED -> settingsStore.recordRecentApp(packageName)
+                    com.c207.drive.windowing.LaunchWatch.Outcome.WAITING -> snapBackHandler.postDelayed(this, 100L)
+                    com.c207.drive.windowing.LaunchWatch.Outcome.FAILED ->
+                        Toast.makeText(this@MainActivity, R.string.catalog_launch_failed, Toast.LENGTH_SHORT).show()
+                    else -> Unit
                 }
             }
         }
