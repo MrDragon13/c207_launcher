@@ -427,8 +427,28 @@ class BoardJournalOverlay(
                 }
                 card.addView(bodyText(if (expanded) "Свернуть" else "Показать (${group.rows.size})", textMuted))
             }
-            if (expanded) group.rows.forEach { card.addView(signalRowView(it)) }
+            if (expanded) addSignalRows(card, group.rows)
             contentContainer.addView(card)
+        }
+    }
+
+    /** Two signal cells per line: the tab stays readable and half as tall on the wide screen. */
+    private fun addSignalRows(container: LinearLayout, rows: List<SignalRow>) {
+        for (i in rows.indices step 2) {
+            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            line.addView(
+                signalRowView(rows[i]),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (i + 1 < rows.size) {
+                line.addView(
+                    signalRowView(rows[i + 1]),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 }
+                )
+            } else {
+                line.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            }
+            container.addView(line)
         }
     }
 
