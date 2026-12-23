@@ -154,7 +154,7 @@ class DebugHttpServer(
         if (executor == null) return
         try {
             executor.shutdownNow()
-            executor.awaitTermination(1, TimeUnit.SECONDS)
+            // Do not await on caller thread (may be UI thread). Socket is already closed.
         } catch (_: Exception) {
         }
     }

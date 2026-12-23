@@ -19,9 +19,9 @@ class DebugHttpServerTest {
             snapshot = { """{"ok":true,"value":42}""" }
         )
         server.start()
+        val port = server.listeningPort()
         try {
             assertTrue(server.isRunning())
-            val port = server.listeningPort()
             assertTrue("ephemeral port should be assigned", port > 0)
 
             val stateResponse = httpGet(port, "/state")
@@ -40,10 +40,10 @@ class DebugHttpServerTest {
         }
 
         assertFalse(server.isRunning())
-        // Stop closes socket: connecting should fail.
+        // Stop closes socket: connecting to the previously listening port should fail.
         val connectFailed = runCatching {
             Socket().use { s ->
-                s.connect(InetSocketAddress("127.0.0.1", server.listeningPort()), 200)
+                s.connect(InetSocketAddress("127.0.0.1", port), 200)
             }
         }.isFailure
         assertTrue("connection should fail after stop", connectFailed)
