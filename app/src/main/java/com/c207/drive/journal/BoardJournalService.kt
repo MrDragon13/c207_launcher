@@ -36,6 +36,7 @@ class BoardJournalService(
     private val scope = CoroutineScope(scopeJob + ioDispatcher)
     private val initialized = AtomicBoolean(false)
     private val closing = AtomicBoolean(false)
+    private val startRequested = AtomicBoolean(false)
     private val pendingSamples = java.util.concurrent.atomic.AtomicInteger(0)
     private val sourceGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private val canOwned = AtomicBoolean(false)
@@ -152,7 +153,7 @@ class BoardJournalService(
     private var lastContours = HashMap<String, Boolean>()
 
     override fun start() {
-        if (closing.get() || initialized.get()) return
+        if (closing.get() || !startRequested.compareAndSet(false, true)) return
         submit {
             if (!initialized.compareAndSet(false, true)) return@submit
             db.seedOwnerHistoryIfEmpty()
