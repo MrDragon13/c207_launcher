@@ -10,7 +10,6 @@ import com.c207.drive.core.model.ContentSpec
 import com.c207.drive.core.model.WorkspaceProfile
 import com.c207.drive.infra.concurrency.LifecycleBound
 import com.c207.drive.shell.v3.ShellStateV3
-import com.c207.drive.windowing.TaskPlacementResult
 import com.c207.drive.windowing.VirtualDisplayZoneHost
 import com.c207.drive.windowing.ZoneFrameOverlay
 import com.c207.drive.windowing.ZoneTransitionVeilOverlay
@@ -25,11 +24,7 @@ internal class ZoneWindowController(
     private val profileProvider: (String) -> WorkspaceProfile,
     private val isOperationCurrent: (Long) -> Boolean,
     private val layoutProvider: () -> DisplayLayoutSnapshot = { DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE },
-    private val workspaceBoundsProvider: () -> Pair<Rect, Rect> = { Rect() to Rect() },
-    private val displayMetricsDensityProvider: () -> Float = { 1f },
     private val uiScheduler: Handler = Handler(Looper.getMainLooper()),
-    private val onWindowFocusRequested: (String) -> Unit = {},
-    private val onStatusMessage: (String) -> Unit = {},
     private val isActiveForGeometry: () -> Boolean = { true },
 ) : LifecycleBound {
 
@@ -39,41 +34,30 @@ internal class ZoneWindowController(
         this.overlays = overlays
     }
 
-    fun applySceneWindows(
-        state: ShellStateV3,
-        restoreZones: Set<String>,
-        generation: Long,
-        focusFirst: Boolean = false,
-    ) {
-        if (!isOperationCurrent(generation)) return
-        val profile = presentedProfile(profileProvider(state.appliedSceneId), state.maximizedZoneId)
-        val expected = expectedSceneWindows(profile, layoutProvider())
-            .filterKeys { it in restoreZones }
-        val activities = profile.zones.associate { zone ->
-            zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
-        }
-        val results = host.applyZones(expected, activities)
-        if (focusFirst) {
-            val focus = state.activeZoneId.takeIf { it in expected.keys } ?: expected.keys.firstOrNull()
-            if (focus != null) {
-                host.setFocusedZone(focus)
-                onWindowFocusRequested(focus)
-            }
-        }
-        host.awaitPlacement(results, { isOperationCurrent(generation) }) { verified ->
-            onStatusMessage(if (verified) "vd_placement_verified" else "vd_placement_failed")
-        }
-    }
+    fun visibleZoneIds(windows: Map<String, Pair<String, Rect>>): Set<String> =
+        host.visibleZones(windows)
 
-    fun applyWindows(
+    fun applySceneTransition(
         expected: Map<String, Pair<String, Rect>>,
         activities: Map<String, String?>,
+        previousVisible: Map<String, Pair<String, Rect>>,
+        rollbackActivities: Map<String, String?>,
         generation: Long,
-        onResult: (Boolean) -> Unit,
+        onFirstResult: (verified: Boolean) -> Unit = {},
+        onCommit: () -> Unit,
+        onRollback: (recovered: Boolean) -> Unit,
     ) {
         val results = host.applyZones(expected, activities)
         host.awaitPlacement(results, { isOperationCurrent(generation) }) { verified ->
-            onResult(verified)
+            onFirstResult(verified)
+            if (verified) {
+                onCommit()
+            } else {
+                val rollbackResults = host.applyZones(previousVisible, rollbackActivities)
+                host.awaitPlacement(rollbackResults, { isOperationCurrent(generation) }) { recovered ->
+                    onRollback(recovered)
+                }
+            }
         }
     }
 
@@ -83,39 +67,6 @@ internal class ZoneWindowController(
         if (activeSceneZonesMayBeAwake(state)) {
             host.reconcileExpectedZonesAwake("reconcile_geometry", true)
         }
-    }
-
-    fun visibleZones(state: ShellStateV3): Set<String> {
-        val profile = presentedProfile(profileProvider(state.appliedSceneId), state.maximizedZoneId)
-        val windows = expectedSceneWindows(profile, layoutProvider())
-        return host.visibleZones(windows)
-    }
-
-    fun restoreAfterPriority(state: ShellStateV3) {
-        val profile = presentedProfile(profileProvider(state.appliedSceneId), state.maximizedZoneId)
-        val windows = expectedSceneWindows(profile, layoutProvider())
-        val visible = windows.filterKeys { it in host.visibleZones(windows) }
-        if (visible.isEmpty()) return
-        val activities = profile.zones.associate { zone ->
-            zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
-        }
-        host.applyZones(visible, activities)
-        val focus = state.activeZoneId.takeIf { it in visible.keys } ?: visible.keys.firstOrNull()
-        if (focus != null) {
-            host.setFocusedZone(focus)
-            onWindowFocusRequested(focus)
-        }
-    }
-
-    fun hideAll() {
-        overlays?.veilOverlay?.hideAllImmediate()
-        overlays?.zoneFrameOverlay?.hideAll()
-        host.hideAll()
-    }
-
-    fun hideOverlaysImmediate() {
-        overlays?.veilOverlay?.hideAllImmediate()
-        overlays?.zoneFrameOverlay?.hideAll()
     }
 
     fun hideZone(zoneId: String) {
@@ -166,9 +117,10 @@ internal class ZoneWindowController(
     fun zonesToRefocus(
         state: ShellStateV3,
         temporaryMusicSceneId: String?,
+        navFallbackPackage: String?,
         isMusicHidden: (zoneId: String, pkg: String) -> Boolean,
     ): Set<String> {
-        val profile = presentedProfile(profileProvider(state.appliedSceneId), state.maximizedZoneId)
+        val profile = presentedProfile(profileProvider(state.appliedSceneId), state.maximizedZoneId, navFallbackPackage)
         val windows = expectedSceneWindows(profile, layoutProvider())
         val music = windows["media"]
         return if (temporaryMusicSceneId == profile.id && music != null && isMusicHidden("media", music.first)) {
@@ -233,4 +185,3 @@ internal class ZoneWindowController(
         }
     }
 }
-

@@ -536,11 +536,7 @@ class MainActivity : AppCompatActivity() {
             profileProvider = { sceneId -> liveProfile(sceneId) },
             isOperationCurrent = { generation -> isCurrentSceneOperation(generation) },
             layoutProvider = { layoutSnapshot },
-            workspaceBoundsProvider = { android.graphics.Rect() to android.graphics.Rect() },
-            displayMetricsDensityProvider = { resources.displayMetrics.density },
             uiScheduler = mainHandler,
-            onWindowFocusRequested = { zoneId -> cockpitStore.dispatch(ShellEvent.FocusZone(zoneId)) },
-            onStatusMessage = { msg -> android.util.Log.d("C207ZoneWindow", msg) },
             isActiveForGeometry = { cockpitStarted && !waitingForDisplayReturn }
         ).also { it.bind(com.c207.drive.ui.controllers.ZoneOverlayViews(zoneFrameOverlay, veilOverlay)) }
         val metrics = windowManager.currentWindowMetrics
@@ -3820,7 +3816,7 @@ class MainActivity : AppCompatActivity() {
             is CockpitCommand.MaximizeZone -> origin.zoneId
             else -> null
         }
-        val previousVisible = previousWindows.filterKeys { it in vdHost.visibleZones(previousWindows) }
+        val previousVisible = previousWindows.filterKeys { it in zoneWindowController.visibleZoneIds(previousWindows) }
         val previous = if (directZone != null) previousVisible else previousWindows
         // Temporary cover Music is deliberately excluded from settings.activeZoneApps;
         // treat it as configured-active so explicit launches/restores do not drop it.
@@ -3852,18 +3848,25 @@ class MainActivity : AppCompatActivity() {
             zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
         }
         updateSceneLayout(profile, animateLayout = true)
+        val rollbackActivities = previousProfile.zones.associate { zone ->
+            zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
+        }
         workspaceLayerBoundsPost {
             if (!isCurrentSceneOperation(generation)) return@workspaceLayerBoundsPost
-            zoneWindowController.applyWindows(expected, activities, generation) { verified ->
-                // Mirror the freeform finish path: drop the widget-handoff
-                // snapshot once placement is verified instead of leaving
-                // it floating over the new screen until its safety timeout.
-                if (widgetHandoff && verified) {
-                    veilOverlay.dismissVeil("media", cockpitStore.state.motionMode)
-                } else if (widgetHandoff) {
-                    veilOverlay.hideVeilImmediate("media")
-                }
-                if (verified) {
+            zoneWindowController.applySceneTransition(
+                expected = expected,
+                activities = activities,
+                previousVisible = previousVisible,
+                rollbackActivities = rollbackActivities,
+                generation = generation,
+                onFirstResult = { verified ->
+                    if (widgetHandoff && verified) {
+                        veilOverlay.dismissVeil("media", cockpitStore.state.motionMode)
+                    } else if (widgetHandoff) {
+                        veilOverlay.hideVeilImmediate("media")
+                    }
+                },
+                onCommit = {
                     if (!temporaryLayout) {
                         if (draft != null && !temporaryApp) settings = settings.withSceneContent(profile.id, draft.content)
                         val opensTemporaryMusic = temporaryApp &&
@@ -3893,29 +3896,23 @@ class MainActivity : AppCompatActivity() {
                         generation, TransactionPhase.COMMITTED, profile.id,
                         presentation = scenePresentation(profile, maximizeZone)
                     ))
-                } else {
+                    updateObservedMusicVisibility(immediate = true)
+                    updateDiagnosticsView()
+                },
+                onRollback = { recovered ->
                     updateSceneLayout(previousProfile)
-                    val rollbackActivities = previousProfile.zones.associate { zone ->
-                        zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
-                    }
-                    zoneWindowController.applyWindows(previousVisible, rollbackActivities, generation) { recovered ->
-                        cockpitStore.dispatch(ShellEvent.TransactionUpdated(
-                            generation, TransactionPhase.DEGRADED,
-                            detail = if (recovered) "vd_launch_failed" else "vd_rollback_failed",
-                            retry = retry
-                        ))
-                        updateObservedMusicVisibility(immediate = true)
-                        updateDiagnosticsView()
-                        Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
-                    }
-                    return@applyWindows
+                    cockpitStore.dispatch(ShellEvent.TransactionUpdated(
+                        generation, TransactionPhase.DEGRADED,
+                        detail = if (recovered) "vd_launch_failed" else "vd_rollback_failed",
+                        retry = retry
+                    ))
+                    updateObservedMusicVisibility(immediate = true)
+                    updateDiagnosticsView()
+                    Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
                 }
-                updateObservedMusicVisibility(immediate = true)
-                updateDiagnosticsView()
-            }
+            )
         }
     }
-
     private fun keepsTemporaryMusic(origin: CockpitCommand?, sceneId: String): Boolean =
         temporaryMusicSceneId == sceneId &&
             (origin as? CockpitCommand.OpenApp)?.destination == Destination.Zone("nav") &&
@@ -3927,7 +3924,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun zonesToRefocus(state: ShellStateV3): Set<String> =
-        zoneWindowController.zonesToRefocus(state, temporaryMusicSceneId) { zoneId, pkg ->
+        zoneWindowController.zonesToRefocus(
+            state,
+            temporaryMusicSceneId,
+            if (state.maximizedZoneId == "nav" && navigationGestureReturn?.sceneId == state.appliedSceneId) {
+                settings.sceneContent(state.appliedSceneId).navPackage
+            } else null
+        ) { zoneId, pkg ->
             observeZonePackageVisibility(zoneId, pkg) == ObservedVisibility.HIDDEN
         }
 
@@ -5169,7 +5172,7 @@ class MainActivity : AppCompatActivity() {
             // overwrite the original snapshot; manual 100% map (ID_FOCUS_100) creates none.
             if (state.appliedSceneId == BuiltInProfiles.ID_FOCUS_100 || state.maximizedZoneId == "nav") return
             val windows = expectedSceneWindows(presentedProfile(liveProfile(state.appliedSceneId), state.maximizedZoneId))
-            val visible = vdHost.visibleZones(windows)
+            val visible = zoneWindowController.visibleZoneIds(windows)
             navigationGestureReturn = NavigationGestureReturn(
                 state.appliedSceneId, state.maximizedZoneId, visible.toSet(), state.activeZoneId
             )
