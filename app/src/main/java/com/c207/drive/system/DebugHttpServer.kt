@@ -1,5 +1,6 @@
 ﻿package com.c207.drive.system
 
+import com.c207.drive.infra.concurrency.LifecycleBound
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
@@ -8,75 +9,87 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class DebugHttpServer(
     private val port: Int = 8765,
     private val bindHost: String = "127.0.0.1",
-    private val snapshot: () -> String
-) {
+    private val snapshot: () -> String,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : LifecycleBound {
     private val lock = Any()
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
-    @Volatile private var acceptExecutor: ExecutorService? = null
-    @Volatile private var clientExecutor: ExecutorService? = null
     @Volatile private var actualPort: Int = -1
+    @Volatile private var scope: CoroutineScope = newScope()
 
-    fun start() {
+    override fun start() {
+        val socket: ServerSocket
+        val acceptScope: CoroutineScope
         synchronized(lock) {
             if (running.get()) return
-            val socket = ServerSocket(port, 8, InetAddress.getByName(bindHost))
+            if (!scope.isActive) {
+                scope = newScope()
+            }
+            socket = ServerSocket(port, 8, InetAddress.getByName(bindHost))
             socket.soTimeout = 1000
             serverSocket = socket
             actualPort = socket.localPort
-            val accept = Executors.newSingleThreadExecutor { r ->
-                Thread(r, "debug-http-accept").apply { isDaemon = true }
-            }
-            val clients = Executors.newSingleThreadExecutor { r ->
-                Thread(r, "debug-http-client").apply { isDaemon = true }
-            }
-            acceptExecutor = accept
-            clientExecutor = clients
+            acceptScope = scope
             running.set(true)
-            accept.execute { acceptLoop(socket, clients) }
+        }
+        try {
+            acceptScope.launch {
+                acceptLoop(socket)
+            }
+        } catch (t: Throwable) {
+            // Bind succeeded but launching accept loop failed: do not leave half-running server.
+            synchronized(lock) {
+                if (serverSocket === socket) {
+                    running.set(false)
+                    serverSocket = null
+                    actualPort = -1
+                }
+            }
+            closeQuietly(socket)
+            throw t
         }
     }
 
-    fun stop() {
+    override fun stop() {
         val socket: ServerSocket?
-        val accept: ExecutorService?
-        val clients: ExecutorService?
+        val scopeToCancel: CoroutineScope?
         synchronized(lock) {
             running.set(false)
             socket = serverSocket
-            accept = acceptExecutor
-            clients = clientExecutor
+            scopeToCancel = scope
             serverSocket = null
-            acceptExecutor = null
-            clientExecutor = null
             actualPort = -1
         }
-        try {
-            socket?.close()
-        } catch (_: Exception) {
-        }
-        shutdownExecutor(accept)
-        shutdownExecutor(clients)
+        closeQuietly(socket)
+        scopeToCancel?.cancel()
     }
 
     fun isRunning(): Boolean = running.get()
 
     fun listeningPort(): Int = actualPort
 
-    private fun acceptLoop(socket: ServerSocket, clients: ExecutorService) {
+    private fun newScope(): CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
+    private fun acceptLoop(socket: ServerSocket) {
         while (running.get() && !socket.isClosed) {
             try {
                 val client = socket.accept()
                 try {
-                    clients.execute { handleClient(client) }
+                    // Handle on current accept coroutine to preserve serialized client handling.
+                    handleClient(client)
                 } catch (_: Exception) {
                     closeQuietly(client)
                 }
@@ -150,20 +163,17 @@ class DebugHttpServer(
         }
     }
 
-    private fun shutdownExecutor(executor: ExecutorService?) {
-        if (executor == null) return
-        try {
-            executor.shutdownNow()
-            // Do not await on caller thread (may be UI thread). Socket is already closed.
-        } catch (_: Exception) {
-        }
-    }
-
     private fun closeQuietly(socket: Socket) {
         try {
             socket.close()
         } catch (_: Exception) {
         }
     }
-}
 
+    private fun closeQuietly(socket: ServerSocket?) {
+        try {
+            socket?.close()
+        } catch (_: Exception) {
+        }
+    }
+}
