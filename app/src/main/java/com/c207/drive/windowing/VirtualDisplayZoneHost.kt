@@ -598,10 +598,7 @@ class VirtualDisplayZoneHost(
     }
 
     private val taskApi by lazy {
-        runCatching {
-            val svc = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!!
-            svc to svc.javaClass.getMethod("getTasks", Integer.TYPE, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, Integer.TYPE)
-        }.getOrNull()
+        VirtualDisplayZoneHostReflection.resolveTaskApi()
     }
 
     private fun tasksOnDisplay(id: Int): List<android.app.ActivityManager.RunningTaskInfo>? = runCatching {
@@ -781,13 +778,15 @@ class VirtualDisplayZoneHost(
         val pkg = holder.activePackage ?: return false
         val vdId = holder.displayId
         if (vdId <= 0) return false
-        val intent = if (!holder.activeActivity.isNullOrBlank()) {
+        val activity = holder.activeActivity
+        val intent = if (!activity.isNullOrBlank()) {
             Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
-                setClassName(pkg, holder.activeActivity!!)
+                setClassName(pkg, activity)
             }
         } else {
-            context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            holder.lastError = "restart:noActivity"
+            return false
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val options = ActivityOptions.makeBasic()
