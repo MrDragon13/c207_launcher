@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vdHost: VirtualDisplayZoneHost
     private lateinit var zoneFrameOverlay: ZoneFrameOverlay
     private lateinit var veilOverlay: ZoneTransitionVeilOverlay
+    private lateinit var zoneWindowController: com.c207.drive.ui.controllers.ZoneWindowController
     private lateinit var overlayHost: ShellOverlayWindowHost
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
@@ -530,6 +531,18 @@ class MainActivity : AppCompatActivity() {
             }
         )
         vdHost.setDensityDpi(settings.vdDpi)
+        zoneWindowController = com.c207.drive.ui.controllers.ZoneWindowController(
+            host = vdHost,
+            profileProvider = { sceneId -> liveProfile(sceneId) },
+            isOperationCurrent = { generation -> isCurrentSceneOperation(generation) },
+            layoutProvider = { layoutSnapshot },
+            workspaceBoundsProvider = { android.graphics.Rect() to android.graphics.Rect() },
+            displayMetricsDensityProvider = { resources.displayMetrics.density },
+            uiScheduler = mainHandler,
+            onWindowFocusRequested = { zoneId -> cockpitStore.dispatch(ShellEvent.FocusZone(zoneId)) },
+            onStatusMessage = { msg -> android.util.Log.d("C207ZoneWindow", msg) },
+            isActiveForGeometry = { cockpitStarted && !waitingForDisplayReturn }
+        ).also { it.bind(com.c207.drive.ui.controllers.ZoneOverlayViews(zoneFrameOverlay, veilOverlay)) }
         val metrics = windowManager.currentWindowMetrics
         layoutSnapshot = displayLayout(metrics.windowInsets, metrics.bounds)
         updateSceneLayout(presentedProfile(liveProfile(settings.activeProfileId), cockpitStore.state.maximizedZoneId))
@@ -1008,19 +1021,21 @@ class MainActivity : AppCompatActivity() {
         if (::boardJournalService.isInitialized) boardJournalService.shutdown()
         telemetryController.stop()
         overlayHost.release()
-        veilOverlay.hideAllImmediate()
-        vdHost.release()
-        zoneFrameOverlay.release()
+        if (::zoneWindowController.isInitialized) zoneWindowController.release() else {
+            veilOverlay.hideAllImmediate()
+            vdHost.release()
+            zoneFrameOverlay.release()
+        }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             val keep = buildSet {
-                if (vdHost.activePackageForZone("nav") != null) add("nav")
-                if (vdHost.activePackageForZone("media") != null) add("media")
+                if (zoneWindowController.activePackageForZone("nav") != null) add("nav")
+                if (zoneWindowController.activePackageForZone("media") != null) add("media")
             }
-            vdHost.releaseInactiveZones(keep)
+            zoneWindowController.releaseInactiveZones(keep)
         }
     }
 
@@ -3186,8 +3201,8 @@ class MainActivity : AppCompatActivity() {
             val isOem = AppDrawerCatalog.isOemApp(packageName)
             if (!isOem) {
                 for (zoneId in listOf("nav", "media")) {
-                    if (vdHost.activePackageForZone(zoneId) == packageName) {
-                        vdHost.hideZone(zoneId)
+                    if (zoneWindowController.activePackageForZone(zoneId) == packageName) {
+                        zoneWindowController.hideZone(zoneId)
                         settings = settings.copy(activeZoneApps = settings.activeZoneApps - zoneId)
                         settingsStore.save(settings)
                     }
@@ -3839,8 +3854,7 @@ class MainActivity : AppCompatActivity() {
         updateSceneLayout(profile, animateLayout = true)
         workspaceLayerBoundsPost {
             if (!isCurrentSceneOperation(generation)) return@workspaceLayerBoundsPost
-            val results = vdHost.applyZones(expected, activities)
-            vdHost.awaitPlacement(results, { isCurrentSceneOperation(generation) }) { verified ->
+            zoneWindowController.applyWindows(expected, activities, generation) { verified ->
                 // Mirror the freeform finish path: drop the widget-handoff
                 // snapshot once placement is verified instead of leaving
                 // it floating over the new screen until its safety timeout.
@@ -3860,9 +3874,9 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (opensTemporaryMusic) {
                             cockpitStore.dispatch(ShellEvent.FocusZone("media"))
-                            vdHost.setFocusedZone("media")
+                            zoneWindowController.setFocusedZone("media")
                         } else {
-                            vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
+                            zoneWindowController.setFocusedZone(cockpitStore.state.activeZoneId)
                         }
                         settings = settings.copy(
                             activeProfileId = profile.id,
@@ -3884,8 +3898,7 @@ class MainActivity : AppCompatActivity() {
                     val rollbackActivities = previousProfile.zones.associate { zone ->
                         zone.id to (zone.content as? ContentSpec.AndroidApp)?.activityName
                     }
-                    val rollback = vdHost.applyZones(previousVisible, rollbackActivities)
-                    vdHost.awaitPlacement(rollback, { isCurrentSceneOperation(generation) }) { recovered ->
+                    zoneWindowController.applyWindows(previousVisible, rollbackActivities, generation) { recovered ->
                         cockpitStore.dispatch(ShellEvent.TransactionUpdated(
                             generation, TransactionPhase.DEGRADED,
                             detail = if (recovered) "vd_launch_failed" else "vd_rollback_failed",
@@ -3895,7 +3908,7 @@ class MainActivity : AppCompatActivity() {
                         updateDiagnosticsView()
                         Toast.makeText(this, R.string.scene_recovery_hint, Toast.LENGTH_SHORT).show()
                     }
-                    return@awaitPlacement
+                    return@applyWindows
                 }
                 updateObservedMusicVisibility(immediate = true)
                 updateDiagnosticsView()
@@ -3913,52 +3926,26 @@ class MainActivity : AppCompatActivity() {
         return settings.profile(sceneId, settings.sceneContent(sceneId).copy(mediaPackage = "ru.yandex.music"))
     }
 
-    private fun zonesToRefocus(state: ShellStateV3): Set<String> {
-        val profile = presentedProfile(liveProfile(state.appliedSceneId), state.maximizedZoneId)
-        val windows = expectedSceneWindows(profile)
-        val music = windows["media"]
-        return if (temporaryMusicSceneId == profile.id && music != null &&
-            observeZonePackageVisibility("media", music.first) == ObservedVisibility.HIDDEN
-        ) windows.keys - "media" else windows.keys
-    }
+    private fun zonesToRefocus(state: ShellStateV3): Set<String> =
+        zoneWindowController.zonesToRefocus(state, temporaryMusicSceneId) { zoneId, pkg ->
+            observeZonePackageVisibility(zoneId, pkg) == ObservedVisibility.HIDDEN
+        }
 
     private fun presentedProfile(profile: WorkspaceProfile, maximizedZoneId: String?): WorkspaceProfile {
-        val zone = (profile.zones.firstOrNull { it.id == maximizedZoneId }
-            ?: if (maximizedZoneId == "nav" && navigationGestureReturn?.sceneId == profile.id) {
-                // Scenes without a nav zone (e.g. media_100) reuse this scene's own
-                // configured navigator at 100%, not the Focus scene's navigator.
-                val navPackage = settings.sceneContent(profile.id).navPackage
-                com.c207.drive.core.model.ZoneSpec(
-                    id = "nav",
-                    fractionPercent = 100,
-                    content = ContentSpec.AndroidApp(navPackage)
-                )
-            } else null)
-            ?: return profile
-        return profile.copy(zones = listOf(zone.copy(fractionPercent = 100)))
+        val navFallback = if (maximizedZoneId == "nav" && navigationGestureReturn?.sceneId == profile.id) {
+            settings.sceneContent(profile.id).navPackage
+        } else null
+        return com.c207.drive.ui.controllers.ZoneWindowController.presentedProfile(profile, maximizedZoneId, navFallback)
     }
 
-    private fun expectedSceneWindows(profile: WorkspaceProfile): Map<String, Pair<String, Rect>> {
-        val packages = profile.zones.associate { zone ->
-            zone.id to (zone.content as? ContentSpec.AndroidApp)?.packageName
-        }
-        return layoutSnapshot.zoneRects(profile).mapNotNull { zone ->
-            val packageName = packages[zone.zoneId] ?: return@mapNotNull null
-            zone.zoneId to (packageName to Rect(zone.left, zone.top, zone.right, zone.bottom))
-        }.toMap()
-    }
+    private fun expectedSceneWindows(profile: WorkspaceProfile): Map<String, Pair<String, Rect>> =
+        com.c207.drive.ui.controllers.ZoneWindowController.expectedSceneWindows(profile, layoutSnapshot)
 
     private fun activeSceneZonesMayBeAwake(): Boolean =
-        cockpitStarted && !cockpitStore.state.windowChangesSuspended && !waitingForDisplayReturn &&
-            !cockpitStore.state.accSleeping && !cockpitStore.state.isSceneTransitionActive
+        zoneWindowController.activeSceneZonesMayBeAwake(cockpitStore.state)
 
     private fun reconcileSceneGeometry(state: ShellStateV3) {
-        if (cockpitStarted && !state.windowChangesSuspended && !waitingForDisplayReturn && !state.isSceneTransitionActive) {
-            vdHost.hideEmptyZones()
-            if (activeSceneZonesMayBeAwake()) {
-                vdHost.reconcileExpectedZonesAwake("reconcile_geometry", true)
-            }
-        }
+        zoneWindowController.reconcileSceneGeometry(state)
     }
 
     private fun updateSceneLayout(profile: WorkspaceProfile, animateLayout: Boolean = false) {
@@ -4061,19 +4048,7 @@ class MainActivity : AppCompatActivity() {
         check: () -> Boolean,
         onResult: (Boolean) -> Unit
     ) {
-        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
-        val verify = object : Runnable {
-            override fun run() {
-                if (!isCurrentSceneOperation(generation)) return
-                val verified = traceScene("C207.scene.verify", check)
-                if (verified || android.os.SystemClock.uptimeMillis() >= deadline) {
-                    traceScene("C207.scene.publish") { onResult(verified) }
-                } else {
-                    uiScheduler.postDelayed(this, 120L)
-                }
-            }
-        }
-        uiScheduler.post(verify)
+        zoneWindowController.awaitSceneWindows(generation, timeoutMs, check, onResult)
     }
 
     private fun applyThemeAndLabels() {
