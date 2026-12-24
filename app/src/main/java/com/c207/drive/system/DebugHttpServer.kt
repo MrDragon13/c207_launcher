@@ -87,11 +87,12 @@ class DebugHttpServer(
         while (running.get() && !socket.isClosed) {
             try {
                 val client = socket.accept()
-                try {
-                    // Handle on current accept coroutine to preserve serialized client handling.
-                    handleClient(client)
-                } catch (_: Exception) {
-                    closeQuietly(client)
+                scope.launch {
+                    try {
+                        handleClient(client)
+                    } catch (_: Exception) {
+                        closeQuietly(client)
+                    }
                 }
             } catch (_: SocketTimeoutException) {
                 // allow loop to observe running/closed state
