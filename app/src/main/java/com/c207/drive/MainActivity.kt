@@ -5131,28 +5131,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildDebugSnapshotJson(): String {
         val snap = debugSnapshotRef.get()
-        val state = snap.state
-        val owner = debugDiagnosticsOwner()
-        val server = owner.httpServer()
-        val recorder = owner.recorder()
-        val payload = com.c207.drive.ui.controllers.DebugSnapshotPayload(
-            ts = snap.nowMs,
-            speed = (state.speedKmh.value ?: 0).toFloat(),
-            rpm = (state.rpm.value ?: 0).toFloat(),
-            gear = state.gearLabel.value ?: "P",
-            coolant = (state.coolantTempC.value ?: 0).toFloat(),
-            oil = (state.oilTempC.value ?: 0).toFloat(),
-            fuel = (state.fuelPercent.value ?: 0).toFloat(),
-            outside = state.outsideTempC.value ?: 0f,
-            battery = state.batteryVoltage.value ?: 0f,
-        )
-        return com.c207.drive.ui.controllers.DebugSnapshotBuilder.buildJson(
-            payload = payload,
-            debugStatus = if (server?.isRunning() == true) "ON 127.0.0.1:${server.listeningPort()}" else "OFF",
-            debugPort = server?.listeningPort() ?: 8765,
-            recordEnabled = recorder?.isRunning() == true,
-            recordPath = recorder?.currentFile()?.absolutePath,
-            recordLines = debugRecordLineCount.get(),
+        // /state keeps the rich formatter envelope for backward compat (unknowns remain null/quality-preserving).
+        return com.c207.drive.system.DebugSnapshotFormatter.format(
+            state = snap.state,
+            candidates = snap.candidates,
+            nowMs = snap.nowMs
         )
     }
 
