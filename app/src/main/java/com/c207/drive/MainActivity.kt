@@ -1067,7 +1067,7 @@ class MainActivity : AppCompatActivity() {
         val now = android.os.SystemClock.elapsedRealtime()
         // Cross-source dedupe: the same physical press can arrive via the Android
         // key path and EventCenter CAN within ~100 ms; dispatch exactly once.
-        // Diagnostics log carries key/source/scanCode/eventTime only вЂ” never track names.
+        // Diagnostics log carries key/source/scanCode/eventTime only — never track names.
         if (lastHardwareKey == key && lastHardwareSource != source && now - lastHardwareAt <= 100) return true
         lastHardwareKey = key
         lastHardwareSource = source
@@ -1853,7 +1853,7 @@ class MainActivity : AppCompatActivity() {
                 hideTransientFullscreenOverlays(animate = true)
             } else if (!cockpitResumed) {
                 // System Recents (or another fullscreen activity) is covering
-                // the launcher; HOME brings E CoupГ© back cleanly because
+                // the launcher; HOME brings E Coupé back cleanly because
                 // CATEGORY_HOME launchers are excluded from Recents.
                 startActivity(
                     Intent(Intent.ACTION_MAIN)
@@ -2383,7 +2383,7 @@ class MainActivity : AppCompatActivity() {
                 android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
             }.getOrNull()
             // Known light flag: show only that profile's stored value. Never present
-            // the current system level as the (missing) day/night profile вЂ” the
+            // the current system level as the (missing) day/night profile — the
             // slider stays unknown/disabled until the profile value itself is read.
             // Unknown flag: generic system level is display-only, label stays neutral.
             val initial = when {
@@ -3652,7 +3652,7 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         // Gesture history lives only for the gesture-driven Maximize/Restore pair.
         // A manual scene switch (including re-selecting the same scene), ReturnToMusic,
-        // or an explicit zone-action maximize/collapse invalidates the snapshot вЂ” but
+        // or an explicit zone-action maximize/collapse invalidates the snapshot — but
         // only after the new transaction commits, so a failure keeps rollback possible.
         val explicitGestureInvalidation = when (origin) {
             is CockpitCommand.SwitchScene, is CockpitCommand.ReturnToMusic -> true
@@ -4312,13 +4312,13 @@ class MainActivity : AppCompatActivity() {
             for (radius in 60..360 step 30) canvas.drawCircle(400f, 400f, radius.toFloat(), paint)
             paint.style = android.graphics.Paint.Style.FILL
             paint.textSize = 82f
-            canvas.drawText("E COUPГ‰", 190f, 420f, paint)
+            canvas.drawText("E COUPÉ", 190f, 420f, paint)
             return bitmap
         }
         demoActive = true
         val live = latestMedia ?: MediaUiState()
-        val first = live.copy(cover = cover(25f), title = "Демо · Amber", subtitle = "E CoupГ©")
-        val second = live.copy(cover = cover(205f), title = "Демо · Blue", subtitle = "E CoupГ©")
+        val first = live.copy(cover = cover(25f), title = "Демо · Amber", subtitle = "E Coupé")
+        val second = live.copy(cover = cover(205f), title = "Демо · Blue", subtitle = "E Coupé")
         renderNativeMedia(first, instant = true)
         uiScheduler.postDelayed({
             if (generation == demoGeneration && demoActive && !isDestroyed && musicWidgetExposed) {
@@ -4547,7 +4547,7 @@ class MainActivity : AppCompatActivity() {
 
         val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
         motion.toggleNative(carTelemetryOverlay, status.steeringAngleDeg != null, metricMode, 180L)
-        tvOutsideUnderTitle.text = "За бортом ${outsideStr ?: "вЂ”"}"
+        tvOutsideUnderTitle.text = "За бортом ${outsideStr ?: "—"}"
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
 
         val odoText = status.odometerKm?.let { km ->
