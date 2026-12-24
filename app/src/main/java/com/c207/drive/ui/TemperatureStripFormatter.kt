@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** Formats the zone-3 temperature strip in fixed order: coolant, oil, outside. */
 object TemperatureStripFormatter {
-    fun header(coolantC: Int?, oilC: Int?, gearboxC: Int?, outsideC: Float?): String {
+    fun header(coolantC: Int?, oilC: Int?, _gearboxC: Int?, outsideC: Float?): String {
         val labels = listOfNotNull(
             "??".takeIf { coolantC != null },
             "?????".takeIf { oilC != null },
@@ -13,7 +13,7 @@ object TemperatureStripFormatter {
         return labels.joinToString(" / ").ifEmpty { "?????" }
     }
 
-    fun values(coolantC: Int?, oilC: Int?, gearboxC: Int?, outsideC: Float?): List<String> =
+    fun values(coolantC: Int?, oilC: Int?, _gearboxC: Int?, outsideC: Float?): List<String> =
         listOfNotNull(
             coolantC?.let { "$it?" },
             oilC?.let { "$it?" },
