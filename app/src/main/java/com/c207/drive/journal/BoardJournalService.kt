@@ -61,17 +61,18 @@ class BoardJournalService(
             pendingSamples.decrementAndGet()
             return
         }
-        scope.launch {
+        val job = scope.launch {
             try {
                 if (acceptingSamples && canOwned.get() && !closing.get() && sourceGeneration.get() == generation) {
                     block()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("C207-Journal", "CAN sample failed", e)
-            } finally {
-                pendingSamples.decrementAndGet()
             }
         }
+        job.invokeOnCompletion { pendingSamples.decrementAndGet() }
     }
 
     fun setCanStreamOwned(owned: Boolean) {
