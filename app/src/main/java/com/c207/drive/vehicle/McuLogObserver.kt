@@ -1,11 +1,18 @@
-package com.c207.drive.vehicle
+﻿package com.c207.drive.vehicle
 
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
+import com.c207.drive.infra.concurrency.LifecycleBound
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /** Passive view of the OEM MCU's received serial envelopes. The OEM retains
  * exclusive ownership of the UART; we only consume its existing log records. */
@@ -13,30 +20,41 @@ internal class McuLogObserver(
     private val onFrame: (ByteArray) -> Unit,
     private val onRawCanBatch: (Map<Int, RawCanC207Decoder.Reading>) -> Boolean = { true },
     private val onRawCanObservation: (Map<Int, RawCanC207Decoder.Reading>, Long?) -> Unit = { _, _ -> },
-    private val onHighRateWheelSpeeds: ((RawCanC207Decoder.Reading.WheelSpeeds, Long) -> Unit)? = null
-) {
+    private val onHighRateWheelSpeeds: ((RawCanC207Decoder.Reading.WheelSpeeds, Long) -> Unit)? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+) : LifecycleBound {
     @Volatile var highRateWheelEnabled: Boolean = false
 
     /** Latest payload per CAN id for the Signals tab; filled before any decoder filtering. */
     @Volatile var rawFrameCache: LiveFrameCache? = null
-    private val main = Handler(Looper.getMainLooper())
-    private inner class Session {
+
+    private var scope: CoroutineScope = newScope()
+
+    private inner class Session(val scope: CoroutineScope) {
         @Volatile var active = true
         @Volatile var process: Process? = null
         val coalescer = CanFrameCoalescer(
             deliver = { batch -> active && onRawCanBatch(batch) },
             observe = { observations, timestampMs -> if (active) onRawCanObservation(observations, timestampMs) },
-            schedule = { delayMs, task -> main.postDelayed({ if (active) task() }, delayMs) }
+            schedule = { delayMs, task ->
+                scope.launch(mainDispatcher) {
+                    delay(delayMs)
+                    if (active) task()
+                }
+            }
         )
     }
+
     private var session: Session? = null
 
-    @Synchronized fun start() {
+    @Synchronized override fun start() {
         if (session?.active == true) return
-        val current = Session()
+        if (!scope.isActive) scope = newScope()
+        val current = Session(scope)
         session = current
-        Thread({
-            while (current.active) {
+        current.scope.launch(ioDispatcher) {
+            while (isActive && current.active) {
                 val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
                 var child: Process? = null
                 try {
@@ -57,13 +75,19 @@ internal class McuLogObserver(
                                 val reading = RawCanC207Decoder.decode(id, payload) ?: continue
                                 val timestamp = if (id == 0x203) sourceTimestampMs(line) else null
                                 if (id == 0x203 && highRateWheelEnabled && reading is RawCanC207Decoder.Reading.WheelSpeeds) {
-                                    if (timestamp != null) main.post { if (current.active && highRateWheelEnabled) onHighRateWheelSpeeds?.invoke(reading, timestamp) }
+                                    if (timestamp != null) current.scope.launch(mainDispatcher) {
+                                        if (current.active && highRateWheelEnabled) onHighRateWheelSpeeds?.invoke(reading, timestamp)
+                                    }
                                 }
-                                main.post { if (current.active) current.coalescer.enqueue(id, reading, timestamp) }
+                                current.scope.launch(mainDispatcher) {
+                                    if (current.active) current.coalescer.enqueue(id, reading, timestamp)
+                                }
                             } else if (isSupportedFrame(frame)) {
                                 if (lastByCmd[cmd]?.contentEquals(frame) == true) continue
                                 lastByCmd[cmd] = frame
-                                main.post { if (current.active) onFrame(frame) }
+                                current.scope.launch(mainDispatcher) {
+                                    if (current.active) onFrame(frame)
+                                }
                             }
                         }
                     }
@@ -73,16 +97,27 @@ internal class McuLogObserver(
                     child?.destroy()
                     current.process = null
                 }
-                if (current.active) Thread.sleep(1000L)
+                if (current.active) {
+                    try {
+                        delay(1000L)
+                    } catch (_: Exception) {
+                        break
+                    }
+                }
             }
-        }, "C207-MCU-log").apply { isDaemon = true; start() }
+        }
     }
 
-    @Synchronized fun stop() {
-        session?.let { it.active = false; it.process?.destroy() }
-        session?.coalescer?.reset()
+    @Synchronized override fun stop() {
+        val current = session ?: return
+        current.active = false
+        current.process?.destroy()
+        current.coalescer.reset()
         session = null
+        scope.cancel()
     }
+
+    private fun newScope(): CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     companion object {
         fun sourceTimestampMs(line: String): Long? {
@@ -97,7 +132,7 @@ internal class McuLogObserver(
         )
         internal fun isSupportedCanId(id: Int): Boolean = id in SUPPORTED_CAN_IDS
         /**
-         * Multiplexed `0x204` VIN fragments arrive 20–30 ms apart inside one 100 ms batch
+         * Multiplexed `0x204` VIN fragments arrive 20�?"30 ms apart inside one 100 ms batch
          * window; coalescing pending readings by CAN ID would drop b0=0 and b0=1, so each
          * fragment is delivered immediately (like blinker edges).
          */
