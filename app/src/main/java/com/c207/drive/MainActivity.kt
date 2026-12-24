@@ -145,18 +145,18 @@ class MainActivity : AppCompatActivity() {
     private val journalBackupPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && ::boardJournalService.isInitialized) {
             android.app.AlertDialog.Builder(this)
-                .setTitle("Р’РѕСЃСЃС‚Р°РЅРѕРІРёС‚СЊ Р±РѕСЂС‚Р¶СѓСЂРЅР°Р»?")
-                .setMessage("РСЃС‚РѕСЂРёСЏ РёР· С„Р°Р№Р»Р° Р·Р°РјРµРЅРёС‚ С‚РµРєСѓС‰СѓСЋ. РџРµСЂРµРґ РІРѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРёРµРј Р±СѓРґРµС‚ СЃРѕС…СЂР°РЅРµРЅР° СЂРµР·РµСЂРІРЅР°СЏ РєРѕРїРёСЏ С‚РµРєСѓС‰РµРіРѕ Р¶СѓСЂРЅР°Р»Р°.")
-                .setNegativeButton("РћС‚РјРµРЅР°", null)
-                .setPositiveButton("Р’РѕСЃСЃС‚Р°РЅРѕРІРёС‚СЊ") { _, _ ->
+                .setTitle("Восстановить бортжурнал?")
+                .setMessage("История из файла заменит текущую. Перед восстановлением будет сохранена резервная копия текущего журнала.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Восстановить") { _, _ ->
                     boardJournalService.restoreBackup(uri) { result ->
-                        android.widget.Toast.makeText(this, result.fold({ "Р–СѓСЂРЅР°Р» РІРѕСЃСЃС‚Р°РЅРѕРІР»РµРЅ" }, { "РћС€РёР±РєР°: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(this, result.fold({ "Журнал восстановлен" }, { "Ошибка: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show()
                     }
                 }.show()
         }
     }
     private lateinit var preferredWifi: com.c207.drive.system.PreferredWifiController
-    private var preferredWifiStatus = "РћС‚РєСЂС‹С‚СЊ Wi-Fi"
+    private var preferredWifiStatus = "Открыть Wi-Fi"
     private var refreshQuickBrightness: (() -> Unit)? = null
     private val deviceWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val rawFrameCache = com.c207.drive.vehicle.LiveFrameCache()
@@ -719,7 +719,7 @@ class MainActivity : AppCompatActivity() {
                     pendingImportRollback = null
                     pendingImportRollbackGeneration = null
                     if (state.transactionPhase == TransactionPhase.COMMITTED) {
-                        Toast.makeText(this, "РќР°СЃС‚СЂРѕР№РєРё РїСЂРёРјРµРЅРµРЅС‹", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Настройки применены", Toast.LENGTH_SHORT).show()
                     } else {
                         settings = prior
                         settingsStore.saveConfirmed(prior)
@@ -2026,7 +2026,7 @@ class MainActivity : AppCompatActivity() {
                 hideTransientFullscreenOverlays(animate = true)
             } else if (!cockpitResumed) {
                 // System Recents (or another fullscreen activity) is covering
-                // the launcher; HOME brings E CoupГ© back cleanly because
+                // the launcher; HOME brings E Coupé back cleanly because
                 // CATEGORY_HOME launchers are excluded from Recents.
                 startActivity(
                     Intent(Intent.ACTION_MAIN)
@@ -2114,7 +2114,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnToggleEvtCallbacks)?.apply {
             val refresh = {
-                text = if (iEventServiceBridge.monitoringEnabled) "SysVar: РЅР°Р±Р»СЋРґРµРЅРёРµ" else "РќР°Р±Р»СЋРґР°С‚СЊ SysVar"
+                text = if (iEventServiceBridge.monitoringEnabled) "SysVar: наблюдение" else "Наблюдать SysVar"
             }
             refresh()
             setOnClickListener {
@@ -2122,7 +2122,7 @@ class MainActivity : AppCompatActivity() {
                 refresh()
                 Toast.makeText(
                     this@MainActivity,
-                    if (iEventServiceBridge.monitoringEnabled) "РџР°СЃСЃРёРІРЅРѕРµ РЅР°Р±Р»СЋРґРµРЅРёРµ РІРєР»СЋС‡РµРЅРѕ" else "РќР°Р±Р»СЋРґРµРЅРёРµ РІС‹РєР»СЋС‡РµРЅРѕ",
+                    if (iEventServiceBridge.monitoringEnabled) "Пассивное наблюдение включено" else "Наблюдение выключено",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -2133,7 +2133,7 @@ class MainActivity : AppCompatActivity() {
                 val res = if (WifiAdbController.isTcpEnabled()) WifiAdbController.disableTcp() else WifiAdbController.enableTcp5555()
                 runOnUiThread {
                     btnToggleWifiAdb.isEnabled = true
-                    val msg = res.getOrElse { "РћС€РёР±РєР° ADB: ${it.message}" }
+                    val msg = res.getOrElse { "Ошибка ADB: ${it.message}" }
                     Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     updateWifiAdbLabel()
                     updateDiagnosticsView()
@@ -2146,7 +2146,7 @@ class MainActivity : AppCompatActivity() {
                 cockpitStore.dispatch(ShellEvent.ClosePanels)
                 runCatching { startActivity(launch) }
             } else {
-                Toast.makeText(this, "WireGuard РЅРµ СѓСЃС‚Р°РЅРѕРІР»РµРЅ (com.wireguard.android)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "WireGuard не установлен (com.wireguard.android)", Toast.LENGTH_SHORT).show()
             }
         }
         findViewById<View>(R.id.dockComand).setOnClickListener {
@@ -2388,7 +2388,7 @@ class MainActivity : AppCompatActivity() {
         btnRestartZoneApp.setOnClickListener {
             val zone = cockpitStore.state.zoneActionsTargetId ?: return@setOnClickListener
             val ok = vdHost.restartZoneApp(zone)
-            Toast.makeText(this, if (ok) "РџРµСЂРµР·Р°РїСѓСЃРє Р·РѕРЅС‹ $zone..." else "РќРµС‡РµРіРѕ РїРµСЂРµР·Р°РїСѓСЃРєР°С‚СЊ", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (ok) "Перезапуск зоны $zone..." else "Нечего перезапускать", Toast.LENGTH_SHORT).show()
             commandRouter.dispatch(CockpitCommand.ClosePanels)
         }
         findViewById<Button>(R.id.btnOpenSceneEditorFromPicker).setOnClickListener {
@@ -2504,7 +2504,7 @@ class MainActivity : AppCompatActivity() {
             wifiButton.text = "Wi-Fi В· iPhone 16 pro вЂ” $status"
         }
         wifiButton.setOnClickListener {
-            if (preferredWifiStatus == "РџРѕРґРєР»СЋС‡РµРЅРѕ" || preferredWifiStatus == "Р‘РµР· РёРЅС‚РµСЂРЅРµС‚Р°" || preferredWifiStatus == "РћС‚РєСЂС‹С‚СЊ Wi-Fi" || preferredWifiStatus == "Wi-Fi РІС‹РєР»СЋС‡РµРЅ") {
+            if (preferredWifiStatus == "Подключено" || preferredWifiStatus == "Без интернета" || preferredWifiStatus == "Открыть Wi-Fi" || preferredWifiStatus == "Wi-Fi выключен") {
                 runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
             } else preferredWifi.connect()
         }
@@ -2533,8 +2533,8 @@ class MainActivity : AppCompatActivity() {
         var brightnessTracking = false
         var activeLight: Int? = null
         fun brightnessLabel(value: Int): String = when (activeLight) {
-            0 -> "РђРІС‚Рѕ В· РґРµРЅСЊ В· $value%"
-            1 -> "РђРІС‚Рѕ В· РЅРѕС‡СЊ В· $value%"
+            0 -> "Авто · день · $value%"
+            1 -> "Авто · ночь · $value%"
             else -> "$value%"
         }
         tvQuickBrightnessVal.text = "вЂ”"
@@ -2606,7 +2606,7 @@ class MainActivity : AppCompatActivity() {
                         if (ok) lastApplied = value
                         else if (seekQuickBrightness.progress == value) {
                             seekQuickBrightness.progress = lastApplied
-                            Toast.makeText(this@MainActivity, "Р“РЈ РЅРµ РїСЂРёРЅСЏР»Рѕ СЏСЂРєРѕСЃС‚СЊ", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, "ГУ не приняло яркость", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -2715,7 +2715,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnSyncCarTime).setOnClickListener { button ->
             button.isEnabled = false
-            Toast.makeText(this, "РџСЂРѕРІРµСЂРєР° СЃРµС‚РµРІРѕРіРѕ РІСЂРµРјРµРЅРёвЂ¦", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Проверка сетевого времени…", Toast.LENGTH_SHORT).show()
             deviceWorker.execute {
                 val cm = getSystemService(android.net.ConnectivityManager::class.java)
                 val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
@@ -2726,7 +2726,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!isDestroyed) {
                             button.isEnabled = true
-                            Toast.makeText(this, "RTC РЅРµ РѕС‚РїСЂР°РІР»РµРЅРѕ: РЅРµС‚ РїРѕРґС‚РІРµСЂР¶РґС‘РЅРЅРѕРіРѕ РґРѕСЃС‚СѓРїР° РІ РёРЅС‚РµСЂРЅРµС‚", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "RTC не отправлено: нет подтверждённого доступа в интернет", Toast.LENGTH_LONG).show()
                         }
                     }
                     return@execute
@@ -2736,7 +2736,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!isDestroyed) {
                             button.isEnabled = true
-                            Toast.makeText(this, "RTC РЅРµ РѕС‚РїСЂР°РІР»РµРЅРѕ: ${err.message}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "RTC не отправлено: ${err.message}", Toast.LENGTH_LONG).show()
                         }
                     }
                     return@execute
@@ -2752,7 +2752,7 @@ class MainActivity : AppCompatActivity() {
                         button.isEnabled = true
                         Toast.makeText(
                             this,
-                            if (ok) "РљРѕРјР°РЅРґР° РѕС‚РїСЂР°РІР»РµРЅР° РІ MCU (${timeResult.source})" else "IEventService РЅРµРґРѕСЃС‚СѓРїРµРЅ (РІСЂРµРјСЏ РїСЂРѕРІРµСЂРµРЅРѕ: ${timeResult.source})",
+                            if (ok) "Команда отправлена в MCU (${timeResult.source})" else "IEventService недоступен (время проверено: ${timeResult.source})",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -2771,7 +2771,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!isDestroyed) Toast.makeText(
                         this,
-                        res.fold({ "Р‘СЌРєР°Рї: Download/${it.name}" }, { "РћС€РёР±РєР°: ${it.message}" }),
+                        res.fold({ "Бэкап: Download/${it.name}" }, { "Ошибка: ${it.message}" }),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -2786,7 +2786,7 @@ class MainActivity : AppCompatActivity() {
                     res.onSuccess { loaded ->
                         applyImportedSettings(previous, loaded)
                     }.onFailure { err ->
-                        Toast.makeText(this, "РРјРїРѕСЂС‚ РѕС‚РєР»РѕРЅС‘РЅ: ${err.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Импорт отклонён: ${err.message}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -2805,7 +2805,7 @@ class MainActivity : AppCompatActivity() {
             val checked = runCatching {
                 val file = java.io.File.createTempFile("update-", ".apk", cacheDir)
                 source = file
-                val input = contentResolver.openInputStream(uri) ?: error("Р¤Р°Р№Р» РЅРµРґРѕСЃС‚СѓРїРµРЅ")
+                val input = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
                 input.use { stream ->
                     file.outputStream().use { out ->
                         val bytes = ByteArray(64 * 1024)
@@ -2814,7 +2814,7 @@ class MainActivity : AppCompatActivity() {
                             val size = stream.read(bytes)
                             if (size < 0) break
                             total += size
-                            require(total <= 256L * 1024 * 1024) { "APK СЃР»РёС€РєРѕРј Р±РѕР»СЊС€РѕР№" }
+                            require(total <= 256L * 1024 * 1024) { "APK слишком большой" }
                             out.write(bytes, 0, size)
                         }
                     }
@@ -2832,10 +2832,10 @@ class MainActivity : AppCompatActivity() {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     runCatching { startActivity(launch) }.onFailure {
-                        Toast.makeText(this, "РЎРёСЃС‚РµРјРЅС‹Р№ СѓСЃС‚Р°РЅРѕРІС‰РёРє РЅРµРґРѕСЃС‚СѓРїРµРЅ", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Системный установщик недоступен", Toast.LENGTH_LONG).show()
                     }
                 }.onFailure { err ->
-                    Toast.makeText(this, "APK РѕС‚РєР»РѕРЅС‘РЅ: " + err.message, Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "APK отклонён: " + err.message, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -2899,14 +2899,14 @@ class MainActivity : AppCompatActivity() {
                     previewArt.scaleType = ImageView.ScaleType.CENTER_INSIDE
                 }
             }
-            val currentTitle = renderedNativeMedia?.title?.takeIf { it.isNotBlank() } ?: "РќРµС‚ Р°РєС‚РёРІРЅРѕРіРѕ С‚СЂРµРєР°"
+            val currentTitle = renderedNativeMedia?.title?.takeIf { it.isNotBlank() } ?: "Нет активного трека"
             val currentSub = renderedNativeMedia?.subtitle?.takeIf { it.isNotBlank() }
             previewTrackTitle.text = currentTitle
             previewTrackSub.text = currentSub ?: buildString {
-                append(if (settings.musicArtworkBackground) "Р¤РѕРЅ: Р°СЂС‚" else "Р¤РѕРЅ: С‚РµРјР°")
-                if (settings.musicArtworkBackground && settings.blurMusicArtwork) append(" В· СЂР°Р·РјС‹С‚РёРµ")
-                append(if (settings.showCenteredMusicArtwork) " В· РѕР±Р»РѕР¶РєР°" else " В· Р±РµР· РѕР±Р»РѕР¶РєРё")
-                if (settings.musicBackgroundTexture) append(" В· С‚РµРєСЃС‚СѓСЂР°")
+                append(if (settings.musicArtworkBackground) "Фон: арт" else "Фон: тема")
+                if (settings.musicArtworkBackground && settings.blurMusicArtwork) append(" · размытие")
+                append(if (settings.showCenteredMusicArtwork) " · обложка" else " · без обложки")
+                if (settings.musicBackgroundTexture) append(" · текстура")
             }
         }
         musicPreviewCallback = {
@@ -2945,7 +2945,7 @@ class MainActivity : AppCompatActivity() {
         artworkSeek.progressTintList = artworkAccent
         artworkSeek.thumbTintList = artworkAccent
         fun renderArtworkDuration() {
-            artworkValue.text = "${settings.artworkTransitionMs} РјСЃ"
+            artworkValue.text = "${settings.artworkTransitionMs} мс"
             artworkSeek.progress = (settings.artworkTransitionMs - 500).coerceIn(0, 4500)
         }
         renderArtworkDuration()
@@ -2958,7 +2958,7 @@ class MainActivity : AppCompatActivity() {
         artworkSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
-                artworkValue.text = "${progress + 500} РјСЃ"
+                artworkValue.text = "${progress + 500} мс"
                 if (!trackingArtworkDuration) saveArtworkDuration(progress)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) { trackingArtworkDuration = true }
@@ -2987,28 +2987,28 @@ class MainActivity : AppCompatActivity() {
         fun renderPreview() {
             val modern = theme == CockpitTheme.MODERN
             val title = if (modern) "Modern Living Cockpit v4" else "Classic / Material Flat"
-            themeButton.text = if (modern) "РўРµРјР° В· Modern" else "РўРµРјР° В· Classic"
+            themeButton.text = if (modern) "Тема · Modern" else "Тема · Classic"
             appearanceButton.text = when (appearance) {
-                CockpitAppearance.AUTO -> "Р РµР¶РёРј В· РђРІС‚Рѕ"
-                CockpitAppearance.DAY -> "Р РµР¶РёРј В· Р”РµРЅСЊ"
-                CockpitAppearance.NIGHT -> "Р РµР¶РёРј В· РќРѕС‡СЊ"
+                CockpitAppearance.AUTO -> "Режим · Авто"
+                CockpitAppearance.DAY -> "Режим · День"
+                CockpitAppearance.NIGHT -> "Режим · Ночь"
             }
             preview.findViewById<TextView>(R.id.tvThemePreviewTitle).text = title
             preview.findViewById<TextView>(R.id.tvThemePreviewDetail).text =
                 when (chosenAccent) {
-                    AccentTheme.NTG_AMBER -> "РЁР°РјРїР°РЅСЊ"
-                    AccentTheme.AMG_ICE -> "Р›С‘Рґ"
-                    AccentTheme.POLAR_WHITE -> "Р‘РµР»С‹Р№"
+                    AccentTheme.NTG_AMBER -> "Шампань"
+                    AccentTheme.AMG_ICE -> "Лёд"
+                    AccentTheme.POLAR_WHITE -> "Белый"
                 }
             motionButton.text = when (chosenMotion) {
-                MotionMode.FULL -> "РђРЅРёРјР°С†РёРё В· РџРѕР»РЅС‹Рµ"
-                MotionMode.REDUCED -> "РђРЅРёРјР°С†РёРё В· РЎРѕРєСЂР°С‰С‘РЅРЅС‹Рµ"
-                MotionMode.OFF -> "РђРЅРёРјР°С†РёРё В· Р‘РµР· СЌС„С„РµРєС‚РѕРІ"
+                MotionMode.FULL -> "Анимации · Полные"
+                MotionMode.REDUCED -> "Анимации · Сокращённые"
+                MotionMode.OFF -> "Анимации · Без эффектов"
             }
             btnToggleAccent.text = when (chosenAccent) {
-                AccentTheme.NTG_AMBER -> "РђРєС†РµРЅС‚ В· РЁР°РјРїР°РЅСЊ"
-                AccentTheme.AMG_ICE -> "РђРєС†РµРЅС‚ В· Р›С‘Рґ"
-                AccentTheme.POLAR_WHITE -> "РђРєС†РµРЅС‚ В· Р‘РµР»С‹Р№"
+                AccentTheme.NTG_AMBER -> "Акцент · Шампань"
+                AccentTheme.AMG_ICE -> "Акцент · Лёд"
+                AccentTheme.POLAR_WHITE -> "Акцент · Белый"
             }
             previewEngine.apply(theme, appearance, chosenAccent)
         }
@@ -3238,7 +3238,7 @@ class MainActivity : AppCompatActivity() {
 
         workspaceStudioPanel.findViewById<Button>(R.id.btnStudioApply).isEnabled = validation.valid
         if (validation.valid && profile.id == cockpitStore.state.appliedSceneId) {
-            tvStudioValidation.text = "РЈРґРµСЂР¶РёРІР°Р№С‚Рµ Р·РѕРЅСѓ РґР»СЏ РґРµР№СЃС‚РІРёР№"
+            tvStudioValidation.text = "Удерживайте зону для действий"
         } else tvStudioValidation.setText(if (validation.valid) R.string.scene_layout_valid else R.string.scene_layout_too_small)
         tvStudioValidation.setTextColor(getColor(if (validation.valid) R.color.text_secondary else R.color.warning))
     }
@@ -3373,7 +3373,7 @@ class MainActivity : AppCompatActivity() {
             // Raw IEventService.SendBlackState(true) only sends [0x1F, 0x00] and does not blank the display.
             val res = oemGate.triggerScreenOff()
             if (!res.success && !isDestroyed) {
-                Toast.makeText(this@MainActivity, "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕРіР°СЃРёС‚СЊ СЌРєСЂР°РЅ", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Не удалось погасить экран", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -3664,7 +3664,7 @@ class MainActivity : AppCompatActivity() {
             if (p == ShellPanel.VEHICLE_CENTER) vehicleHudController.render(telemetryController.currentVehicleState(), settings)
             if (p == ShellPanel.QUICK_CONTROLS && panelChanged) refreshQuickBrightness?.invoke()
             if (p == ShellPanel.DIAGNOSTICS) {
-                diagnosticsPanel.findViewById<Button>(R.id.btnToggleEvtCallbacks).text = if (iEventServiceBridge.monitoringEnabled) "SysVar: РЅР°Р±Р»СЋРґРµРЅРёРµ" else "РќР°Р±Р»СЋРґР°С‚СЊ SysVar"
+                diagnosticsPanel.findViewById<Button>(R.id.btnToggleEvtCallbacks).text = if (iEventServiceBridge.monitoringEnabled) "SysVar: наблюдение" else "Наблюдать SysVar"
                 updateDiagnosticsView()
                 renderDiagnosticEvents()
             }
@@ -3853,7 +3853,7 @@ class MainActivity : AppCompatActivity() {
             cockpitStore.dispatch(ShellEvent.TransactionUpdated(
                 generation, TransactionPhase.FAILED, detail = validation.reason, retry = retry
             ))
-            Toast.makeText(this, "РќРµРґРѕСЃС‚Р°С‚РѕС‡РЅРѕ РјРµСЃС‚Р° РґР»СЏ РІС‹Р±СЂР°РЅРЅРѕР№ СЃС†РµРЅС‹", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Недостаточно места для выбранной сцены", Toast.LENGTH_SHORT).show()
             return
         }
         val previousProfile = presentedProfile(liveProfile(settings.activeProfileId), state.maximizedZoneId)
@@ -4145,28 +4145,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyThemeAndLabels() {
-        btnToggleStartup.text = if (settings.startupMode == StartupMode.DASHBOARD) "РЎС‚Р°СЂС‚: РїРѕСЃР»РµРґРЅСЏСЏ СЃС†РµРЅР°" else "РЎС‚Р°СЂС‚: 70/30"
+        btnToggleStartup.text = if (settings.startupMode == StartupMode.DASHBOARD) "Старт: последняя сцена" else "Старт: 70/30"
         btnToggleAccent.text = when (settings.accentTheme) {
-            AccentTheme.NTG_AMBER -> if (settings.cockpitTheme == CockpitTheme.MODERN) "РђРєС†РµРЅС‚ В· РЁР°РјРїР°РЅСЊ" else "РђРєС†РµРЅС‚: РЇРЅС‚Р°СЂСЊ NTG"
-            AccentTheme.AMG_ICE -> "РђРєС†РµРЅС‚: Р›С‘Рґ AMG"
-            AccentTheme.POLAR_WHITE -> "РђРєС†РµРЅС‚: Р‘РµР»С‹Р№"
+            AccentTheme.NTG_AMBER -> if (settings.cockpitTheme == CockpitTheme.MODERN) "Акцент · Шампань" else "Акцент: Янтарь NTG"
+            AccentTheme.AMG_ICE -> "Акцент: Лёд AMG"
+            AccentTheme.POLAR_WHITE -> "Акцент: Белый"
         }
         btnToggleVdDpi.text = "VD DPI: ${settings.vdDpi}"
-        btnToggleWifiAdbAuto.text = if (settings.wifiAdbAutoStart) "РђРІС‚Рѕ Wi-Fi ADB: РІРєР»" else "РђРІС‚Рѕ Wi-Fi ADB: РІС‹РєР»"
-        btnToggleAccRestore.text = if (settings.autoRestoreAfterAcc) "РџРѕСЃР»Рµ ACC: РІРѕСЃСЃС‚Р°РЅРѕРІРёС‚СЊ" else "РџРѕСЃР»Рµ ACC: РЅРµ С‚СЂРѕРіР°С‚СЊ"
+        btnToggleWifiAdbAuto.text = if (settings.wifiAdbAutoStart) "Авто Wi-Fi ADB: вкл" else "Авто Wi-Fi ADB: выкл"
+        btnToggleAccRestore.text = if (settings.autoRestoreAfterAcc) "После ACC: восстановить" else "После ACC: не трогать"
         if (::debugToolsController.isInitialized) debugToolsController.onSettingsChanged(settings)
         updateWifiAdbLabel()
         btnToggleSpeedSource.text = when (settings.speedSource) {
-            SpeedSource.AUTO_CAN_GPS -> "РЎРєРѕСЂРѕСЃС‚СЊ: CAN + GPS"
-            SpeedSource.GPS_ONLY -> "РЎРєРѕСЂРѕСЃС‚СЊ: GPS"
-            SpeedSource.HIDDEN -> "РЎРєРѕСЂРѕСЃС‚СЊ: РЎРєСЂС‹С‚Р°"
+            SpeedSource.AUTO_CAN_GPS -> "Скорость: CAN + GPS"
+            SpeedSource.GPS_ONLY -> "Скорость: GPS"
+            SpeedSource.HIDDEN -> "Скорость: Скрыта"
         }
-        btnToggleWheelArtwork.text = if (settings.showSteeringArtwork) "РџРѕРІРѕСЂРѕС‚ РєРѕР»С‘СЃ: РІРєР» (${settings.steeringThresholdDeg}В°)" else "РџРѕРІРѕСЂРѕС‚ РєРѕР»С‘СЃ: РІС‹РєР»"
+        btnToggleWheelArtwork.text = if (settings.showSteeringArtwork) "Поворот колёс: вкл (${settings.steeringThresholdDeg}°)" else "Поворот колёс: выкл"
         if (::btnBlinkerSpeed.isInitialized) {
             val hz = 500f / settings.blinkerHalfPeriodMs.coerceAtLeast(1)
-            btnBlinkerSpeed.text = "РџРѕРІРѕСЂРѕС‚РЅРёРєРё: %.1f Р“С† (%d РјСЃ)".format(hz, settings.blinkerHalfPeriodMs)
+            btnBlinkerSpeed.text = "Поворотники: %.1f Гц (%d мс)".format(hz, settings.blinkerHalfPeriodMs)
         }
-        if (::btnSteeringThreshold.isInitialized) btnSteeringThreshold.text = "РџРѕСЂРѕРі РїРѕРІРѕСЂРѕС‚Р° СЂСѓР»СЏ: ${settings.steeringThresholdDeg}В°"
+        if (::btnSteeringThreshold.isInitialized) btnSteeringThreshold.text = "Порог поворота руля: ${settings.steeringThresholdDeg}°"
         vehicleHudController.renderBlinker()
         updateTopBarHeightLabel()
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
@@ -4253,7 +4253,7 @@ class MainActivity : AppCompatActivity() {
         if (previous?.isPlaying != state.isPlaying) {
             motion.flipIcon(btnDockPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                 if (previous == null) MotionMode.OFF else cockpitStore.state.motionMode)
-            btnDockPlayPause.contentDescription = if (state.isPlaying) "РџР°СѓР·Р°" else "Р’РѕСЃРїСЂРѕРёР·РІРµСЃС‚Рё"
+            btnDockPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
         val thirdPartyActive = state.isPlaying && !state.activePackage.isNullOrBlank() && state.activePackage != packageName
         // Track transitions regardless of the broadcast flag so enabling it later
@@ -4379,16 +4379,16 @@ class MainActivity : AppCompatActivity() {
         if (previous?.isPlaying != state.isPlaying) {
             motion.flipIcon(btnPlayPause, getDrawable(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                 if (previous == null || instant) MotionMode.OFF else mode)
-            btnPlayPause.contentDescription = if (state.isPlaying) "РџР°СѓР·Р°" else "Р’РѕСЃРїСЂРѕРёР·РІРµСЃС‚Рё"
+            btnPlayPause.contentDescription = if (state.isPlaying) "Пауза" else "Воспроизвести"
         }
         if (previous?.hasLike != state.hasLike) motion.animateVisibility(btnLike, state.hasLike, mode)
         if (previous?.hasDislike != state.hasDislike) motion.animateVisibility(btnDislike, state.hasDislike, mode)
         // Filled accent = the track is already liked/disliked on the service side.
         if (previous?.likeSelected != state.likeSelected || previous.hasLike != state.hasLike) {
-            updateReactionButton(btnLike, state.likeSelected, "РќСЂР°РІРёС‚СЃСЏ", "РЈР¶Рµ РЅСЂР°РІРёС‚СЃСЏ")
+            updateReactionButton(btnLike, state.likeSelected, "Нравится", "Уже нравится")
         }
         if (previous?.dislikeSelected != state.dislikeSelected || previous.hasDislike != state.hasDislike) {
-            updateReactionButton(btnDislike, state.dislikeSelected, "РќРµ РЅСЂР°РІРёС‚СЃСЏ", "РЈР¶Рµ РЅРµ РЅСЂР°РІРёС‚СЃСЏ")
+            updateReactionButton(btnDislike, state.dislikeSelected, "Не нравится", "Уже не нравится")
         }
     }
 
@@ -4415,7 +4415,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startArtworkMotionDemo(generation: Long) {
         if (!musicWidgetExposed) {
-            Toast.makeText(this, "РћС‚РєСЂРѕР№С‚Рµ СЃС†РµРЅСѓ СЃ РјСѓР·С‹РєР°Р»СЊРЅС‹Рј РІРёРґР¶РµС‚РѕРј", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Откройте сцену с музыкальным виджетом", Toast.LENGTH_SHORT).show()
             return
         }
         fun cover(hue: Float): Bitmap {
@@ -4443,8 +4443,8 @@ class MainActivity : AppCompatActivity() {
         }
         demoActive = true
         val live = latestMedia ?: MediaUiState()
-        val first = live.copy(cover = cover(25f), title = "Р”РµРјРѕ В· Amber", subtitle = "E CoupГ©")
-        val second = live.copy(cover = cover(205f), title = "Р”РµРјРѕ В· Blue", subtitle = "E CoupГ©")
+        val first = live.copy(cover = cover(25f), title = "Демо · Amber", subtitle = "E Coupé")
+        val second = live.copy(cover = cover(205f), title = "Демо · Blue", subtitle = "E Coupé")
         renderNativeMedia(first, instant = true)
         uiScheduler.postDelayed({
             if (generation == demoGeneration && demoActive && !isDestroyed && musicWidgetExposed) {
@@ -4565,7 +4565,7 @@ class MainActivity : AppCompatActivity() {
             else -> curatedApps
         }
         // Full catalog ordering follows its single tab row; the quick six-tile
-        // menu keeps its own two-tab sort (РђвЂ“РЇ is meaningless for six tiles).
+        // menu keeps its own two-tab sort (А–Я is meaningless for six tiles).
         val effectiveSort = if (browsing) when (catalogTab) {
             "RECENT" -> AppSort.RECENT
             "ALPHA" -> AppSort.ALPHABET
@@ -4617,7 +4617,7 @@ class MainActivity : AppCompatActivity() {
             text = when {
                 items.isNotEmpty() -> ""
                 browsing && zone == null && catalogTab == "FAV" ->
-                    "РќРµС‚ РёР·Р±СЂР°РЅРЅС‹С… вЂ” РѕС‚РјРµС‚СЊС‚Рµ РїСЂРёР»РѕР¶РµРЅРёРµ Р·РІРµР·РґРѕР№"
+                    "Нет избранных — отметьте приложение звездой"
                 else -> getString(R.string.catalog_no_results)
             }
             visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
@@ -4656,9 +4656,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 card.findViewById<TextView>(R.id.cardPin).apply {
                     val isPinned = app.packageName in pinned
-                    text = if (isPinned) "РІВвЂ¦" else "РІВвЂ "
+                    text = if (isPinned) "★" else "☆"
                     setTextColor(getColor(if (isPinned) R.color.accent_amber else R.color.text_secondary))
-                    contentDescription = if (isPinned) "РЈР±СЂР°С‚СЊ РёР· РёР·Р±СЂР°РЅРЅРѕРіРѕ" else "Р’ РёР·Р±СЂР°РЅРЅРѕРµ"
+                    contentDescription = if (isPinned) "Убрать из избранного" else "В избранное"
                     setOnClickListener {
                         val next = if (isPinned) pinned - app.packageName else pinned + app.packageName
                         val updated = settings.copy(favoritePackages = next)
@@ -4731,7 +4731,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderCatalogSort(selected: AppSort) {
         val row = startMenuPanel.findViewById<LinearLayout>(R.id.catalogSort)
         row.removeAllViews()
-        val labels = linkedMapOf(AppSort.FREQUENT to "Р§Р°СЃС‚Рѕ", AppSort.RECENT to "РќРµРґР°РІРЅРёРµ")
+        val labels = linkedMapOf(AppSort.FREQUENT to "Часто", AppSort.RECENT to "Недавние")
         for ((sort, label) in labels) {
             val button = Button(this).apply {
                 text = label
@@ -4792,7 +4792,7 @@ class MainActivity : AppCompatActivity() {
                         isAllCaps = false
                         text = AppDrawerCatalog.shortLabel(app.packageName, app.displayLabel)
                         tag = app.packageName
-                        contentDescription = app.displayLabel + " В· РѕС‚РєСЂС‹С‚СЊ; СѓРґРµСЂР¶Р°РЅРёРµ вЂ” РІС‹Р±СЂР°С‚СЊ Р·РѕРЅСѓ"
+                        contentDescription = app.displayLabel + " · открыть; удержание — выбрать зону"
                         textSize = 17f
                         gravity = Gravity.CENTER
                         // Stock minHeight + font padding clipped the caption at the
@@ -4824,10 +4824,10 @@ class MainActivity : AppCompatActivity() {
         val hadFocus = filters.hasFocus()
         filters.removeAllViews()
         val tabs = listOf(
-            "FAV" to "РР·Р±СЂР°РЅРЅС‹Рµ",
-            "FREQ" to "Р§Р°СЃС‚С‹Рµ",
-            "RECENT" to "РџРѕСЃР»РµРґРЅРёРµ",
-            "ALPHA" to "РђвЂ“РЇ"
+            "FAV" to "Избранные",
+            "FREQ" to "Частые",
+            "RECENT" to "Последние",
+            "ALPHA" to "А–Я"
         )
         for ((key, label) in tabs) {
             val selected = catalogTab == key
@@ -4984,8 +4984,8 @@ class MainActivity : AppCompatActivity() {
                 " | fuel raw: " + latestVehicleState.rawFuel.value + " | consumption raw: " + latestVehicleState.rawConsumption.value)
             appendLine("VIN: " + (latestVehicleState.vinMasked.value ?: "вЂ”") + " [" + latestVehicleState.vinMasked.quality + "]" +
                 when (latestVehicleState.vinMatchesHistory.value) {
-                    true -> " В· СЃРѕРІРїР°РґР°РµС‚ СЃ РёСЃС‚РѕСЂРёРµР№"
-                    false -> " В· РЅРµ СЃРѕРІРїР°РґР°РµС‚ СЃ РёСЃС‚РѕСЂРёРµР№"
+                    true -> " · совпадает с историей"
+                    false -> " · не совпадает с историей"
                     null -> ""
                 })
             if (rawClimate != null && rawClimate.rawHex.isNotEmpty()) {
@@ -4996,7 +4996,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Scene: ${st.appliedSceneId} (${st.transactionPhase}) | NavZone: $navZoneBounds | Dock: ${layoutSnapshot.topCommandBarBounds()}")
             appendLine("Snapshot: ${layoutSnapshot.widthPx}x${layoutSnapshot.heightPx} insetTop=${layoutSnapshot.effectiveInsetTop} | MusicVis: ${st.musicZoneVisibility}")
             appendLine("Active Media: ${mediaController.activePackage() ?: "none"}")
-            if (::musicAutostart.isInitialized) appendLine("РђРІС‚РѕР·Р°РїСѓСЃРє РјСѓР·С‹РєРё: " + musicAutostart.diagnosticsSummary())
+            if (::musicAutostart.isInitialized) appendLine("Автозапуск музыки: " + musicAutostart.diagnosticsSummary())
             appendLine("Motion: ${st.motionMode} (manual)")
             appendLine("ACC sleep: ${st.accSleeping} | OEM 360: ${st.oemCameraActive} | Camera request: ${st.cameraLaunchPending} | Call audio: ${st.systemCallActive}")
             appendLine("COMAND display: ${st.comandDisplayActive} | COMAND request: ${st.comandLaunchPending}")
@@ -5014,7 +5014,7 @@ class MainActivity : AppCompatActivity() {
         tvNightDriveClock.text = timeText
         val status = VehicleStatus.from(latestVehicleState)
         val clockText = if (settings.clockShowsSpeed) {
-            status.speed?.let { "$it РєРј/С‡" } ?: "вЂ” РєРј/С‡"
+            status.speed?.let { "$it км/ч" } ?: "— км/ч"
         } else timeText
         if (tvDockClock.text != clockText) tvDockClock.text = clockText
         tvDockClock.alpha = if (settings.clockShowsSpeed && status.speedStale) 0.55f else 1f
@@ -5053,7 +5053,7 @@ class MainActivity : AppCompatActivity() {
             loaded.activeZoneApps != previous.activeZoneApps
         val saved = runCatching { settingsStore.saveConfirmed(loaded) }.getOrDefault(false)
         if (!saved) {
-            Toast.makeText(this, "РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РёРјРїРѕСЂС‚РёСЂРѕРІР°РЅРЅС‹Рµ РЅР°СЃС‚СЂРѕР№РєРё вЂ” РїСЂРµР¶РЅРёРµ СЃРѕС…СЂР°РЅРµРЅС‹", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Не удалось сохранить импортированные настройки — прежние сохранены", Toast.LENGTH_LONG).show()
             return
         }
         settings = loaded
@@ -5100,7 +5100,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateWifiAdbLabel() {
-        btnToggleWifiAdb.text = if (WifiAdbController.isTcpEnabled()) "Wi-Fi ADB: Р’РљР›" else "Wi-Fi ADB: 5555"
+        btnToggleWifiAdb.text = if (WifiAdbController.isTcpEnabled()) "Wi-Fi ADB: ВКЛ" else "Wi-Fi ADB: 5555"
     }
 
     private var nightDriveSavedDay: Int? = null
