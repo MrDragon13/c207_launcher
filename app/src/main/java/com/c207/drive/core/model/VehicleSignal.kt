@@ -109,6 +109,7 @@ data class VehicleState(
     val rawFuel: VehicleSignal<String> = VehicleSignal.unavailable("zxw_fuel_raw"),
     val rawConsumption: VehicleSignal<String> = VehicleSignal.unavailable("zxw_consumption_raw"),
     val fuelPercent: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_fuel_decoder"),
+    val fuelLiters: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_fuel_decoder"),
     val coolantTempC: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_coolant_decoder"),
     val coolantSecondaryC: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x0355_secondary"),
     val oilTempC: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_oil_decoder"),

@@ -21,9 +21,13 @@ object CandidateSignals {
 
         val rows = mutableListOf<SignalRow>()
 
-        fresh(0x355)?.let { d ->
+                fresh(0x355)?.let { d ->
             val b0 = b(d, 0)
-            if (b0 in 0..0xFE) rows += SignalRow("ОЖ (вторичный)", "${b0 - 40} °C", "0x355.b0 · гипотеза")
+            if (b0 in 0..0xFE) rows += SignalRow("?? (0x355.b0)", "${b0 - 40} ?C", "0x355.b0 ? ???????? ????????")
+        }
+        fresh(0x231)?.let { d ->
+            val b1 = b(d, 1)
+            if (b1 in 0..0xFE) rows += SignalRow("?? (0x231.b1)", "${b1} ?C", "0x231.b1 ? ?????????/?????????")
         }
         fresh(0x31f)?.let { d ->
             val level = b(d, 7)

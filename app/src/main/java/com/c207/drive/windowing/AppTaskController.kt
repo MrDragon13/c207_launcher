@@ -33,26 +33,3 @@ data class TaskSnapshot(
     val isVisible: Boolean? = null
 )
 
-interface AppTaskController {
-    fun placeAppInZone(
-        context: Context,
-        zoneId: String,
-        packageName: String,
-        activityName: String?,
-        bounds: Rect,
-        animateLaunch: Boolean = true,
-        onResult: ((TaskPlacementResult) -> Unit)? = null
-    ): TaskPlacementResult
-
-    fun resizeZone(zoneId: String, bounds: Rect): TaskPlacementResult
-    fun toggleFullscreen(zoneId: String, fullBounds: Rect, zoneBounds: Rect): TaskPlacementResult
-    fun ensureZoneGeometry(zoneId: String, zoneBounds: Rect): TaskPlacementResult?
-    fun setOemPriorityActive(active: Boolean)
-    fun isOemPriorityActive(): Boolean
-    fun activePackageForZone(zoneId: String): String?
-    fun isFullscreen(zoneId: String): Boolean
-    fun lastPlacementResult(): TaskPlacementResult?
-    fun queryTaskSnapshots(): List<TaskSnapshot>
-    fun observePackageVisibility(packageName: String, expectedZoneRect: Rect? = null): ObservedVisibility
-    fun release()
-}

@@ -165,10 +165,13 @@ class RawCanC207DecoderTest {
         var now = 1000L
         val repo = VehicleStateRepository { now }
         repo.onRawCanFrame(0x231, bytes(0x49, 0x5c, 0xff, 0x04, 0x06, 0xff, 0xff, 0xff))
-        assertEquals(92, repo.currentState().coolantTempC.value)
-        // First oil sample is accepted; a single +3 °C glitch is rejected; sustained change is accepted.
+        // 0x231 is secondary (not primary coolant).
+        assertEquals(92, repo.currentState().coolantSecondaryC.value)
+        // First oil sample is accepted; a single +3 C glitch is rejected; sustained change is accepted.
         repo.onRawCanFrame(0x355, bytes(0x87, 0x4f, 0x81, 0x81, 0x64, 0x64, 0x01, 0x9a))
         assertEquals(89, repo.currentState().oilTempC.value)
+        // 0x355.b0 is primary coolant (0x87-40 = 95).
+        assertEquals(95, repo.currentState().coolantTempC.value)
         now += 500L
         repo.onRawCanFrame(0x355, bytes(0x87, 0x4f, 0x84, 0x81, 0x64, 0x64, 0x01, 0x9a))
         assertEquals(89, repo.currentState().oilTempC.value)
@@ -178,7 +181,8 @@ class RawCanC207DecoderTest {
         repeat(2) { repo.onRawCanFrame(0x355, bytes(0x8a, 0x4f, 0x84, 0x81, 0x64, 0x64, 0x01, 0x9a)) }
         assertEquals(92, repo.currentState().oilTempC.value)
         val status = VehicleStatus.from(repo.currentState(), now)
-        assertEquals(92, status.coolantTempC)
+        // Primary coolant now comes from 0x355.b0 (0x8a-40 = 98).
+        assertEquals(98, status.coolantTempC)
         assertEquals(92, status.oilTempC)
     }
 

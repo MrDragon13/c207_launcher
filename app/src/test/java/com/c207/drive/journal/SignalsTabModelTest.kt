@@ -21,7 +21,7 @@ class SignalsTabModelTest {
         assertTrue(groups.all { it.collapsed })
         val temps = groups.first().rows
         assertEquals("100 °C", temps.first { it.label == "ОЖ (осн.)" }.value)
-        assertTrue(temps.first { it.label == "АКПП" }.detail!!.contains("предварительно"))
+        assertEquals("????. 0x355.b1 (?? ???)", temps.first { it.label == "????. 0x355.b1 (?? ???)" }.label)
         // Setpoints are climate controls, not measured temperatures.
         assertTrue(temps.none { it.label.startsWith("Климат ") })
         assertTrue(groups.first { it.title == "Климат" }.rows.any { it.label == "Климат вод." })

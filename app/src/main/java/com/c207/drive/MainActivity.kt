@@ -466,6 +466,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vehicleArtworkRenderer: VehicleArtworkRenderer
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
     private var lastVehiclePillKey = ""
+    private var showFuelLiters: Boolean = false
     private val blinkerAnimator = BlinkerAnimator()
     private val blinkerTickRunnable = Runnable { renderBlinker() }
     private var lastRenderedStatus: VehicleStatus = VehicleStatus(null, false, null)
@@ -1206,6 +1207,10 @@ class MainActivity : AppCompatActivity() {
         tvVehicleStatus = findViewById(R.id.tvVehicleStatus)
         tvZone3CanStatus = findViewById(R.id.tvZone3CanStatus)
         miniCockpitWidget = findViewById(R.id.miniCockpitWidget)
+        miniCockpitWidget.setOnClickListener {
+            showFuelLiters = !showFuelLiters
+            if (::telemetryController.isInitialized) renderVehicleState(telemetryController.currentVehicleState())
+        }
         tvZone3TripFooter = findViewById(R.id.tvZone3TripFooter)
         tvZone3TripFooter.setOnClickListener {
             if (::boardJournalOverlay.isInitialized) {
@@ -1219,6 +1224,12 @@ class MainActivity : AppCompatActivity() {
         tvZone3Rpm = findViewById(R.id.tvZone3Rpm)
         tvZone3Temps = findViewById(R.id.tvZone3Temps)
         tvZone3Power = findViewById(R.id.tvZone3Power)
+        val toggleFuelDisplay = View.OnClickListener {
+            showFuelLiters = !showFuelLiters
+            if (::telemetryController.isInitialized) renderVehicleState(telemetryController.currentVehicleState())
+        }
+        tvZone3Power.setOnClickListener(toggleFuelDisplay)
+        (tvZone3Power.parent as? View)?.setOnClickListener(toggleFuelDisplay)
         tvZone3ClimL = findViewById(R.id.tvZone3ClimL)
         tvZone3ClimR = findViewById(R.id.tvZone3ClimR)
         tvZone3ClimStatus = findViewById(R.id.tvZone3ClimStatus)
@@ -4404,7 +4415,12 @@ class MainActivity : AppCompatActivity() {
         val temps = com.c207.drive.ui.TemperatureStripFormatter.values(
             status.coolantTempC, status.oilTempC, status.gearboxTempC, status.outsideTempC
         )
-        val power = listOfNotNull(status.batteryVoltage?.let { "%.1fВ".format(it) }, status.fuelPercent?.let { "$it%" }, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
+        val fuelText = if (showFuelLiters) {
+            status.fuelLiters?.let { "${it}?" } ?: status.fuelPercent?.let { "$it%" }
+        } else {
+            status.fuelPercent?.let { "$it%" } ?: status.fuelLiters?.let { "${it}?" }
+        }
+        val power = listOfNotNull(status.batteryVoltage?.let { "%.1f?".format(it) }, fuelText, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
         tvZone3Temps.text = temps.joinToString("  /  ")
         tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null && status.oilTempC == null) 0.55f else 1f
         tvZone3Power.text = power.joinToString("  /  ")
@@ -4414,7 +4430,7 @@ class MainActivity : AppCompatActivity() {
             )
         ((tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = listOfNotNull(
             "АКБ".takeIf { status.batteryVoltage != null },
-            "БАК".takeIf { status.fuelPercent != null },
+            (if (showFuelLiters) "??? (?)" else "???").takeIf { status.fuelPercent != null || status.fuelLiters != null },
             "ЗАПАС".takeIf { status.rangeKm != null }
         ).joinToString(" / ")
         configurePair(tvZone3Speed, tvZone3Rpm, shownSpeed != null, shownRpm != null)
@@ -4470,6 +4486,8 @@ class MainActivity : AppCompatActivity() {
                     outsideTempC = status.outsideTempC,
                     batteryV = status.batteryVoltage,
                     fuelPct = status.fuelPercent,
+                    fuelLiters = status.fuelLiters,
+                    showFuelLiters = showFuelLiters,
                     rangeKm = status.rangeKm,
                     isParked = status.gearLabel == "P",
                     isFrost = status.outsideTempC != null && status.outsideTempC <= 3f,

@@ -32,11 +32,13 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
     data class State(
         val speedKmh: Int? = null,
         val rpm: Int? = null,
-        val gear: String = "—",
+        val gear: String = "P",
         val coolantC: Int? = null,
         val outsideTempC: Float? = null,
         val batteryV: Float? = null,
         val fuelPct: Int? = null,
+        val fuelLiters: Int? = null,
+        val showFuelLiters: Boolean = false,
         val rangeKm: Int? = null,
         val isParked: Boolean = false,
         val isFrost: Boolean = false,
@@ -262,32 +264,38 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
         canvas.drawLine(padX, stripY - 20f, w - padX, stripY - 20f, dividerPaint)
 
         data class Metric(val label: String, val value: String, val frac: Float, val warn: Boolean = false)
+        val fuelValue = if (state.showFuelLiters) {
+            state.fuelLiters?.let { "${it}?" } ?: state.fuelPct?.let { "$it%" } ?: "?"
+        } else {
+            state.fuelPct?.let { "$it%" } ?: state.fuelLiters?.let { "${it}?" } ?: "?"
+        }
+        val fuelFill = ((state.fuelPct ?: 0) / 100f).coerceIn(0f, 1f)
         val metrics = listOf(
             Metric(
-                "ОЖ",
-                state.coolantC?.let { "$it°" } ?: "—",
+                "??",
+                state.coolantC?.let { "$it?" } ?: "?",
                 ((state.coolantC ?: 0) / 120f).coerceIn(0f, 1f),
                 false
             ),
             Metric(
-                "АКБ",
-                state.batteryV?.let { String.format(Locale.US, "%.1fВ", it) } ?: "—",
+                "???",
+                state.batteryV?.let { String.format(Locale.US, "%.1f?", it) } ?: "?",
                 (((state.batteryV ?: 11f) - 10.5f) / 4.5f).coerceIn(0f, 1f),
                 (state.batteryV ?: 14f) < 11.8f
             ),
             Metric(
-                "БАК",
-                state.fuelPct?.let { "$it%" } ?: "—",
-                ((state.fuelPct ?: 0) / 100f).coerceIn(0f, 1f),
+                "???",
+                fuelValue,
+                fuelFill,
                 (state.fuelPct ?: 100) <= 12
             ),
             Metric(
-                "ЗАПАС",
-                state.rangeKm?.let { RangeFormatter.label(it, state.rangeEstimated) } ?: "—",
+                "?????",
+                state.rangeKm?.let { RangeFormatter.label(it, state.rangeEstimated) } ?: "?",
                 ((state.rangeKm ?: 0) / 700f).coerceIn(0f, 1f),
                 (state.rangeKm ?: 999) <= 80
             )
-        ).filter { it.value != "—" }
+        ).filter { it.value != "?" }
 
         val colW = (w - padX * 2f) / metrics.size.coerceAtLeast(1)
         metrics.forEachIndexed { i, m ->

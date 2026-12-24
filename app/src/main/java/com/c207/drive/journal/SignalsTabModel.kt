@@ -56,7 +56,7 @@ object SignalsTabModel {
         Spec("ОЖ (осн.)", TEMPERATURES, { it.coolantTempC }, "°C"),
         Spec("ОЖ (вторичный)", TEMPERATURES, { it.coolantSecondaryC }, "°C"),
         Spec("Масло", TEMPERATURES, { it.oilTempC }, "°C"),
-        Spec("АКПП", TEMPERATURES, { it.gearboxTempC }, "°C"),
+        Spec("????. 0x355.b1 (?? ???)", TEMPERATURES, { it.gearboxTempC }, "?C"),
         Spec("Улица", TEMPERATURES, { it.outsideTempC }, "°C"),
 
         // --- Климат ---
@@ -112,7 +112,7 @@ object SignalsTabModel {
         Spec("Режим E/S/A/M", ENGINE, { it.driveMode }),
         Spec("Economy", ENGINE, { it.economyMode }),
         Spec("ECO Start/Stop", ENGINE, { it.ecoStartStop }),
-        Spec("LIM", ENGINE, { it.limActive }),
+        Spec("????? LIM/TEMPO", ENGINE, { it.limActive }, format = { if (it as Boolean) "LIM" else "TEMPO" }),
         Spec("Руль", ENGINE, { it.steeringAngleDeg }, "°"),
         Spec("Газ", ENGINE, { it.gasPedalPercent }, "%"),
         Spec("Зажигание", ENGINE, { it.ignitionState }),

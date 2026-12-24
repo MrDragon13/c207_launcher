@@ -5,12 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandidateSignalsTest {
-    @Test fun `secondary coolant is labeled as a hypothesis`() {
+    @Test fun `primary coolant candidate from 0355 b0 is labeled`() {
         val cache = LiveFrameCache()
         cache.onCanFrame(0x355, byteArrayOf(0x94.toByte(), 0x8d.toByte(), 0x8b.toByte()), 1_000)
-        val row = CandidateSignals.build(cache, 1_000).first { it.label == "ОЖ (вторичный)" }
-        assertEquals("108 °C", row.value)
-        assertTrue(row.detail!!.contains("гипотеза"))
+        val row = CandidateSignals.build(cache, 1_000).first { it.label == "?? (0x355.b0)" }
+        assertEquals("108 ?C", row.value)
+        assertTrue(row.detail!!.contains("???????? ????????"))
     }
 
     @Test fun `local clock frame renders as human time`() {

@@ -144,6 +144,7 @@ object DebugSnapshotFormatter {
         "rawFuel" to state.rawFuel,
         "rawConsumption" to state.rawConsumption,
         "fuelPercent" to state.fuelPercent,
+        "fuelLiters" to state.fuelLiters,
         "coolantTempC" to state.coolantTempC,
         "coolantSecondaryC" to state.coolantSecondaryC,
         "oilTempC" to state.oilTempC,

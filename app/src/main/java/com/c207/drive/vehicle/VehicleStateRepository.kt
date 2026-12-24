@@ -447,7 +447,21 @@ class VehicleStateRepository(
                 )
             }
             is RawCanC207Decoder.Reading.CoolantTemp -> {
-                reading.tempC?.let { acceptCoolant(it, now, tag) }
+                reading.tempC?.let { coolant ->
+                    // 0x231 is secondary (Xentry correlation showed 0x355.b0 closer to cluster).
+                    state = state.copy(
+                        coolantSecondaryC = VehicleSignal.provisional(
+                            coolant, tag, now, RawCanC207Decoder.DECODER_VERSION
+                        )
+                    )
+                    if (!state.coolantTempC.isUsable()) {
+                        state = state.copy(
+                            coolantTempC = VehicleSignal.provisional(
+                                coolant, tag, now, RawCanC207Decoder.DECODER_VERSION
+                            )
+                        )
+                    }
+                }
                 state
             }
             is RawCanC207Decoder.Reading.EngineTemperatures -> {
@@ -459,19 +473,13 @@ class VehicleStateRepository(
                         )
                     )
                 }
-                reading.coolantSecondaryC?.let { secondary ->
+                reading.coolantSecondaryC?.let { primaryFrom355 ->
+                    // 0x355.b0 is primary coolant (matches Xentry/cluster better than 0x231.b1).
                     state = state.copy(
-                        coolantSecondaryC = VehicleSignal.valid(
-                            secondary, tag, now, RawCanC207Decoder.DECODER_VERSION
+                        coolantTempC = VehicleSignal.valid(
+                            primaryFrom355, tag, now, RawCanC207Decoder.DECODER_VERSION
                         )
                     )
-                    if (!state.coolantTempC.isUsable()) {
-                        state = state.copy(
-                            coolantTempC = VehicleSignal.provisional(
-                                secondary, tag, now, RawCanC207Decoder.DECODER_VERSION
-                            )
-                        )
-                    }
                 }
                 state
             }
@@ -532,6 +540,7 @@ class VehicleStateRepository(
             }
             is RawCanC207Decoder.Reading.Fuel -> state.copy(
                 fuelPercent = applyIfNotValid(state.fuelPercent, reading.percent, verified = true),
+                fuelLiters = applyIfNotValid(state.fuelLiters, reading.liters, verified = true),
                 rawFuel = applyIfNotValid(state.rawFuel, reading.liters?.let { "$it L (0x10c confirmed)" } ?: "${reading.percent}% (provisional)"),
                 gearFromCan1 = applyIfNotValid(state.gearFromCan1, reading.gear, verified = false),
                 brakeActive = applyMultiSource(state.brakeActive, reading.brakePressed, "_0x0007", "_0x010c")

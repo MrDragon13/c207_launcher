@@ -327,18 +327,24 @@ class VehicleStateRepositoryTest {
         assertEquals(12, repo.currentState().interiorLightLevel.value)
     }
 
-    @Test fun `coolant raw 0231 is smoothed and secondary 0355 is fallback only`() {
+    @Test fun `coolant 0355 b0 is primary and 0231 is secondary fallback`() {
         var now = 10_000L
         val repo = VehicleStateRepository { now }
         repo.onRawCanFrame(0x231, byteArrayOf(0x49, 0x5c, 0xff.toByte(), 0x04, 0x06, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))
+        // 0x231 is secondary now; primary remains unavailable, so it is also used as fallback.
+        assertEquals(92, repo.currentState().coolantSecondaryC.value)
         assertEquals(92, repo.currentState().coolantTempC.value)
         now += 15_000L
         repo.onRawCanFrame(0x231, byteArrayOf(0x49, 0x62, 0xff.toByte(), 0x04, 0x06, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))
-        assertEquals(96, repo.currentState().coolantTempC.value) // EMA half-way 92 -> 98
+        assertEquals(98, repo.currentState().coolantSecondaryC.value)
+        // Primary 355 takes over when present.
         val other = VehicleStateRepository { now }
         other.onRawCanFrame(0x355, byteArrayOf(0x87.toByte(), 0x4f, 0x81.toByte(), 0x81.toByte(), 0x64, 0x64, 0x01, 0x9a.toByte()))
         assertEquals(95, other.currentState().coolantTempC.value)
         assertEquals(89, other.currentState().oilTempC.value)
+        other.onRawCanFrame(0x231, byteArrayOf(0x49, 0x5c, 0xff.toByte(), 0x04, 0x06, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))
+        assertEquals(95, other.currentState().coolantTempC.value) // primary stays 355
+        assertEquals(92, other.currentState().coolantSecondaryC.value)
     }
 
     @Test fun `smart windows ignore short drop and sentinel but show real openings`() {
@@ -546,12 +552,12 @@ class VehicleStateRepositoryTest {
         assertEquals(false, repo.currentState().doorDriver.value)
     }
 
-    @Test fun `secondary coolant and raw interior light level stay visible for diagnostics`() {
+    @Test fun `primary coolant and raw interior light level stay visible for diagnostics`() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onRawCanFrame(0x355, byteArrayOf(0x94.toByte(), 0x8d.toByte(), 0x8b.toByte(), 0x81.toByte(), 0x0b, 0x3e, 0x01, 0xa6.toByte()))
         repo.onRawCanFrame(0x031f, byteArrayOf(0x2c, 0x03, 0x00, 0x25, 0xff.toByte(), 0xfe.toByte(), 0x0d, 0x09))
-        assertEquals(108, repo.currentState().coolantSecondaryC.value) // 0x94 - 40
+        assertEquals(108, repo.currentState().coolantTempC.value) // 0x355.b0 - 40 (primary)
         assertEquals(9, repo.currentState().interiorLightLevel.value)  // 0x031F.b7
     }
 }
