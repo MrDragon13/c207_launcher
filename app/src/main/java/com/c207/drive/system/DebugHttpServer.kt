@@ -19,11 +19,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class DebugHttpServer(
-    private val port: Int = 8765,
-    private val bindHost: String = "127.0.0.1",
+    private val port: Int = DEFAULT_PORT,
+    private val bindHost: String = BIND_HOST,
     private val snapshot: () -> String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : LifecycleBound {
+    companion object {
+        const val DEFAULT_PORT: Int = 8765
+        const val BIND_HOST: String = "127.0.0.1"
+    }
     private val lock = Any()
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null

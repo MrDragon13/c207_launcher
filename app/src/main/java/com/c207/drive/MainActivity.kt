@@ -1,4 +1,4 @@
-﻿package com.c207.drive
+package com.c207.drive
 
 import android.app.ActivityManager
 import android.app.AlertDialog
@@ -406,32 +406,7 @@ class MainActivity : AppCompatActivity() {
     private var previewBlurredBitmap: Bitmap? = null
     private lateinit var tvDiagnosticEvents: TextView
     private lateinit var tvDiagnosticsInfo: TextView
-    private var lastDiagReport: java.io.File? = null
-    private fun debugDiagnosticsOwner() = (application as com.c207.drive.app.C207DriveApp).debugDiagnosticsOwner
-    private val debugSnapshotRef = java.util.concurrent.atomic.AtomicReference(
-        DebugRecordSnapshot(
-            state = VehicleState(),
-            candidates = emptyList(),
-            nowMs = 0L,
-            httpEnabled = false,
-            httpRunning = false,
-            recording = false,
-            recordFile = null
-        )
-    )
-    @Volatile private var lastDebugRecordAtMs: Long = 0L
-    @Volatile private var lastDebugRecordSignature: String = ""
-    private val debugRecordLineCount = java.util.concurrent.atomic.AtomicLong(0L)
-
-    private data class DebugRecordSnapshot(
-        val state: VehicleState,
-        val candidates: List<com.c207.drive.journal.SignalRow>,
-        val nowMs: Long,
-        val httpEnabled: Boolean,
-        val httpRunning: Boolean,
-        val recording: Boolean,
-        val recordFile: String?
-    )
+    private lateinit var debugToolsController: com.c207.drive.ui.controllers.DebugToolsController
 
     // Quick Controls Views
     private lateinit var btnToggleStartup: Button
@@ -706,7 +681,7 @@ class MainActivity : AppCompatActivity() {
         if (settings.wifiAdbAutoStart) {
             Thread { WifiAdbController.enableTcp5555() }.start()
         }
-        syncDebugTools()
+        debugToolsController.syncHttp()
         window.decorView.post { if (!isDestroyed && ::musicAutostart.isInitialized) musicAutostart.onLauncherReady() }
     }
 
@@ -746,6 +721,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (::debugToolsController.isInitialized) debugToolsController.start()
         if (::preferredWifi.isInitialized && settings.preferredWifiAutoConnect && !cockpitStore.state.accSleeping) preferredWifi.start()
         cockpitStarted = true
         displayManager.registerDisplayListener(displayListener, mainHandler)
@@ -919,25 +895,21 @@ class MainActivity : AppCompatActivity() {
     /** ADB-friendly toggle: adb shell am start -n com.c207.drive/.MainActivity -a com.c207.drive.action.DEBUG --ez http true --ez rec true */
     private fun handleDebugIntent(intent: Intent?) {
         if (intent?.action != "com.c207.drive.action.DEBUG") return
-        var changed = false
         if (intent.hasExtra("http")) {
             val enabled = intent.getBooleanExtra("http", settings.debugHttpEnabled)
             if (enabled != settings.debugHttpEnabled) {
                 settings = settings.copy(debugHttpEnabled = enabled)
                 settingsStore.save(settings)
-                syncDebugTools()
-                changed = true
-            } else {
-                syncDebugTools()
             }
+            debugToolsController.syncHttp()
         }
         if (intent.hasExtra("rec")) {
-            val recRunning = debugDiagnosticsOwner().recorder()?.isRunning() == true
+            val recRunning = debugToolsController.isRecording()
             val wantRec = intent.getBooleanExtra("rec", recRunning)
-            if (wantRec && !recRunning) startDebugRecorder() else if (!wantRec && recRunning) stopDebugRecorder()
-            changed = true
+            if (wantRec && !recRunning) debugToolsController.startRecording() else if (!wantRec && recRunning) debugToolsController.stopRecording()
         }
-        Toast.makeText(this, "Debug: http={settings.debugHttpEnabled} rec={debugDiagnosticsOwner().recorder()?.isRunning() == true}", Toast.LENGTH_SHORT).show()
+        debugToolsController.onSettingsChanged(settings)
+        Toast.makeText(this, "Debug: http=${settings.debugHttpEnabled} rec=${debugToolsController.isRecording()}", Toast.LENGTH_SHORT).show()
     }
 
     override fun onPostResume() {
@@ -984,6 +956,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        if (::debugToolsController.isInitialized) debugToolsController.stop()
         super.onStop()
         stopBlinker()
         if (::preferredWifi.isInitialized) preferredWifi.stop()
@@ -1023,7 +996,7 @@ class MainActivity : AppCompatActivity() {
             eventBridge.notifyThirdPartyMediaActive(false)
         }
         if (::dockSelectionIndicator.isInitialized) dockSelectionIndicator.release()
-        debugDiagnosticsOwner().detachCallbacks()
+        if (::debugToolsController.isInitialized) debugToolsController.release()
         super.onDestroy()
         uiScheduler.release()
         if (::musicAutostart.isInitialized) musicAutostart.cancel()
@@ -1350,6 +1323,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupCoreControllers() {
+        debugToolsController = com.c207.drive.ui.controllers.DebugToolsController(
+            context = this,
+            diagnosticsOwner = (application as com.c207.drive.app.C207DriveApp).debugDiagnosticsOwner,
+            getSettings = { settings },
+            setSettings = { updated ->
+                settings = updated
+                settingsStore.save(updated)
+            },
+            snapshotSupplier = {
+                com.c207.drive.ui.controllers.DebugSnapshotPayload(
+                    ts = 0L, speed = 0f, rpm = 0f, gear = "P", coolant = 0f, oil = 0f, fuel = 0f, outside = 0f, battery = 0f
+                )
+            },
+            debugStatusSupplier = { "" },
+            onMessage = { msg ->
+                if (msg.startsWith("__SHARE_DIAG__:")) return@DebugToolsController
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            },
+            stateSupplier = { latestVehicleState },
+            candidatesSupplier = { nowMs ->
+                runCatching { com.c207.drive.vehicle.CandidateSignals.build(rawFrameCache, nowMs) }.getOrDefault(emptyList())
+            },
+            diagnosticsSummarySupplier = {
+                if (::tvDiagnosticsInfo.isInitialized) tvDiagnosticsInfo.text?.toString().orEmpty() else ""
+            },
+            diagnosticsEventsSupplier = { eventBridge.getRecentLogs().joinToString("\n") },
+            vdSummarySupplier = { vdHost.diagnosticsSummary() },
+            eventServiceStatusSupplier = { iEventServiceBridge.summaryStatus() },
+            eventServiceEventsSupplier = { iEventServiceBridge.recentEventsDump(120) },
+            sysVarSnapshotSupplier = { SysVarProbe.dumpSnapshot(this) },
+            sensorSnapshotSupplier = { SensorProbe.sensorSummary(this) },
+            memorySnapshotSupplier = { SensorProbe.memorySummary(this) },
+            adbStatusSupplier = { WifiAdbController.probeStatus(checkSocket = true).formatLine() },
+            runOnUi = { r -> runOnUiThread(r) },
+            isUiAlive = { !isDestroyed && !isFinishing },
+            onStatusChanged = {
+                if (::tvDiagnosticsInfo.isInitialized && cockpitStore.state.activePanel == ShellPanel.DIAGNOSTICS) {
+                    updateDiagnosticsView()
+                }
+            },
+            onBeforeShare = { cockpitStore.dispatch(ShellEvent.ClosePanels) }
+        )
+        if (::btnToggleDebugHttp.isInitialized && ::btnToggleDebugRecord.isInitialized && ::tvDiagnosticsInfo.isInitialized) {
+            val btnSave = findViewById<Button>(R.id.btnSaveDiagLog)
+            val btnShare = findViewById<Button>(R.id.btnShareDiagLog)
+            debugToolsController.bindViews(btnToggleDebugHttp, btnToggleDebugRecord, btnSave, btnShare, tvDiagnosticsInfo)
+        }
         mediaController = MediaSessionController(
             this,
             onStateChanged = { state -> renderMedia(state) },
@@ -1954,8 +1974,6 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
-        findViewById<View>(R.id.btnSaveDiagLog)?.setOnClickListener { exportDiagnostics(shareAfter = false) }
-        findViewById<View>(R.id.btnShareDiagLog)?.setOnClickListener { exportDiagnostics(shareAfter = true) }
         btnToggleWifiAdb.setOnClickListener {
             btnToggleWifiAdb.isEnabled = false
             Thread {
@@ -1968,11 +1986,6 @@ class MainActivity : AppCompatActivity() {
                     updateDiagnosticsView()
                 }
             }.start()
-        }
-        btnToggleDebugRecord.setOnClickListener {
-            if (debugDiagnosticsOwner().recorder()?.isRunning() == true) stopDebugRecorder() else startDebugRecorder()
-            updateDebugButtons()
-            updateDiagnosticsView()
         }
         findViewById<View>(R.id.btnOpenWireGuard)?.setOnClickListener {
             val launch = packageManager.getLaunchIntentForPackage("com.wireguard.android")
@@ -2546,13 +2559,6 @@ class MainActivity : AppCompatActivity() {
             settings = settings.copy(wifiAdbAutoStart = next)
             settingsStore.save(settings)
             applyThemeAndLabels()
-        }
-        btnToggleDebugHttp.setOnClickListener {
-            val next = !settings.debugHttpEnabled
-            settings = settings.copy(debugHttpEnabled = next)
-            settingsStore.save(settings)
-            syncDebugTools()
-            updateDiagnosticsView()
         }
         findViewById<Button>(R.id.btnSyncCarTime).setOnClickListener { button ->
             button.isEnabled = false
@@ -4028,7 +4034,7 @@ class MainActivity : AppCompatActivity() {
         btnToggleVdDpi.text = "VD DPI: ${settings.vdDpi}"
         btnToggleWifiAdbAuto.text = if (settings.wifiAdbAutoStart) "Авто Wi-Fi ADB: вкл" else "Авто Wi-Fi ADB: выкл"
         btnToggleAccRestore.text = if (settings.autoRestoreAfterAcc) "После ACC: восстановить" else "После ACC: не трогать"
-        updateDebugButtons()
+        if (::debugToolsController.isInitialized) debugToolsController.onSettingsChanged(settings)
         updateWifiAdbLabel()
         btnToggleSpeedSource.text = when (settings.speedSource) {
             SpeedSource.AUTO_CAN_GPS -> "Скорость: CAN + GPS"
@@ -4368,7 +4374,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderVehicleState(state: VehicleState) {
         if (::boardJournalOverlay.isInitialized) boardJournalOverlay.updateLiveState(state, rawFrameCache)
         latestVehicleState = state
-        publishDebugSnapshot(state)
+        if (::debugToolsController.isInitialized) debugToolsController.publishSnapshot(state)
         val status = VehicleStatus.from(state, android.os.SystemClock.elapsedRealtime())
         val shownSpeed = status.displaySpeed
         val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
@@ -5103,150 +5109,6 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun debugStatusLine(): String {
-        val owner = debugDiagnosticsOwner()
-        val server = owner.httpServer()
-        val recorder = owner.recorder()
-        val serverState = if (server?.isRunning() == true) "ON :${server.listeningPort()}" else "OFF"
-        val recState = if (recorder?.isRunning() == true) "ON (${recorder.currentFile()?.name ?: "-"})" else "OFF"
-        val hint = if (settings.debugHttpEnabled) "adb forward tcp:8765 tcp:8765" else "adb forward tcp:8765 tcp:8765 (disabled)"
-        return "Debug HTTP: $serverState | REC: $recState | $hint"
-    }
-
-    private fun startDebugRecorder() {
-        val owner = debugDiagnosticsOwner()
-        if (owner.recorder()?.isRunning() == true) return
-        val dir = java.io.File(getExternalFilesDir(null) ?: filesDir, "debug")
-        owner.startRecorder(dir)
-        lastDebugRecordAtMs = 0L
-        lastDebugRecordSignature = ""
-        debugRecordLineCount.set(0L)
-        publishDebugSnapshot()
-    }
-
-    private fun stopDebugRecorder() {
-        debugDiagnosticsOwner().stopRecorder()
-        publishDebugSnapshot()
-    }
-
-    private fun buildDebugSnapshotJson(): String {
-        val snap = debugSnapshotRef.get()
-        // /state keeps the rich formatter envelope for backward compat (unknowns remain null/quality-preserving).
-        return com.c207.drive.system.DebugSnapshotFormatter.format(
-            state = snap.state,
-            candidates = snap.candidates,
-            nowMs = snap.nowMs
-        )
-    }
-
-    private fun publishDebugSnapshot(state: VehicleState = latestVehicleState, nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
-        val owner = debugDiagnosticsOwner()
-        val recorder = owner.recorder()
-        val recorderRunning = recorder?.isRunning() == true
-        val serverRunning = owner.isHttpRunning()
-        val needsCandidates = recorderRunning || serverRunning
-        val candidates = if (needsCandidates) {
-            runCatching { com.c207.drive.vehicle.CandidateSignals.build(rawFrameCache, nowMs) }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
-        val snap = DebugRecordSnapshot(
-            state = state,
-            candidates = candidates,
-            nowMs = nowMs,
-            httpEnabled = settings.debugHttpEnabled,
-            httpRunning = serverRunning,
-            recording = recorderRunning,
-            recordFile = recorder?.currentFile()?.name
-        )
-        debugSnapshotRef.set(snap)
-        maybeRecordDebugSnapshot(snap)
-    }
-
-    private fun maybeRecordDebugSnapshot(snap: DebugRecordSnapshot) {
-        val owner = debugDiagnosticsOwner()
-        val recorder = owner.recorder() ?: return
-        if (!recorder.isRunning()) return
-        val signature = buildString {
-            append(snap.state.speedKmh.value); append('|')
-            append(snap.state.rpm.value); append('|')
-            append(snap.state.gearLabel.value); append('|')
-            append(snap.state.centralLock.value); append('|')
-            append(snap.state.doorAnyOpen.value); append('|')
-            append(snap.state.interiorLightOn.value); append('|')
-            append(snap.state.leftTurn.value); append('|')
-            append(snap.state.rightTurn.value); append('|')
-            append(snap.state.lowBeam.value); append('|')
-            append(snap.state.highBeam.value); append('|')
-            append(snap.state.parkGear.value); append('|')
-            append(snap.candidates.size)
-        }
-        val now = snap.nowMs
-        val age = now - lastDebugRecordAtMs
-        if (age < 1000L && signature == lastDebugRecordSignature) return
-        if (age < 250L) return
-        lastDebugRecordAtMs = now
-        lastDebugRecordSignature = signature
-        try {
-            val payload = DebugSnapshotFormatter.format(snap.state, snap.candidates, snap.nowMs)
-            val line = DebugSnapshotFormatter.formatNdjsonLine("state", payload, snap.nowMs)
-            owner.appendRecorderLine(line)
-            debugRecordLineCount.incrementAndGet()
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun startDebugHttpIfEnabled() {
-        debugDiagnosticsOwner().startHttpIfEnabled(
-            enabled = settings.debugHttpEnabled,
-            snapshot = { buildDebugSnapshotJson() },
-            onStateChanged = {
-                runOnUiThread {
-                    if (!isDestroyed && !isFinishing) {
-                        publishDebugSnapshot()
-                        updateDebugButtons()
-                        updateDiagnosticsView()
-                    }
-                }
-            }
-        )
-        if (!isDestroyed && !isFinishing) {
-            publishDebugSnapshot()
-            updateDebugButtons()
-            updateDiagnosticsView()
-        }
-    }
-
-    private fun stopDebugHttp() {
-        debugDiagnosticsOwner().stopHttp {
-            runOnUiThread {
-                if (!isDestroyed && !isFinishing) {
-                    publishDebugSnapshot()
-                    updateDebugButtons()
-                    updateDiagnosticsView()
-                }
-            }
-        }
-        if (!isDestroyed && !isFinishing) {
-            publishDebugSnapshot()
-        }
-    }
-
-    private fun syncDebugTools() {
-        startDebugHttpIfEnabled()
-        updateDebugButtons()
-    }
-
-    private fun updateDebugButtons() {
-        if (::btnToggleDebugHttp.isInitialized) {
-            btnToggleDebugHttp.text = if (settings.debugHttpEnabled) "Debug HTTP: ON" else "Debug HTTP: OFF"
-        }
-        if (::btnToggleDebugRecord.isInitialized) {
-            val recOn = debugDiagnosticsOwner().recorder()?.isRunning() == true
-            btnToggleDebugRecord.text = if (recOn) "REC: ON" else "REC: OFF"
-        }
-    }
-
     private fun updateDiagnosticsView() {
         if (cockpitStore.state.activePanel != ShellPanel.DIAGNOSTICS) return
         val nowMs = android.os.SystemClock.elapsedRealtime()
@@ -5269,7 +5131,7 @@ class MainActivity : AppCompatActivity() {
         val rangeStatus = VehicleStatus.from(latestVehicleState, android.os.SystemClock.elapsedRealtime())
         val diagText = buildString {
             appendLine("UID: ${Process.myUid()} | Host: VD (DPI ${settings.vdDpi}) | ${WifiAdbController.statusLine(lastAdbProbe)} | NL: ${mediaController.isListenerGranted()}")
-            appendLine(debugStatusLine())
+            appendLine(if (::debugToolsController.isInitialized) debugToolsController.debugStatusLine() else "")
             appendLine(iEventServiceBridge.summaryStatus())
             appendLine("Gear: " + latestVehicleState.gearLabel.value + " [" + latestVehicleState.gearLabel.quality + "] | belt: " + latestVehicleState.seatbeltAlert.value + " [" + latestVehicleState.seatbeltAlert.quality + "] | light: " + latestVehicleState.lights.value)
             appendLine("Range km: " + latestVehicleState.rangeKm.value + " | est=" + rangeStatus.rangeKmIsEstimate +
@@ -5390,57 +5252,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         vdHost.sendKey(targetZone, KeyEvent.KEYCODE_BACK)
-    }
-
-    private fun exportDiagnostics(shareAfter: Boolean) {
-        val existing = lastDiagReport?.takeIf { shareAfter && it.exists() }
-        if (existing != null) {
-            shareDiagFile(existing)
-            return
-        }
-        updateDiagnosticsView()
-        val summary = tvDiagnosticsInfo.text?.toString().orEmpty()
-        val events = eventBridge.getRecentLogs().joinToString("\n")
-        val vdSummary = vdHost.diagnosticsSummary()
-        Toast.makeText(this, "Сбор диагностики...", Toast.LENGTH_SHORT).show()
-        Thread {
-            val result = runCatching {
-                DiagnosticsExporter.collectAndSave(
-                    context = this,
-                    summaryText = summary,
-                    eventsText = events,
-                    vdSummary = vdSummary,
-                    eventServiceStatus = iEventServiceBridge.summaryStatus(),
-                    eventServiceEvents = iEventServiceBridge.recentEventsDump(120),
-                    sysVarSnapshot = SysVarProbe.dumpSnapshot(this),
-                    sensorSnapshot = SensorProbe.sensorSummary(this),
-                    memorySnapshot = SensorProbe.memorySummary(this),
-                    adbStatus = WifiAdbController.probeStatus(checkSocket = true).formatLine()
-                )
-            }
-            runOnUiThread {
-                result.onSuccess { rep ->
-                    lastDiagReport = rep.shareFile
-                    val kb = (rep.sizeBytes / 1024L).coerceAtLeast(1L)
-                    val where = if (rep.downloadsPath != null) "Download/${rep.shareFile.name}" else rep.shareFile.name
-                    val ksuShort = if (rep.ksuUidOutput.contains("uid=0")) "ksu: root OK" else "ksu: ${rep.ksuUidOutput.take(28)}"
-                    Toast.makeText(this, "Лог ${kb} КБ → $where ($ksuShort)", Toast.LENGTH_LONG).show()
-                    if (shareAfter) shareDiagFile(rep.shareFile)
-                }.onFailure { err ->
-                    Toast.makeText(this, "Ошибка сбора лога: ${err.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }.start()
-    }
-
-    private fun shareDiagFile(file: java.io.File) {
-        runCatching {
-            val intent = DiagnosticsExporter.buildShareIntent(this, file)
-            cockpitStore.dispatch(ShellEvent.ClosePanels)
-            startActivity(Intent.createChooser(intent, "Отправить лог диагностики"))
-        }.onFailure { err ->
-            Toast.makeText(this, "Не удалось открыть отправку: ${err.message}", Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun updateWifiAdbLabel() {

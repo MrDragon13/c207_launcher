@@ -29,7 +29,7 @@ class DebugSnapshotBuilderTest {
             debugPort = 8765,
             recordEnabled = true,
             recordPath = "/sdcard/diag.ndjson",
-            recordLines = 7L,
+            recordLines = 7,
         )
         assertTrue(json.contains("\"debug_status\":\"ON 127.0.0.1:8765\""))
         assertTrue(json.contains("\"debug_port\":8765"))
