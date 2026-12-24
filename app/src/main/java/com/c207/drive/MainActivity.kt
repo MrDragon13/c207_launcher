@@ -409,7 +409,7 @@ class MainActivity : AppCompatActivity() {
     private var lastDiagReport: java.io.File? = null
     private fun debugDiagnosticsOwner() = (application as com.c207.drive.app.C207DriveApp).debugDiagnosticsOwner
     private val debugSnapshotRef = java.util.concurrent.atomic.AtomicReference(
-        DebugSnapshotPayload(
+        DebugRecordSnapshot(
             state = VehicleState(),
             candidates = emptyList(),
             nowMs = 0L,
@@ -421,8 +421,9 @@ class MainActivity : AppCompatActivity() {
     )
     @Volatile private var lastDebugRecordAtMs: Long = 0L
     @Volatile private var lastDebugRecordSignature: String = ""
+    private val debugRecordLineCount = java.util.concurrent.atomic.AtomicLong(0L)
 
-    private data class DebugSnapshotPayload(
+    private data class DebugRecordSnapshot(
         val state: VehicleState,
         val candidates: List<com.c207.drive.journal.SignalRow>,
         val nowMs: Long,
@@ -5119,6 +5120,7 @@ class MainActivity : AppCompatActivity() {
         owner.startRecorder(dir)
         lastDebugRecordAtMs = 0L
         lastDebugRecordSignature = ""
+        debugRecordLineCount.set(0L)
         publishDebugSnapshot()
     }
 
@@ -5129,20 +5131,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildDebugSnapshotJson(): String {
         val snap = debugSnapshotRef.get()
-        val payload = DebugSnapshotFormatter.format(snap.state, snap.candidates, snap.nowMs)
-        // Include small runtime status without breaking the formatter's state payload.
-        return try {
-            val root = org.json.JSONObject(payload)
-            val dbg = org.json.JSONObject()
-            dbg.put("httpEnabled", snap.httpEnabled)
-            dbg.put("httpRunning", snap.httpRunning)
-            dbg.put("recording", snap.recording)
-            dbg.put("recordFile", snap.recordFile ?: org.json.JSONObject.NULL)
-            root.put("debug", dbg)
-            root.toString()
-        } catch (_: Exception) {
-            payload
-        }
+        val state = snap.state
+        val owner = debugDiagnosticsOwner()
+        val server = owner.httpServer()
+        val recorder = owner.recorder()
+        val payload = com.c207.drive.ui.controllers.DebugSnapshotPayload(
+            ts = snap.nowMs,
+            speed = (state.speedKmh.value ?: 0).toFloat(),
+            rpm = (state.rpm.value ?: 0).toFloat(),
+            gear = state.gearLabel.value ?: "P",
+            coolant = (state.coolantTempC.value ?: 0).toFloat(),
+            oil = (state.oilTempC.value ?: 0).toFloat(),
+            fuel = (state.fuelPercent.value ?: 0).toFloat(),
+            outside = state.outsideTempC.value ?: 0f,
+            battery = state.batteryVoltage.value ?: 0f,
+        )
+        return com.c207.drive.ui.controllers.DebugSnapshotBuilder.buildJson(
+            payload = payload,
+            debugStatus = if (server?.isRunning() == true) "ON 127.0.0.1:${server.listeningPort()}" else "OFF",
+            debugPort = server?.listeningPort() ?: 8765,
+            recordEnabled = recorder?.isRunning() == true,
+            recordPath = recorder?.currentFile()?.absolutePath,
+            recordLines = debugRecordLineCount.get(),
+        )
     }
 
     private fun publishDebugSnapshot(state: VehicleState = latestVehicleState, nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
@@ -5156,7 +5167,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             emptyList()
         }
-        val snap = DebugSnapshotPayload(
+        val snap = DebugRecordSnapshot(
             state = state,
             candidates = candidates,
             nowMs = nowMs,
@@ -5169,7 +5180,7 @@ class MainActivity : AppCompatActivity() {
         maybeRecordDebugSnapshot(snap)
     }
 
-    private fun maybeRecordDebugSnapshot(snap: DebugSnapshotPayload) {
+    private fun maybeRecordDebugSnapshot(snap: DebugRecordSnapshot) {
         val owner = debugDiagnosticsOwner()
         val recorder = owner.recorder() ?: return
         if (!recorder.isRunning()) return
@@ -5197,6 +5208,7 @@ class MainActivity : AppCompatActivity() {
             val payload = DebugSnapshotFormatter.format(snap.state, snap.candidates, snap.nowMs)
             val line = DebugSnapshotFormatter.formatNdjsonLine("state", payload, snap.nowMs)
             owner.appendRecorderLine(line)
+            debugRecordLineCount.incrementAndGet()
         } catch (_: Exception) {
         }
     }
@@ -5669,5 +5681,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
 
 
