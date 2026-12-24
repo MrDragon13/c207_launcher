@@ -1,297 +1,184 @@
-﻿# C207Drive — redesign-спека исправления техдолга (по аудиту 2026-12-24)
+# C207Drive - Redesign Technical Debt Spec (post-audit 2026-12-24)
 
-**Дата:** 2026-12-24  
-**Статус:** draft (на согласование)  
-**Основание:** аудит «на лету» кодовой базы (`main`, 125 Kotlin файлов, тесты 403 PASS).
+**Date:** 2026-12-24  
+**Status:** Draft (agreed direction; executable details in master plan)  
+**Baseline:** post-audit `main` (125 Kotlin files, 403 unit/replay tests PASS at baseline).
 
-## 1. Intent / зачем
+> Encoding note: sections 1-12 were reconstructed into clean English after an encoding-corruption incident. Sections 13-16 and `docs/superpowers/plans/2026-12-24-redesign-master-plan.md` are the authoritative decision/execution source.
 
-Проект вырос итеративно (быстрые правки после выездов), из-за чего поведение местами работает, но изменение одной части опасно для других. Цель redesign — сделать C207Drive предсказуемым для изменений: без crash-risk в критичных путях, с управляемым lifecycle, разделённой ответственностью и проверяемой семантикой сигналов.
+## 1. Intent
+
+The project works, but accumulated technical debt makes changes risky and expensive. This redesign makes C207Drive predictable to maintain: remove crash-risk hotspots, enforce lifecycle ownership, separate responsibilities, and make vehicle-signal semantics explicit and testable.
 
 ## 2. Goals
 
-- Убрать `[CRITICAL]/[HIGH]` риски: god-object Activity, небезопасный reflection/`!!`, неконтролируемые потоки/таймеры, скрытое singleton-состояние.
-- Разделить UI / orchestration / domain / infra.
-- Зафиксировать семантику CAN-сигналов как явный контракт (источник, качество, fallback, отображение).
-- Сохранить текущее пользовательское поведение HUD (VD-only, сцены, журнал, музыка, диагностика) и совместимость с ГУ (`sharedUserId=android.uid.system`, `versionCode=2`).
-- Сделать изменения проверяемыми (unit + replay + smoke на `emulator-5554`, затем приёмка на машине).
+- Eliminate `[CRITICAL]/[HIGH]` risks: god-object Activity, unsafe reflection/`!!`, uncontrolled threads/timers, hidden singleton mutable state.
+- Separate UI / orchestration / domain / infra responsibilities.
+- Make CAN signal semantics explicit (priority, freshness, fallback, UI labeling).
+- Preserve current HUD/product behavior (VD-only, panels, windows, media, diagnostics) and system-app compatibility (`sharedUserId=android.uid.system`, `versionCode=2`).
+- Keep verification repeatable (unit + replay + smoke on `emulator-5554`, then car acceptance).
 
 ## 3. Non-goals
 
-- Не переписывать продукт с нуля и не менять UX-концепцию.
-- Не добавлять новые CAN-декодеры «по догадке».
-- Не менять OEM/system partitions, не писать в CAN, не открывать debug наружу.
-- Не менять визуальный стиль, кроме мест, где текущая метка вводит в заблуждение (АКПП/ОЖ/LIM).
+- No new product/UX features unrelated to the redesign.
+- No new CAN decoding by guesswork.
+- No OEM/system partition writes, no CAN writes, no public debug endpoint.
+- No visual redesign except where text is currently incorrect/misleading (coolant/gear/LIM/fuel).
 
-## 4. Anti-goals (провал)
+## 4. Anti-goals
 
-- Большой рефакторинг без тестов/приёмки, ломающий реальную машину.
-- «Чистая архитектура» ценой скрытой регрессии HUD/VD/музыки.
-- Новые абстракции без удаления старых точек ответственности.
-- Хранение полного VIN/персональных данных в логах/фикстурах.
+- "Fix" by adding sleeps/retries that hide real races on the head unit.
+- Keep hidden regressions for the sake of small diffs.
+- Add abstractions without removing ownership hotspots.
+- Store full VIN or other unnecessary personal data in logs/backups.
 
 ## 5. Constraints
 
 - Android 14, APK platform-signed, `versionCode=2`.
-- VD-only window host (freeform удалён).
-- Debug HTTP только `127.0.0.1`, OFF по умолчанию.
-- Эмулятор для smoke: `emulator-5554` (не `192.168.1.92:5555`).
-- Проверка на реальной ГУ — только по туннелю/явному устройству, не по запретному адресу.
+- VD-only window host (no freeform host resurrection).
+- Debug HTTP/NDJSON bind only `127.0.0.1`, OFF by default.
+- Emulator smoke target only: `emulator-5554` (never `192.168.1.92:5555`).
+- Real-car verification only on explicit tunnel/device; no unverified claims.
 
-## 6. Approaches (рассмотренные)
+## 6. Approaches
 
-### A. Стадированная спека (по риску) — не выбрано
-Фазы: crash/lifecycle → MainActivity split → signal domain → cleanup. Плюс: низкий риск. Минус: долго живут две архитектуры.
+### A. Staged slices (selected, executed as one program)
+Runtime safety -> MainActivity decomposition -> vehicle domain -> storage/DI/hygiene -> Compose MVI UI -> multi-module/cleanup. Selected because it reduces risk while still reaching the ideal target.
 
-### B. Один большой redesign-спек — ВЫБРАНО
-Единый целевой дизайн и план миграции в рамках одного roadmap. Плюс: цельная картина, единые контракты. Минус: большой объём, нужен строгий порядок и тестовые ворота. Выбор пользователя: вариант B.
+### B. One-shot rewrite (rejected)
+Too risky for a system-signed head-unit app with OEM integrations.
 
-### C. Только локальные фиксы — не выбрано
-Быстро закрыть CRITICAL. Минус: god-object и техдолг остаются.
+### C. Critical fixes only (rejected)
+Would leave god-object and hidden state risks.
 
-## 7. Current state (проблемы, которые закрывает redesign)
+## 7. Current state (why redesign)
 
 ### CRITICAL
-- `MainActivity.kt` (304 KB, 125+ полей, UI+VD+media+CAN+journal+debug+settings+overlays).
-- `VirtualDisplayZoneHost.kt` reflection/`!!` (`getService().invoke(null)!!`, `activeActivity!!`) — crash risk на OEM API.
-- Ручные `Thread/Handler.postDelayed` по всему проекту (MainActivity, DebugHttpServer, McuLogObserver, BoardJournalService, Media/Overlay/VD) — гонки/утечки.
+- `MainActivity.kt` is a god object (UI + VD + media + CAN + journal + debug + settings + overlays).
+- `VirtualDisplayZoneHost.kt` has reflection/`!!` crash risk on OEM API differences.
+- Raw `Thread`/`Handler.postDelayed` usage across MainActivity/DebugHttpServer/McuLogObserver/BoardJournalService/media/overlay/VD creates lifecycle leaks/races.
 
 ### HIGH
-- Монолит `VehicleStateRepository.kt` (decode+merge+freshness+EMA+fallback+UI semantics).
-- Глобальные `object`-состояния (`EventCenterBridge`, `WifiAdbController`, `SettingsBackup` и др.).
-- Утечки lifecycle/окон/ресурсов (overlay/window/media/debug компоненты держатся Activity).
+- `VehicleStateRepository.kt` mixes decode + merge + freshness + EMA + fallback + UI semantics.
+- Mutable singleton objects (`EventCenterBridge`, `WifiAdbController`, `SettingsBackup`, etc.) hide ownership.
+- Lifecycle/cleanup gaps (overlay/window/media/debug work can outlive Activity).
 
 ### MEDIUM
-- Неиспользуемые параметры/предупреждения (`TemperatureStripFormatter._gearboxC`, warnings в MainActivity).
-- Mojibake/кодировка строк в части исходников/тестов.
-- Семантические долги сигналов: ОЖ primary/secondary, топливо %/L, LIM режим, неизвестная `0x355.b1`.
+- Unused parameters/presets and warnings.
+- Mojibake/encoding issues in UI/tests/docs.
+- Ambiguous signal semantics: coolant primary/secondary, fuel %/L, LIM mode, ambiguous `0x355.b1`.
 
 ## 8. Target architecture
 
-### 8.1 Слои
-
 ```
-UI (Activity/Views/Overlays)
-  -> Presentation (ViewModels/StateRenderers, pure mapping)
+UI (Activity/Compose/Views/Overlays)
+  -> Presentation (ViewModels/State reducers, pure mapping)
     -> Application (UseCases/Controllers: scene, media, debug, journal, vehicle)
       -> Domain (models, signal semantics, policies, reducers)
         -> Infra (CAN/log readers, ADB/HTTP/file/system adapters)
 ```
 
-Правила:
-- UI не знает о raw CAN/Thread/Socket/File details.
-- Domain не знает об Android View/Intent.
-- Infra возвращает domain-модели/результаты, не трогает UI.
-- Side effects только в Application/Infra через интерфейсы.
-
-### 8.2 Модули пакетов (внутри app, без Gradle-модульного взрыва)
-
-- `app/.../ui/*` — только отрисовка/биндинг/анимация.
-- `app/.../presentation/*` — `CockpitPresenter`, `VehiclePresenter`, `DebugPresenter`.
-- `app/.../application/*` — use-cases/controllers.
-- `app/.../domain/*` — `VehicleSignal`, `SceneState`, `SignalPolicy`, `Reducer`.
-- `app/.../infra/*` — `can/`, `debug/`, `system/`, `storage/`, `windowing/`.
-
-(Пакетная миграция допускается постепенная; важнее границы ответственности.)
+Rules:
+- UI does not touch raw CAN/Thread/Socket/File details.
+- Domain has no Android View/Intent dependencies.
+- Infra implements domain interfaces/ports, not UI.
+- Side effects only in Application/Infra through explicit interfaces.
 
 ## 9. Design by problem area
 
-### 9.1 MainActivity decomposition (CRITICAL)
+### 9.1 MainActivity decomposition
+Target: Activity < ~800 LOC, lifecycle + wiring + top-level binding only.
+Extract controllers: `CockpitShellController`, `ZoneWindowController`, `VehicleHudController`, `MediaAutostartCoordinator`, `DebugToolsController`, `QuickControlsController`/`SettingsController`.
 
-**Цель:** Activity < 800 строк, только lifecycle + wiring + top-level binding.
+### 9.2 Lifecycle & concurrency
+No uncontrolled Thread/Handler callbacks. Use `LifecycleBound`/scoped executors/coroutine scopes. UI callbacks on main dispatcher. `postDelayed` replaced by owned scheduler/scope delay.
 
-Выделить:
-- `CockpitShellController` — сцены/панели/транзакции/restore.
-- `ZoneWindowController` — VD host orchestration, focus/visibility/restore.
-- `VehicleHudController` — подписка на vehicle state, рендер виджетов/E-Coupe.
-- `MediaAutostartCoordinator` — уже есть ядро, оставить только wiring.
-- `DebugToolsController` — HTTP/NDJSON/diag export.
-- `QuickControlsController` / `SettingsController`.
+### 9.3 Null-safety / reflection / OEM adapters
+No `!!` in critical runtime paths. Reflection isolated in adapters returning safe `Result`/nullable values; failures logged, not crashed.
 
-Контракт:
-```kotlin
-interface LifecycleBound {
-    fun start()
-    fun stop()
-    fun release()
-}
-```
-Activity вызывает только `start/stop/release` у контроллеров.
+### 9.4 Vehicle signal domain
+Split `VehicleStateRepository` into decoder/reducer/freshness/priority/store. Confirmed semantics:
+- Coolant primary: `0x355.b0`.
+- Coolant secondary/fallback: `0x231.b1` (must not overwrite valid primary).
+- Fuel: explicit 66L model (`55L => 83%`), `%/L` toggle, default `%`.
+- `0x355.b1`: diagnostics/unknown candidate only (never gearbox/HUD temp).
+- LIM: mode LIM/TEMPO semantics.
 
-### 9.2 Lifecycle & concurrency (CRITICAL/HIGH)
+### 9.5 UI semantics
+Diagnostics labels must be truthful; no guessed gearbox label for 0x355.b1. LIM is mode, not activation.
 
-**Цель:** нет неконтролируемых Thread/Handler-утечек.
-
-Решение:
-- Ввести `AppDispatchers` и `ScopedExecutor` (корутины или единый executor abstraction).
-- Все фоновые задачи получают `CoroutineScope(SupervisorJob()+Dispatchers.Default/IO)`.
-- UI callbacks — `Dispatchers.Main.immediate`.
-- `postDelayed` заменить на:
-  - корутины `delay()` в scope, либо
-  - `Handler` только через `LifecycleBound` scheduler с `cancel(token)`.
-
-Переход:
-- `DebugHttpServer.start()` — suspend/blocking в IO scope, состояние через StateFlow/atomic state machine.
-- `McuLogObserver` — scope + cancellable reader.
-- `BoardJournalService` — scope + structured cancellation.
-- `MainActivity` таймеры — один `UiScheduler`.
-
-Критерий: после `release()` нет живых потоков/повторных callback’ов (проверка по логам/тестам).
-
-### 9.3 Null-safety / reflection / OEM adapters (CRITICAL)
-
-**Цель:** ни один OEM/reflection путь не может уронить процесс.
-
-`VirtualDisplayZoneHost.kt`:
-- заменить `!!` на guarded calls:
-```kotlin
-val svc = runCatching { Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null) }.getOrNull() ?: return false
-val activityName = holder.activeActivity ?: return
-```
-- обернуть reflection в `TaskDisplayMover`/adapter с `Result`.
-- логировать код ошибки, не NPE.
-
-`TripFuelTracker.kt`:
-- убрать `!!` через локальные val/early return.
-
-Политика: `!!` запрещён в `infra/windowing`, `vehicle`, `journal` (кроме тестов).
-
-### 9.4 Vehicle signal domain (HIGH)
-
-**Цель:** семантика сигналов централизована и тестируема.
-
-Разделить `VehicleStateRepository.kt` на:
-- `RawCanDecoder` (уже есть `RawCanC207Decoder`) — только байты -> typed readings.
-- `SignalReducer` — readings -> VehicleState (pure).
-- `FreshnessPolicy` — TTL/decay.
-- `SourcePriorityPolicy` — приоритет источников (355 vs 231 и т.п.).
-- `VehicleStateStore` — orchestration + публикация state.
-
-Сигнальные решения (зафиксировать):
-
-| Сигнал | Решение | Примечание |
-|---|---|---|
-| ОЖ primary | `0x355.b0-40` | совпало с Xentry лучше |
-| ОЖ secondary | `0x231.b1` | сравнение/диагностика |
-| Fuel | хранить `liters` и `percent` | UI toggle `% ↔ л`; формулу % пометить как требующую подтверждения |
-| Outside temp | `0x019F` оставить | Xentry B14 — другой датчик |
-| `0x355.b1` | unknown candidate | не “АКПП” в UI |
-| LIM | режим LIM/TEMPO | не “активен” |
-| Washer 76/77 | unknown | нужен time-mark capture |
-
-### 9.5 UI semantics & state
-
-- Температурная полоса: ОЖ/Масло/Улица (без АКПП).
-- Сигналы: `Темп. 0x355.b1 (не КПП)`, `ОЖ (0x355.b0)`, `ОЖ (0x231.b1)`.
-- Fuel toggle: единый UI-state (`showFuelLiters`) сохранять в settings? (решить при реализации; по умолчанию %).
-- LIM chip: `Режим LIM` / `Режим TEMPO`.
-
-### 9.6 Singleton/state cleanup (HIGH/MEDIUM)
-
-- `EventCenterBridge`: убрать глобальную мутабельность где возможно; интерфейс `VehicleEventSource`.
-- `WifiAdbController`, `SettingsBackup`: stateless utils или явный service.
-- `SysVarProbe`: read-only adapter.
-- Все stateful компоненты получают `Context`/deps явно, не через object-синглтон.
+### 9.6 Singleton/state cleanup
+Replace mutable globals with injectable/stable owners; keep process-lifecycle owners explicit.
 
 ### 9.7 Code quality / hygiene
+Fix mojibake/encoding, remove dead code, enforce no-raw-thread/no-`!!`/UTF-8 quality gates.
 
-- Исправить mojibake-строки (UTF-8), запретить PowerShell Set-Content без UTF-8.
-- Удалить неиспользуемые параметры/переменные (сборка без warning target’ов).
-- Ввести лёгкий guard: тест/скрипт проверки UTF-8 для `strings.xml` и Kotlin UI-текстов.
-- Документы: findings/spec/results в `docs/`.
+## 10. Migration plan
 
-## 10. Migration plan (big redesign, но безопасный порядок)
-
-### Phase 0 — Safety net (без поведения)
-- Зафиксировать текущие smoke сценарии.
-- Добавить/актуализировать characterization tests для: coolant swap, fuel toggle, LIM mode label, VD restore.
-- Включить предупреждения для `!!` в критичных пакетах (детект в CI/grep gate).
-
-### Phase 1 — Critical runtime safety
-- Убрать `!!`/unsafe reflection (VD, TripFuel).
-- Ввести `LifecycleBound` и централизованный scheduler.
-- Перевести DebugHttp/Recorder на управляемый lifecycle.
-
-### Phase 2 — MainActivity split
-- Выделить контроллеры по фичам (без изменения UX).
-- MainActivity остаётся только wiring.
-
-### Phase 3 — Vehicle domain split
-- Разделить VehicleStateRepository на reducer/policy/store.
-- Зафиксировать signal map контракт тестами/replay.
-
-### Phase 4 — Singleton/state cleanup
-- Убрать mutable globals, ввести явные зависимости.
-
-### Phase 5 — Hygiene & docs
-- UTF-8 нормализация, warnings, docs/architecture update.
+- **Phase 0:** safety net (baseline tests/smoke/gates).
+- **Phase 1:** runtime/lifecycle safety.
+- **Phase 2:** MainActivity decomposition.
+- **Phase 3:** vehicle domain split/semantics.
+- **Phase 4:** storage/DI/hygiene.
+- **Phase 5:** Compose MVI UI.
+- **Phase 6:** multi-module split and final cleanup.
 
 ## 11. Test & acceptance gates
 
 ### Automated
-- `:app:testDebugUnitTest --offline` PASS (403+).
-- Новые тесты:
-  - coolant source priority (355 primary, 231 secondary/fallback).
-  - fuel liters/percent mapping and toggle state.
-  - LIM mode label semantics.
-  - no-crash on reflection failure (VD adapter).
-  - scheduler/callback cancellation (unit).
+- `:app:testDebugUnitTest --offline` PASS (baseline 403+; do not regress).
+- Coverage includes coolant priority, fuel 66L+toggle, LIM mode semantics, VD reflection safety, scheduler cancellation.
 
-### Smoke (emulator-5554)
-- Запуск, сцены, музыка, панель, переключение топлива, сигналы.
-- Debug HTTP/record ON/OFF без утечек/краша.
+### Smoke (emulator-5554 only)
+- App starts, panels/windows/media/settings/diagnostics work, no new crash.
+- Debug HTTP/NDJSON toggles work; loopback only; survives Activity recreate when enabled.
 
 ### In-car acceptance
-- По `docs/CAR_TEST_PLAN_2026-12-24.md`.
-- Подтвердить ОЖ (приборка/Xentry), топливо (л/%), LIM режим/активация.
+- Follow `docs/CAR_TEST_PLAN_2026-12-24.md`.
+- Confirm coolant/fuel/LIM semantics on real signals (Xentry/driver confirmation where required).
 
 ## 12. Risks and mitigations
 
-- **Риск:** рефакторинг MainActivity сломает VD/gesture/focus.  
-  **Митигация:** выносить по одному контроллеру, после каждого — smoke.
-- **Риск:** смена потоковой модели даст дедлоки.  
-  **Митигация:** structured concurrency, один owner на state.
-- **Риск:** semantics сигналов изменятся неверно.  
-  **Митигация:** replay fixtures + Xentry correlation + не менять без подтверждения.
-- **Риск:** большой объём.  
-  **Митигация:** phase gates, маленькие коммиты, откат по фазам.
+- **Risk:** MainActivity refactor breaks VD/gesture/focus. **Mitigation:** extract one controller at a time, keep wiring tests/smoke.
+- **Risk:** thread/concurrency changes alter timing. **Mitigation:** structured concurrency, explicit owners, idempotent start/stop.
+- **Risk:** signal semantics become wrong but plausible. **Mitigation:** replay fixtures + Xentry correlation + no-guess rule.
+- **Risk:** migration breaks data. **Mitigation:** key-complete prefs migration, real v5 DB fixture test, no destructive Room fallback.
 
 ## 13. Decisions (confirmed)
 
-- ?????? ??????? **B: ???? ??????? redesign-????**.
-- **??????? ???? (?????????, ???????????):** Kotlin + Compose UI (? SurfaceView/VD hosting ??? ?????) + Coroutines/Flow/StateFlow + MVI + Hilt + Room/DataStore + Media3 + multi-module Gradle. ?? ?????? ????? legacy-????????? ?? ???????? ? ??? ??????????? ?? ??????? ????.
-- **Lifecycle ownership:** UI-??????????? ? lifecycle Activity/feature; debug HTTP/NDJSON ? app-level diagnostics owner (?????????? recreate, ????? start/stop); `BoardJournalService` ? lifecycle Android Service.
-- **Baseline ????????? (Phase 0):** ??????? unit/replay ????? + `docs/CAR_TEST_PLAN_2026-12-24.md` + ???????????? smoke/checklist docs (VD ?????, ??????, ???????, debug toggles).
-- **`0x355.b1`:** ?????? ???????????/?????????, ?? ???????????????? HUD.
-- **Fuel toggle `%/?`:** ????????? ? `DriveSettings` (default `%`), ????????? ? backup/restore.
-- ??: `0x355.b0` primary, `0x231.b1` secondary.
-- Outside temp: ???????? ??????? ????????.
-- `0x355.b1`: ?? ??????, unknown/candidate.
-- LIM: ????? LIM/TEMPO.
+- **Approach:** B - big redesign spec (single redesign program).
+- **Target stack (ideal, confirmed):** Kotlin + Jetpack Compose UI (AndroidView/SurfaceView only for VD/OEM surface hosting) + Coroutines/Flow/StateFlow + MVI + Hilt + Room/DataStore + Media3 + multi-module Gradle. No legacy remains at the end of the redesign.
+- **Lifecycle ownership:** UI components follow Activity/feature lifecycle; debug HTTP/NDJSON is an app-level diagnostics owner (survives Activity recreate, explicit start/stop); BoardJournalService is a plain class (not an Android Service) owned by an app/process-level injectable owner that survives Activity recreate (MainActivity must not shut it down on onDestroy() after migration; not an Android Service unless a dedicated task adds one).
+- **Baseline verification (Phase 0):** existing unit/replay tests + `docs/CAR_TEST_PLAN_2026-12-24.md` + existing smoke/checklist docs (VD smoke, emulator, journal, debug toggles).
+- **`0x355.b1`:** diagnostics/unknown candidate only; never in HUD and never labeled as gearbox temperature.
+- **Fuel toggle `%/L`:** persisted in `DriveSettings` as `showFuelLiters: Boolean` (default `%` / `false`), included in backup/restore.
+- **Coolant:** `0x355.b0` primary, `0x231.b1` secondary/diagnostics fallback only.
+- **Outside temp:** keep current source as-is.
+- **LIM:** mode LIM/TEMPO semantics (not activation).
 
 ## 14. Target stack (ideal, confirmed)
 
-??????? ???? ??? ????? ?? ????????/??????:
+Selected stack for planning/implementation:
 
-- **?????????:** Kotlin, Android 14 system app, platform-signed, `min/target` ??? ROM.
-- **UI:** Jetpack Compose + ????? ???? `AndroidView/SurfaceView` ?????? ??? VirtualDisplay/Surface hosting ? OEM-specific view ??????????.
-- **?????????????:** Kotlin Coroutines + Flow/StateFlow, structured concurrency (??? raw Thread/Handler).
-- **???????????:** Clean-ish + MVI (`UI -> Intent -> Reducer/ViewModel -> State`), ???????? use-cases ???????? ?? Android.
-- **DI:** Hilt (????? ???? ????????????, ??? singleton-???????????? ?????????).
-- **????????:** Room (??????/??????/???????/??????) + DataStore (?????????), ???????????????? ????????.
-- **CAN/??????????:** `CanSource -> Decoder -> SignalReducer -> VehicleStateFlow`; ?????? ????????, ????????????? ????? ????????, replay-?????.
-- **????????? ??????????:** AIDL/hidden API ?????? ? `infra-system`/`infra-windowing` ????????? ? ??????????? ? fake-????????????.
-- **?????:** Media3/MediaSession client + use-case ???????????.
-- **????/VD:** ????????? `infra-windowing` ?????? (VirtualDisplay/TaskDisplay API), ???????? + fake.
-- **????/???????????:** ????????????????? NDJSON, loopback debug endpoint, ??????? ?????.
-- **?????:** JUnit + Turbine + Robolectric/Compose UI tests + replay-?????? CAN ????? + smoke ?? ?????????.
-- **??????:** Gradle Kotlin DSL, multi-module (`app`, `core-domain`, `core-ui`, `feature-cockpit`, `feature-vehicle`, `feature-media`, `feature-journal`, `infra-can`, `infra-windowing`, `infra-system`, `infra-storage`).
+- **Platform:** Kotlin, Android 14 system app, platform-signed, `min/target` per ROM.
+- **UI:** Jetpack Compose + narrow `AndroidView/SurfaceView` interop only for VirtualDisplay/Surface hosting and OEM-specific view integration.
+- **Concurrency:** Kotlin Coroutines + Flow/StateFlow, structured concurrency (no raw Thread/Handler).
+- **Architecture:** Clean-ish + MVI (`UI -> Intent -> Reducer/ViewModel -> State`), pure use-cases isolated from Android.
+- **DI:** Hilt (explicit graph, no mutable singleton service-locator objects).
+- **Storage:** Room (journal/trips/sessions/logs) + DataStore (settings), schema-aware migration.
+- **CAN/vehicle:** `CanSource -> Decoder -> SignalReducer -> VehicleStateFlow`; explicit priority, explicit freshness, replay tests.
+- **System integrations:** AIDL/hidden API isolated in `infra-system`/`infra-windowing` adapters with interfaces and fakes.
+- **Media:** Media3/MediaSession client + use-case controllers.
+- **Window/VD:** isolated `infra-windowing` module (VirtualDisplay/TaskDisplay API), contracts + fakes.
+- **Logs/diagnostics:** structured NDJSON, loopback-only debug endpoint, app-level owner.
+- **Tests:** JUnit + Turbine + Robolectric/Compose UI tests + CAN replay fixtures + emulator smoke.
+- **Build:** Gradle Kotlin DSL, multi-module (`app`, `core-domain`, `core-ui`, `feature-cockpit`, `feature-vehicle`, `feature-media`, `feature-journal`, `infra-can`, `infra-windowing`, `infra-system`, `infra-storage`).
 
-## 15. Open decisions (???????? ?? ??????????)
+## 15. Open decisions (resolved by master plan)
 
-- ?????? ????? ???????? `showFuelLiters` ? `DriveSettings`/backup (??? ????/??????/????????).
-- ????? ?????? ?????????? ??? ? ????? ??????/Gradle-?????? (? ?????? app ??? ????? multi-module).
+- `showFuelLiters` is stored in `DriveSettings` as `showFuelLiters: Boolean` (default `false`) and included in backup/restore. (Resolved in master plan.)
+- Migration is staged inside the existing app and finalized as a Gradle multi-module split in Part 6. (Resolved in master plan.)
 
 ## 16. Next step
 
-????? ??????????? ???? ?????: ??????? `writing-plans` ? ????????? redesign ?? ??????????? ???? ? ??????, ??????? ? smoke-???????.
+After this spec is accepted: use `writing-plans` to produce/maintain the redesign execution plan in small, testable tasks with smoke gates.
