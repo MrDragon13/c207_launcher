@@ -82,4 +82,14 @@ class TripFuelTrackerTest {
         assertNull(s.rangeSource)
         assertNull(s.rangeBasisL100)
     }
+
+    @Test
+    fun `currentSnapshot returns null range when fuel missing but odometer present`() {
+        val tracker = TripFuelTracker(loadRaw = { null }, saveRaw = {})
+        tracker.update(odometerKm = 1000.0f, fuelLiters = null)
+        tracker.update(odometerKm = 1012.5f, fuelLiters = null)
+        val snap = tracker.currentSnapshot(currentFuelLiters = null)
+        assertEquals(12.5f, snap.tripDistanceKm!!, 0.01f)
+        assertNull(snap.estimatedRangeKm)
+    }
 }
