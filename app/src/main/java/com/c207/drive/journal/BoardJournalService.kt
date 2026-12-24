@@ -1,13 +1,20 @@
-package com.c207.drive.journal
+﻿package com.c207.drive.journal
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
+import com.c207.drive.infra.concurrency.LifecycleBound
 import com.c207.drive.vehicle.RawCanC207Decoder
 import java.io.File
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * Single-threaded background coordinator for the entire C207 Board Journal.
@@ -15,17 +22,18 @@ import kotlin.math.abs
  * Guarantees:
  * - Zero SQLite or file I/O on the UI thread.
  * - Zero raw 100 Hz writes to eMMC (periodic 60 s checkpoint + event-based inserts).
- * - Toggles `highRateWheelEnabled` only while a `0–100` run is `ARMED` or `RUNNING`.
+ * - Toggles `highRateWheelEnabled` only while a `0тАУ100` run is `ARMED` or `RUNNING`.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BoardJournalService(
     private val context: Context,
-    private val onHighFreqWheelChanged: (Boolean) -> Unit = {}
-) {
+    private val onHighFreqWheelChanged: (Boolean) -> Unit = {},
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+) : LifecycleBound {
     private val db = BoardJournalDb(context)
-    private val executor = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "C207-Journal").apply { isDaemon = true }
-    }
-    private val main = Handler(Looper.getMainLooper())
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + ioDispatcher)
     private val initialized = AtomicBoolean(false)
     private val closing = AtomicBoolean(false)
     private val pendingSamples = java.util.concurrent.atomic.AtomicInteger(0)
@@ -34,13 +42,14 @@ class BoardJournalService(
     @Volatile private var acceptingSamples = true
 
     private fun submit(block: () -> Unit) {
-        if (executor.isShutdown || closing.get()) return
-        try {
-            executor.execute {
-                try { block() } catch (e: Exception) { android.util.Log.e("C207-Journal", "Journal operation failed", e) }
+        if (closing.get()) return
+        scope.launch {
+            if (closing.get()) return@launch
+            try {
+                block()
+            } catch (e: Exception) {
+                android.util.Log.e("C207-Journal", "Journal operation failed", e)
             }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            // Activity is shutting down; ignore late callbacks cleanly.
         }
     }
 
@@ -51,18 +60,16 @@ class BoardJournalService(
             pendingSamples.decrementAndGet()
             return
         }
-        try {
-            executor.execute {
-                try {
-                    if (acceptingSamples && canOwned.get() && sourceGeneration.get() == generation) block()
-                } catch (e: Exception) {
-                    android.util.Log.e("C207-Journal", "CAN sample failed", e)
-                } finally {
-                    pendingSamples.decrementAndGet()
+        scope.launch {
+            try {
+                if (acceptingSamples && canOwned.get() && !closing.get() && sourceGeneration.get() == generation) {
+                    block()
                 }
+            } catch (e: Exception) {
+                android.util.Log.e("C207-Journal", "CAN sample failed", e)
+            } finally {
+                pendingSamples.decrementAndGet()
             }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            pendingSamples.decrementAndGet()
         }
     }
 
@@ -144,9 +151,10 @@ class BoardJournalService(
     private var lightsAlertLogged = false
     private var lastContours = HashMap<String, Boolean>()
 
-    fun start() {
-        executor.execute {
-            if (!initialized.compareAndSet(false, true)) return@execute
+    override fun start() {
+        if (closing.get() || initialized.get()) return
+        submit {
+            if (!initialized.compareAndSet(false, true)) return@submit
             db.seedOwnerHistoryIfEmpty()
             engineHours = db.getKv("engine_hours")?.toDoubleOrNull() ?: 0.0
             lowBeamHours = db.getKv("low_beam_hours")?.toDoubleOrNull() ?: 0.0
@@ -163,35 +171,43 @@ class BoardJournalService(
             accelEngine.passiveEnabled = db.getKv("passive_accel_enabled") != "0"
             db.queryLatestContours().forEach { (k, v) -> lastContours[k] = v.isOpen }
             refreshSnapshotLocked(force = true)
-            executor.scheduleWithFixedDelay({
-                if (!closing.get() && highFreqActive && System.currentTimeMillis() - lastWheelReceiptMs > 5_000L) {
-                    accelEngine.cancel(); updateHighFreq(false); refreshSnapshotLocked(force = true)
+        }
+        scope.launch {
+            while (isActive) {
+                delay(1000)
+                if (closing.get()) break
+                submit {
+                    if (closing.get()) return@submit
+                    if (highFreqActive && System.currentTimeMillis() - lastWheelReceiptMs > 5_000L) {
+                        accelEngine.cancel(); updateHighFreq(false); refreshSnapshotLocked(force = true)
+                    }
+                    if (!closing.get()) {
+                        smartJourney.expire(System.currentTimeMillis())
+                        if (archiveCompletedJourney()) { persistCountersLocked(); refreshSnapshotLocked(force = true) }
+                    }
                 }
-                if (!closing.get()) {
-                    smartJourney.expire(System.currentTimeMillis())
-                    if (archiveCompletedJourney()) { persistCountersLocked(); refreshSnapshotLocked(force = true) }
-                }
-            }, 1L, 1L, java.util.concurrent.TimeUnit.SECONDS)
+            }
         }
     }
 
     fun shutdown() {
         if (!closing.compareAndSet(false, true)) return
         acceptingSamples = false
-        executor.execute {
+        scope.cancel() // cancel periodic work and queued work
+        // Controlled finalization on the owned serial dispatcher; not in cancelled scope.
+        CoroutineScope(ioDispatcher).launch {
             try {
                 persistCountersLocked()
                 updateHighFreq(false)
             } finally {
-                db.close()
+                runCatching { db.close() }
             }
         }
-        executor.shutdown()
     }
 
     fun addListener(listener: (JournalSummarySnapshot) -> Unit) {
         synchronized(listeners) { if (!listeners.contains(listener)) listeners.add(listener) }
-        main.post { listener(lastSnapshot) }
+        postToMain { listener(lastSnapshot) }
     }
 
     fun removeListener(listener: (JournalSummarySnapshot) -> Unit) {
@@ -258,7 +274,7 @@ class BoardJournalService(
                     JournalEntry(
                         timestampMs = now, odometerKm = odometerKm,
                         category = "anomaly", code = "OPEN_CONTOUR_PARK",
-                        title = "Открыт контур на стоянке: $contour"
+                        title = "╨Ю╤В╨║╤А╤Л╤В ╨║╨╛╨╜╤В╤Г╤А ╨╜╨░ ╤Б╤В╨╛╤П╨╜╨║╨╡: $contour"
                     )
                 )
             }
@@ -332,7 +348,7 @@ class BoardJournalService(
         }
     }
 
-    /** High-frequency `0x203` wheel speed hook (only active while `0–100` is armed/running). */
+    /** High-frequency `0x203` wheel speed hook (only active while `0тАУ100` is armed/running). */
     fun onHighRateWheelSpeeds(fl: Float, fr: Float, rl: Float, rr: Float, timestampMs: Long = System.currentTimeMillis()) {
         if (!acceptingSamples) return
         submitCanSample {
@@ -389,7 +405,7 @@ class BoardJournalService(
         if (now - lastMarkerSampleMs >= 1000L) {
             lastMarkerSampleMs = now
             if (markerHistory.size >= 20) markerHistory.removeFirst()
-            markerHistory.addLast("$now · ${markerValues()}")
+            markerHistory.addLast("$now ┬╖ ${markerValues()}")
         }
         if (phase == EnginePhase.RUNNING) {
             engineHours += dtSec / 3600.0
@@ -406,7 +422,7 @@ class BoardJournalService(
                 JournalEntry(
                     timestampMs = now, odometerKm = odometerKm,
                     category = "note", code = "COOLANT_HIGH",
-                    title = "Зафиксирована температура ОЖ: $cTemp °C"
+                    title = "╨Ч╨░╤Д╨╕╨║╤Б╨╕╤А╨╛╨▓╨░╨╜╨░ ╤В╨╡╨╝╨┐╨╡╤А╨░╤В╤Г╤А╨░ ╨Ю╨Ц: $cTemp ┬░C"
                 )
             )
         } else if (cTemp != null && cTemp <= 96) {
@@ -422,7 +438,7 @@ class BoardJournalService(
                     JournalEntry(
                         timestampMs = now, odometerKm = odometerKm,
                         category = "anomaly", code = "LONG_IDLE",
-                        title = "Долгий холостой ход (>20 мин)"
+                        title = "╨Ф╨╛╨╗╨│╨╕╨╣ ╤Е╨╛╨╗╨╛╤Б╤В╨╛╨╣ ╤Е╨╛╨┤ (>20 ╨╝╨╕╨╜)"
                     )
                 )
             }
@@ -437,7 +453,7 @@ class BoardJournalService(
                 JournalEntry(
                     timestampMs = now, odometerKm = odometerKm,
                     category = "anomaly", code = "LIGHTS_LEFT_ON",
-                    title = "Свет оставлен включённым при OFF"
+                    title = "╨б╨▓╨╡╤В ╨╛╤Б╤В╨░╨▓╨╗╨╡╨╜ ╨▓╨║╨╗╤О╤З╤С╨╜╨╜╤Л╨╝ ╨┐╤А╨╕ OFF"
                 )
             )
         } else if (ignition != "OFF" || (!lowBeamOn && !fogOn)) {
@@ -475,7 +491,7 @@ class BoardJournalService(
                     JournalEntry(
                         timestampMs = now, odometerKm = odometerKm,
                         category = "anomaly", code = "CRANK_LOW",
-                        title = String.format(java.util.Locale.US, "Глубокая просадка АКБ при пуске: %.2f В", ev.minCrankVoltageV)
+                        title = String.format(java.util.Locale.US, "╨У╨╗╤Г╨▒╨╛╨║╨░╤П ╨┐╤А╨╛╤Б╨░╨┤╨║╨░ ╨Р╨Ъ╨С ╨┐╤А╨╕ ╨┐╤Г╤Б╨║╨╡: %.2f ╨Т", ev.minCrankVoltageV)
                     )
                 )
             }
@@ -487,7 +503,7 @@ class BoardJournalService(
                     JournalEntry(
                         timestampMs = now, odometerKm = odometerKm,
                         category = "anomaly", code = "PARK_DRAIN",
-                        title = String.format(java.util.Locale.US, "Изменение напряжения на стоянке: %.0f мВ/ч", p.drainMvPerHour)
+                        title = String.format(java.util.Locale.US, "╨Ш╨╖╨╝╨╡╨╜╨╡╨╜╨╕╨╡ ╨╜╨░╨┐╤А╤П╨╢╨╡╨╜╨╕╤П ╨╜╨░ ╤Б╤В╨╛╤П╨╜╨║╨╡: %.0f ╨╝╨Т/╤З", p.drainMvPerHour)
                     )
                 )
             }
@@ -505,7 +521,7 @@ class BoardJournalService(
                 JournalEntry(
                     timestampMs = now, odometerKm = refuel.odometerKm,
                     category = "note", code = "REFUEL",
-                    title = "Заправка +${refuel.litersAdded} л (${refuel.litersBefore} → ${refuel.litersAfter} л)"
+                    title = "╨Ч╨░╨┐╤А╨░╨▓╨║╨░ +${refuel.litersAdded} ╨╗ (${refuel.litersBefore} тЖТ ${refuel.litersAfter} ╨╗)"
                 )
             )
         }
@@ -586,11 +602,11 @@ class BoardJournalService(
                 db.insertWheelRatio(sample)
                 wheelDiagnostics.resetAccumulators()
                 db.insertEntry(
-                    JournalEntry(timestampMs = now, odometerKm = odometerKm, category = "note", code = "TPMS_CAL", title = "Калибровка шин сохранена")
+                    JournalEntry(timestampMs = now, odometerKm = odometerKm, category = "note", code = "TPMS_CAL", title = "╨Ъ╨░╨╗╨╕╨▒╤А╨╛╨▓╨║╨░ ╤И╨╕╨╜ ╤Б╨╛╤Е╤А╨░╨╜╨╡╨╜╨░")
                 )
             }
             refreshSnapshotLocked(force = true)
-            main.post { onDone(sample != null) }
+            postToMain { onDone(sample != null) }
         }
     }
 
@@ -623,7 +639,7 @@ class BoardJournalService(
                 JournalEntry(
                     timestampMs = now, odometerKm = odometerKm,
                     category = "service", code = item.category.uppercase(),
-                    title = "Выполнено: ${item.name}", cost = cost
+                    title = "╨Т╤Л╨┐╨╛╨╗╨╜╨╡╨╜╨╛: ${item.name}", cost = cost
                 )
             )
             refreshSnapshotLocked(force = true)
@@ -657,7 +673,7 @@ class BoardJournalService(
                     recentWarmups = db.queryWarmups(-1), recentRuns = db.queryAccelRuns(-1),
                     entries = db.queryEntries(-1)), format, if (format == JournalExporter.Format.JSON) db.exportBackup() else null)
             }
-            main.post { onDone(result) }
+            postToMain { onDone(result) }
         }
     }
 
@@ -669,25 +685,25 @@ class BoardJournalService(
                     writeText(db.exportBackup().toString())
                 }
             }
-            main.post { onDone(result) }
+            postToMain { onDone(result) }
         }
     }
 
     fun restoreBackup(uri: android.net.Uri, onDone: (Result<Unit>) -> Unit) {
         submit {
             val result = runCatching {
-                require(!tripAggregator.isActive() && (rpm ?: 0) <= 150 && (speedKmh ?: 0f) < 1f) { "Завершите поездку перед восстановлением" }
+                require(!tripAggregator.isActive() && (rpm ?: 0) <= 150 && (speedKmh ?: 0f) < 1f) { "╨Ч╨░╨▓╨╡╤А╤И╨╕╤В╨╡ ╨┐╨╛╨╡╨╖╨┤╨║╤Г ╨┐╨╡╤А╨╡╨┤ ╨▓╨╛╤Б╤Б╤В╨░╨╜╨╛╨▓╨╗╨╡╨╜╨╕╨╡╨╝" }
                 val data = context.contentResolver.openInputStream(uri)?.use { stream ->
                     val buffer = java.io.ByteArrayOutputStream()
                     val chunk = ByteArray(8192)
                     while (true) {
                         val count = stream.read(chunk)
                         if (count < 0) break
-                        require(buffer.size() + count <= 64 * 1024 * 1024) { "Слишком большой файл" }
+                        require(buffer.size() + count <= 64 * 1024 * 1024) { "╨б╨╗╨╕╤И╨║╨╛╨╝ ╨▒╨╛╨╗╤М╤И╨╛╨╣ ╤Д╨░╨╣╨╗" }
                         buffer.write(chunk, 0, count)
                     }
                     buffer.toString(Charsets.UTF_8.name())
-                } ?: error("Файл недоступен")
+                } ?: error("╨д╨░╨╣╨╗ ╨╜╨╡╨┤╨╛╤Б╤В╤Г╨┐╨╡╨╜")
                 persistCountersLocked()
                 File(JournalExporter.directory(context), "c207_before_restore_${System.currentTimeMillis()}.json").writeText(db.exportBackup().toString())
                 db.restoreBackup(org.json.JSONObject(data))
@@ -707,21 +723,21 @@ class BoardJournalService(
                 lastContours.clear(); db.queryLatestContours().forEach { (k, v) -> lastContours[k] = v.isOpen }
                 refreshSnapshotLocked(force = true)
             }
-            main.post { onDone(result) }
+            postToMain { onDone(result) }
         }
     }
 
     fun addEventMarker() {
         submit {
             db.insertEntry(JournalEntry(timestampMs = System.currentTimeMillis(), odometerKm = odometerKm,
-                category = "note", code = "MARKER", title = "Метка события", details = (listOf(markerValues(), "Последние наблюдения:") + markerHistory).joinToString("\n")))
+                category = "note", code = "MARKER", title = "╨Ь╨╡╤В╨║╨░ ╤Б╨╛╨▒╤Л╤В╨╕╤П", details = (listOf(markerValues(), "╨Я╨╛╤Б╨╗╨╡╨┤╨╜╨╕╨╡ ╨╜╨░╨▒╨╗╤О╨┤╨╡╨╜╨╕╤П:") + markerHistory).joinToString("\n")))
             refreshSnapshotLocked(force = true)
         }
     }
 
-    private fun markerValues(): String = listOfNotNull(rpm?.let { "$it об/мин" }, speedKmh?.let { "$it км/ч" },
-        coolantC?.let { "ОЖ $it °C" }, batteryV?.let { "АКБ $it В" }, fuelLiters?.let { "Бак $it л" },
-        steeringDeg?.let { "Руль $it°" }, ignition?.let { "Зажигание $it" }).joinToString(" · ")
+    private fun markerValues(): String = listOfNotNull(rpm?.let { "$it ╨╛╨▒/╨╝╨╕╨╜" }, speedKmh?.let { "$it ╨║╨╝/╤З" },
+        coolantC?.let { "╨Ю╨Ц $it ┬░C" }, batteryV?.let { "╨Р╨Ъ╨С $it ╨Т" }, fuelLiters?.let { "╨С╨░╨║ $it ╨╗" },
+        steeringDeg?.let { "╨а╤Г╨╗╤М $it┬░" }, ignition?.let { "╨Ч╨░╨╢╨╕╨│╨░╨╜╨╕╨╡ $it" }).joinToString(" ┬╖ ")
 
     fun resetSmartJourney() {
         submit {
@@ -737,8 +753,8 @@ class BoardJournalService(
         db.transaction {
             db.insertEntry(JournalEntry(timestampMs = journey.lastActiveAtMs ?: System.currentTimeMillis(),
             odometerKm = journey.lastStopOdoKm, category = "journey", code = "SMART_JOURNEY",
-            title = String.format(java.util.Locale.US, "Маршрут %.1f км · %d остановок", journey.distanceKm, journey.stopCount),
-            details = String.format(java.util.Locale.US, "Сегментов %d · двигатель %d мин · остановки %d мин · топливо %.1f л",
+            title = String.format(java.util.Locale.US, "╨Ь╨░╤А╤И╤А╤Г╤В %.1f ╨║╨╝ ┬╖ %d ╨╛╤Б╤В╨░╨╜╨╛╨▓╨╛╨║", journey.distanceKm, journey.stopCount),
+            details = String.format(java.util.Locale.US, "╨б╨╡╨│╨╝╨╡╨╜╤В╨╛╨▓ %d ┬╖ ╨┤╨▓╨╕╨│╨░╤В╨╡╨╗╤М %d ╨╝╨╕╨╜ ┬╖ ╨╛╤Б╤В╨░╨╜╨╛╨▓╨║╨╕ %d ╨╝╨╕╨╜ ┬╖ ╤В╨╛╨┐╨╗╨╕╨▓╨╛ %.1f ╨╗",
                 journey.segmentCount, journey.drivingSec / 60, journey.stopSec / 60, journey.fuelUsedL)))
             db.putKv("smart_journey_v1", smartJourney.serialize())
         }
@@ -752,7 +768,7 @@ class BoardJournalService(
     fun loadRouteHistory(clusterId: Long, onDone: (List<TripRecord>) -> Unit) {
         submit {
             val trips = db.queryRouteTrips(clusterId)
-            main.post { onDone(trips) }
+            postToMain { onDone(trips) }
         }
     }
 
@@ -789,7 +805,7 @@ class BoardJournalService(
     private fun updateHighFreq(enabled: Boolean) {
         if (highFreqActive == enabled) return
         highFreqActive = enabled
-        main.post { onHighFreqWheelChanged(enabled) }
+        postToMain { onHighFreqWheelChanged(enabled) }
     }
 
     private fun pushLiveAccelOnlyLocked(now: Long) {
@@ -828,8 +844,8 @@ class BoardJournalService(
         val lastPark = parking.firstOrNull()
         val proj0c = projectCrankAt0c(cranks)
         val batWarn = when {
-            (proj0c ?: 12f) < 9.6f -> "Риск слабого пуска зимой (<9.6 В при 0 °C)"
-            (lastPark?.drainMvPerHour ?: 0f) > 35f -> "Заметное изменение напряжения на стоянке"
+            (proj0c ?: 12f) < 9.6f -> "╨а╨╕╤Б╨║ ╤Б╨╗╨░╨▒╨╛╨│╨╛ ╨┐╤Г╤Б╨║╨░ ╨╖╨╕╨╝╨╛╨╣ (<9.6 ╨Т ╨┐╤А╨╕ 0 ┬░C)"
+            (lastPark?.drainMvPerHour ?: 0f) > 35f -> "╨Ч╨░╨╝╨╡╤В╨╜╨╛╨╡ ╨╕╨╖╨╝╨╡╨╜╨╡╨╜╨╕╨╡ ╨╜╨░╨┐╤А╤П╨╢╨╡╨╜╨╕╤П ╨╜╨░ ╤Б╤В╨╛╤П╨╜╨║╨╡"
             else -> null
         }
 
@@ -910,7 +926,11 @@ class BoardJournalService(
     private fun dispatchSnapshot(snap: JournalSummarySnapshot) {
         val copy = synchronized(listeners) { listeners.toList() }
         if (copy.isEmpty()) return
-        main.post { copy.forEach { listener -> if (synchronized(listeners) { listeners.contains(listener) }) listener(snap) } }
+        postToMain { copy.forEach { listener -> if (synchronized(listeners) { listeners.contains(listener) }) listener(snap) } }
+    }
+
+    private fun postToMain(block: () -> Unit) {
+        CoroutineScope(mainDispatcher).launch { block() }
     }
 
     private fun serviceComparison(entries: List<JournalEntry>, cranks: List<CrankEvent>, warmups: List<WarmupEvent>): String? {
@@ -943,9 +963,9 @@ class BoardJournalService(
             if (abs(beforeTemp - afterTemp) <= 5f && abs(before.startCoolantC - after.startCoolantC) <= 5) beforeSec to afterSec else null
         }
         val lines = mutableListOf(service.title)
-        if (beforeCranks.size >= 3 && crankPairs.size >= 3) lines.add(String.format(java.util.Locale.US, "Пуск: %.2f → %.2f В (%d сопоставимых запусков)", crankPairs.map { it.first }.average(), crankPairs.map { it.second }.average(), crankPairs.size))
-        if (beforeWarm.size >= 3 && warmPairs.size >= 3) lines.add(String.format(java.util.Locale.US, "Прогрев до 85 °C: %.0f → %.0f с (%d наблюдений)", warmPairs.map { it.first }.average(), warmPairs.map { it.second }.average(), warmPairs.size))
-        if (lines.size == 1) lines.add("Накопление сопоставимых наблюдений до и после ТО")
+        if (beforeCranks.size >= 3 && crankPairs.size >= 3) lines.add(String.format(java.util.Locale.US, "╨Я╤Г╤Б╨║: %.2f тЖТ %.2f ╨Т (%d ╤Б╨╛╨┐╨╛╤Б╤В╨░╨▓╨╕╨╝╤Л╤Е ╨╖╨░╨┐╤Г╤Б╨║╨╛╨▓)", crankPairs.map { it.first }.average(), crankPairs.map { it.second }.average(), crankPairs.size))
+        if (beforeWarm.size >= 3 && warmPairs.size >= 3) lines.add(String.format(java.util.Locale.US, "╨Я╤А╨╛╨│╤А╨╡╨▓ ╨┤╨╛ 85 ┬░C: %.0f тЖТ %.0f ╤Б (%d ╨╜╨░╨▒╨╗╤О╨┤╨╡╨╜╨╕╨╣)", warmPairs.map { it.first }.average(), warmPairs.map { it.second }.average(), warmPairs.size))
+        if (lines.size == 1) lines.add("╨Э╨░╨║╨╛╨┐╨╗╨╡╨╜╨╕╨╡ ╤Б╨╛╨┐╨╛╤Б╤В╨░╨▓╨╕╨╝╤Л╤Е ╨╜╨░╨▒╨╗╤О╨┤╨╡╨╜╨╕╨╣ ╨┤╨╛ ╨╕ ╨┐╨╛╤Б╨╗╨╡ ╨в╨Ю")
         return lines.joinToString("\n")
     }
 

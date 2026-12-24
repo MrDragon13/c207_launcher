@@ -1414,9 +1414,9 @@ class MainActivity : AppCompatActivity() {
             onVehicleStateChanged = { vs -> renderVehicleState(vs) }
         )
         telemetryController.updateWindowSmartLogic(settings.windowSmartLogic)
-        boardJournalService = com.c207.drive.journal.BoardJournalService(this) { highFreq ->
+        boardJournalService = com.c207.drive.journal.BoardJournalService(this, onHighFreqWheelChanged = { highFreq ->
             mcuLogObserver.highRateWheelEnabled = highFreq
-        }
+        })
         telemetryController.boardJournalService = boardJournalService
         boardJournalService.start()
         boardJournalOverlay = com.c207.drive.journal.BoardJournalOverlay(
