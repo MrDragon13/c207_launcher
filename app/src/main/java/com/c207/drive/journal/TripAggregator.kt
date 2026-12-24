@@ -166,7 +166,8 @@ class TripAggregator {
                     val radius = 2.76 / tanW
                     val vMs = speedKmh / 3.6
                     val latG = ((vMs * vMs / radius) / 9.80665).toFloat().coerceAtMost(1.5f)
-                    if (latGMax == null || latG > latGMax!!) latGMax = latG
+                    val prevLatGMax = latGMax
+                    if (prevLatGMax == null || latG > prevLatGMax) latGMax = latG
                 }
             }
         }
@@ -177,8 +178,14 @@ class TripAggregator {
             if (rpm > maxRpm) maxRpm = rpm
             if (rpm > 4000) highRpmCount += dtSec
         }
-        if (coolantC != null && (maxCoolantC == null || coolantC > maxCoolantC!!)) maxCoolantC = coolantC
-        if (batteryV != null && batteryV > 5f && (minBatteryV == null || batteryV < minBatteryV!!)) minBatteryV = batteryV
+        if (coolantC != null) {
+            val prevMaxCoolantC = maxCoolantC
+            if (prevMaxCoolantC == null || coolantC > prevMaxCoolantC) maxCoolantC = coolantC
+        }
+        if (batteryV != null && batteryV > 5f) {
+            val prevMinBatteryV = minBatteryV
+            if (prevMinBatteryV == null || batteryV < prevMinBatteryV) minBatteryV = batteryV
+        }
         if (outsideTempC != null && outsideTempC.isFinite()) { tempSum += outsideTempC * dtSec; tempCount += dtSec }
         if (acOn != null) { acTotal += dtSec; if (acOn) acCount += dtSec }
         if (gasPct != null && gasPct in 0..100) {
@@ -222,7 +229,9 @@ class TripAggregator {
 
     fun snapshot(endedAtMs: Long? = null): TripRecord? {
         if (!active) return null
-        val dist = if (startOdoKm != null && lastOdoKm != null) (lastOdoKm!! - startOdoKm!!).coerceAtLeast(0f) else 0f
+        val startOdo = startOdoKm
+        val endOdo = lastOdoKm
+        val dist = if (startOdo != null && endOdo != null) (endOdo - startOdo).coerceAtLeast(0f) else 0f
         val endMs = endedAtMs ?: lastActiveSampleMs.takeIf { it > startedAtMs } ?: startedAtMs
         val durSec = ((endMs - startedAtMs) / 1000L).toInt().coerceAtLeast(0)
         val avgL100 = if (dist >= 10f && fuelUsedL >= 1.0) {

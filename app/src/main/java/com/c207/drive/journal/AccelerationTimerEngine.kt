@@ -212,11 +212,12 @@ class AccelerationTimerEngine {
                 appendPoint(trace, runStartMs, nowMs, frontKmh)
                 if (frontKmh < maxSpeedInRun - 1.5f) {
                     // Noticeable decel: abort or finalize 0–60 if reached
-                    if (recorded60 != null) {
+                    val recorded60Run = recorded60
+                    if (recorded60Run != null) {
                         phase = AccelPhase.DONE
-                        lastRun = recorded60
+                        lastRun = recorded60Run
                         manualMode = false
-                        statusText = "0–60: ${String.format(java.util.Locale.US, "%.2f с", recorded60!!.durationMs / 1000f)}"
+                        statusText = "0–60: ${String.format(java.util.Locale.US, "%.2f с", recorded60Run.durationMs / 1000f)}"
                     } else if (manualMode) {
                         phase = AccelPhase.IDLE
                         manualMode = false
@@ -234,10 +235,12 @@ class AccelerationTimerEngine {
 
                     if (split30Ms == null && frontKmh >= 30f) split30Ms = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 30f, runStartMs)
                     if (split60Ms == null && frontKmh >= 60f) {
-                        split60Ms = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 60f, runStartMs)
+                        val ms60 = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 60f, runStartMs)
+                        split60Ms = ms60
                         val at60 = clippedDistance(distanceM, prevSpeedKmh, frontKmh, 60f, dtSec)
-                        recorded60 = measurement("0_60", split60Ms!!, at60, altM)
-                        distanceRuns.add(recorded60!!)
+                        val run60 = measurement("0_60", ms60, at60, altM)
+                        recorded60 = run60
+                        distanceRuns.add(run60)
                     }
                     if (split80Ms == null && frontKmh >= 80f) split80Ms = interpolateMs(prevMs, nowMs, prevSpeedKmh, frontKmh, 80f, runStartMs)
 
@@ -391,7 +394,8 @@ class AccelerationTimerEngine {
         val valid = run.isValid
         lastRun = run
         if (runType == "0_100" && valid) {
-            if (personalBest0To100Ms == null || durationMs < personalBest0To100Ms!!) personalBest0To100Ms = durationMs
+            val best = personalBest0To100Ms
+            if (best == null || durationMs < best) personalBest0To100Ms = durationMs
         }
         phase = AccelPhase.DONE
         manualMode = false
@@ -401,7 +405,8 @@ class AccelerationTimerEngine {
     }
 
     private fun measurement(runType: String, durationMs: Int, measuredDistance: Double, endAltM: Double?): AccelRun {
-        val slope = if (startAltM != null && endAltM != null && measuredDistance > 20.0) (((endAltM - startAltM!!) / measuredDistance) * 100.0).toFloat() else null
+        val startAlt = startAltM
+        val slope = if (startAlt != null && endAltM != null && measuredDistance > 20.0) (((endAltM - startAlt) / measuredDistance) * 100.0).toFloat() else null
         val valid = invalidReason == null && maxGapMs <= 350L && durationMs in (if (runType == "0_60") 500 else 1500)..25000
         return AccelRun(
             runType = runType,

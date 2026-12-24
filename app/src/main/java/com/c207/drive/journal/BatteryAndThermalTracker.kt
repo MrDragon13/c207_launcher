@@ -59,25 +59,27 @@ class BatteryAndThermalTracker {
         val v = voltageV?.takeIf { it.isFinite() && it in 6f..17f }
 
         // Parking drain tracking
+        val parkedAtSnapshot = parkedAtMs
         if (ignition == "OFF") {
             wakePendingAtMs = null
-            if (parkedAtMs == null) {
+            if (parkedAtSnapshot == null) {
                 parkedAtMs = nowMs
                 parkedVoltageV = v
                 parkedOutsideC = outsideTempC
             } else if (v != null && parkedVoltageV == null) {
                 parkedVoltageV = v
             }
-        } else if (parkedAtMs != null && (ignition == "ON" || ignition == "ACC" || ignition == "CRANK")) {
-            if (wakePendingAtMs == null) wakePendingAtMs = nowMs
-            val wake = wakePendingAtMs!!
+        } else if (parkedAtSnapshot != null && (ignition == "ON" || ignition == "ACC" || ignition == "CRANK")) {
+            val wake = wakePendingAtMs ?: nowMs.also { wakePendingAtMs = it }
             val comparable = ignition != "CRANK" && rpm?.let { it < 100 } == true && v != null && parkedVoltageV != null
             val complete = comparable || ignition == "CRANK" || (rpm ?: 0) > 150 || nowMs - wake > 5_000L
-            val durH = (wake - parkedAtMs!!) / 3_600_000f
+            val durH = (wake - parkedAtSnapshot) / 3_600_000f
             if (complete && durH >= 0.5f) {
-                val drainMvH = if (comparable) ((parkedVoltageV!! - v!!) * 1000f) / durH else null
+                val parkedV = parkedVoltageV
+                val wakeV = v
+                val drainMvH = if (comparable && parkedV != null && wakeV != null) ((parkedV - wakeV) * 1000f) / durH else null
                 outPark = ParkingSession(
-                    parkedAtMs = parkedAtMs!!,
+                    parkedAtMs = parkedAtSnapshot,
                     wokeAtMs = wake,
                     voltageParkV = parkedVoltageV,
                     voltageWakeV = v.takeIf { comparable },
@@ -102,8 +104,11 @@ class BatteryAndThermalTracker {
                 crankOutsideC = outsideTempC
                 crankCoolantC = coolantC
                 idleLoadMinV = null
-            } else if (v != null && (minCrankV == null || v < minCrankV!!)) {
-                minCrankV = v
+            } else if (v != null) {
+                val prevMinCrankV = minCrankV
+                if (prevMinCrankV == null || v < prevMinCrankV) {
+                    minCrankV = v
+                }
             }
         } else if (lastIgnition == "CRANK" && crankStartMs > 0L) {
             val dur = (nowMs - crankStartMs).toInt().coerceIn(0, 20_000)
@@ -120,18 +125,20 @@ class BatteryAndThermalTracker {
             crankStartMs = 0L
         }
 
-        if (awaitingAltRecovery && pendingCrank != null) {
+        val pendingCrankSnapshot = pendingCrank
+        if (awaitingAltRecovery && pendingCrankSnapshot != null) {
             if (v != null && v >= 14.0f) {
                 val recMs = (nowMs - altRecoveryStartMs).toInt().coerceAtLeast(0)
-                outCrank = pendingCrank!!.copy(altRecoveryMs = recMs, idleLoadMinV = idleLoadMinV)
+                outCrank = pendingCrankSnapshot.copy(altRecoveryMs = recMs, idleLoadMinV = idleLoadMinV)
                 pendingCrank = null; awaitingAltRecovery = false
             } else if (nowMs - altRecoveryStartMs > 30_000L) {
-                outCrank = pendingCrank!!.copy(idleLoadMinV = idleLoadMinV)
+                outCrank = pendingCrankSnapshot.copy(idleLoadMinV = idleLoadMinV)
                 pendingCrank = null; awaitingAltRecovery = false
             }
         }
         if ((rpm ?: 0) in 450..850 && (lowBeamOn || acOn) && v != null) {
-            if (idleLoadMinV == null || v < idleLoadMinV!!) idleLoadMinV = v
+            val prevIdleLoadMinV = idleLoadMinV
+            if (prevIdleLoadMinV == null || v < prevIdleLoadMinV) idleLoadMinV = v
         }
         lastIgnition = ignition
 
@@ -151,11 +158,13 @@ class BatteryAndThermalTracker {
                 if (secTo70 == null && coolantC >= 70) secTo70 = elapsed
                 if (secTo85 == null && coolantC >= 85) {
                     secTo85 = elapsed
-                    kmTo85 = if (warmupStartOdo != null && odometerKm != null && odometerKm >= warmupStartOdo!!) {
-                        odometerKm - warmupStartOdo!!
+                    val startOdo = warmupStartOdo
+                    kmTo85 = if (startOdo != null && odometerKm != null && odometerKm >= startOdo) {
+                        odometerKm - startOdo
                     } else null
                 }
-                if (secTo85 != null && elapsed >= secTo85!! + 180 && steadySamples.size < 64) {
+                val reached85Sec = secTo85
+                if (reached85Sec != null && elapsed >= reached85Sec + 180 && steadySamples.size < 64) {
                     steadySamples.add(coolantC)
                 }
             }
@@ -184,14 +193,15 @@ class BatteryAndThermalTracker {
         wakePendingAtMs = null
     }
 
-    private fun buildWarmupEvent(): WarmupEvent {
+    private fun buildWarmupEvent(): WarmupEvent? {
+        val startCoolant = warmupStartCoolant ?: return null
         val median = if (steadySamples.isNotEmpty()) {
             val s = steadySamples.sorted()
             s[s.size / 2].toFloat()
         } else null
         return WarmupEvent(
             timestampMs = warmupStartMs,
-            startCoolantC = warmupStartCoolant!!,
+            startCoolantC = startCoolant,
             outsideTempC = warmupOutsideC,
             secTo70c = secTo70,
             secTo85c = secTo85,
@@ -210,20 +220,24 @@ class BatteryAndThermalTracker {
             if (valid.size >= 12) {
                 val baseMs = valid.minOf { it.timestampMs }
                 val xs = valid.map { ((it.timestampMs - baseMs) / 86_400_000.0) }
-                val ys = valid.map { it.minCrankVoltageV!!.toDouble() }
-                val meanX = xs.average(); val meanY = ys.average()
-                var num = 0.0; var den = 0.0
-                for (i in xs.indices) {
-                    val dx = xs[i] - meanX
-                    num += dx * (ys[i] - meanY)
-                    den += dx * dx
-                }
-                if (den > 1e-6) {
-                    val slopePerDay = num / den
-                    trendPerMonth = (slopePerDay * 30.0).toFloat()
+                val ys = valid.mapNotNull { it.minCrankVoltageV?.toDouble() }
+                if (ys.size == xs.size) {
+                    val meanX = xs.average(); val meanY = ys.average()
+                    var num = 0.0; var den = 0.0
+                    for (i in xs.indices) {
+                        val dx = xs[i] - meanX
+                        num += dx * (ys[i] - meanY)
+                        den += dx * dx
+                    }
+                    if (den > 1e-6) {
+                        val slopePerDay = num / den
+                        trendPerMonth = (slopePerDay * 30.0).toFloat()
+                    }
                 }
                 projected0c = valid.mapNotNull { c ->
-                    c.outsideTempC?.let { t -> c.minCrankVoltageV!! - (t * 0.015f) }
+                    val crankV = c.minCrankVoltageV ?: return@mapNotNull null
+                    val temp = c.outsideTempC ?: return@mapNotNull null
+                    crankV - (temp * 0.015f)
                 }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
             }
             val warn = when {

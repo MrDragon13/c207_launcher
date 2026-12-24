@@ -32,11 +32,24 @@ object ConsumptionRegressionEngine {
         if (complete.size < 10 || currentOutsideTempC == null) {
             val meanL = if (valid.isNotEmpty()) {
                 val wSum = valid.sumOf { it.distanceKm.toDouble() }
-                if (wSum > 0.0) (valid.sumOf { (it.avgL100!! * it.distanceKm).toDouble() } / wSum).toFloat() else DEFAULT_L100
+                if (wSum > 0.0) {
+                    var weighted = 0.0
+                    for (t in valid) {
+                        val l100 = t.avgL100 ?: continue
+                        weighted += (l100 * t.distanceKm).toDouble()
+                    }
+                    (weighted / wSum).toFloat()
+                } else DEFAULT_L100
             } else DEFAULT_L100
             fun measuredAverage(group: List<TripRecord>): Float? {
                 val distance = group.sumOf { it.distanceKm.toDouble() }
-                return if (group.size >= 2 && distance >= 20.0) (group.sumOf { it.avgL100!!.toDouble() * it.distanceKm } / distance).toFloat() else null
+                if (group.size < 2 || distance < 20.0) return null
+                var weighted = 0.0
+                for (t in group) {
+                    val l100 = t.avgL100 ?: continue
+                    weighted += l100.toDouble() * t.distanceKm
+                }
+                return (weighted / distance).toFloat()
             }
             val cityL = measuredAverage(valid.filter { it.avgSpeedKmh?.let { speed -> speed <= 40f } == true })
             val hwyL = measuredAverage(valid.filter { it.avgSpeedKmh?.let { speed -> speed >= 65f } == true })
@@ -57,15 +70,18 @@ object ConsumptionRegressionEngine {
         val xtx = Array(p) { DoubleArray(p) }
         val xty = DoubleArray(p)
         for (t in complete) {
+            val outsideTempAvgC = t.outsideTempAvgC ?: continue
+            val avgSpeedKmh = t.avgSpeedKmh ?: continue
+            val avgL100 = t.avgL100 ?: continue
             val x = doubleArrayOf(
                 1.0,
                 t.idleShare.toDouble(),
-                t.outsideTempAvgC!!.toDouble(),
-                t.avgSpeedKmh!!.toDouble(),
+                outsideTempAvgC.toDouble(),
+                avgSpeedKmh.toDouble(),
                 t.acShare.toDouble(),
                 t.meanGasPct.toDouble()
             )
-            val y = t.avgL100!!.toDouble()
+            val y = avgL100.toDouble()
             for (i in 0 until p) {
                 xty[i] += x[i] * y
                 for (j in 0 until p) {

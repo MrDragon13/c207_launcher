@@ -529,7 +529,8 @@ class BoardJournalService(
             lastCheckpointMs = now
             persistCountersLocked()
             odometerKm?.let { odo ->
-                if (lastWheelHistoryOdo == null || odo - lastWheelHistoryOdo!! >= 1000f) {
+                val lastOdo = lastWheelHistoryOdo
+                if (lastOdo == null || odo - lastOdo >= 1000f) {
                     wheelDiagnostics.buildSample(now, odo, isCalibration = false)?.let {
                         db.insertWheelRatio(it); lastWheelHistoryOdo = odo
                     }
@@ -918,16 +919,28 @@ class BoardJournalService(
         val beforeCranks = cranks.filter { it.timestampMs < whenMs && it.minCrankVoltageV != null && it.outsideTempC != null }
         val afterCranks = cranks.filter { it.timestampMs >= whenMs && it.minCrankVoltageV != null && it.outsideTempC != null }
         val crankPairs = afterCranks.mapNotNull { after ->
-            beforeCranks.minByOrNull { abs(it.outsideTempC!! - after.outsideTempC!!) }
-                ?.takeIf { abs(it.outsideTempC!! - after.outsideTempC!!) <= 5f }
-                ?.let { it.minCrankVoltageV!! to after.minCrankVoltageV!! }
+            val afterTemp = after.outsideTempC ?: return@mapNotNull null
+            val afterV = after.minCrankVoltageV ?: return@mapNotNull null
+            val before = beforeCranks.minByOrNull { b ->
+                val bTemp = b.outsideTempC ?: return@minByOrNull Float.MAX_VALUE
+                abs(bTemp - afterTemp)
+            } ?: return@mapNotNull null
+            val beforeTemp = before.outsideTempC ?: return@mapNotNull null
+            val beforeV = before.minCrankVoltageV ?: return@mapNotNull null
+            if (abs(beforeTemp - afterTemp) <= 5f) beforeV to afterV else null
         }
         val beforeWarm = warmups.filter { it.timestampMs < whenMs && it.secTo85c != null && it.outsideTempC != null }
         val afterWarm = warmups.filter { it.timestampMs >= whenMs && it.secTo85c != null && it.outsideTempC != null }
         val warmPairs = afterWarm.mapNotNull { after ->
-            beforeWarm.minByOrNull { abs(it.outsideTempC!! - after.outsideTempC!!) + abs(it.startCoolantC - after.startCoolantC) }
-                ?.takeIf { abs(it.outsideTempC!! - after.outsideTempC!!) <= 5f && abs(it.startCoolantC - after.startCoolantC) <= 5 }
-                ?.let { it.secTo85c!! to after.secTo85c!! }
+            val afterTemp = after.outsideTempC ?: return@mapNotNull null
+            val afterSec = after.secTo85c ?: return@mapNotNull null
+            val before = beforeWarm.minByOrNull { b ->
+                val bTemp = b.outsideTempC ?: return@minByOrNull Float.MAX_VALUE
+                abs(bTemp - afterTemp) + abs(b.startCoolantC - after.startCoolantC)
+            } ?: return@mapNotNull null
+            val beforeTemp = before.outsideTempC ?: return@mapNotNull null
+            val beforeSec = before.secTo85c ?: return@mapNotNull null
+            if (abs(beforeTemp - afterTemp) <= 5f && abs(before.startCoolantC - after.startCoolantC) <= 5) beforeSec to afterSec else null
         }
         val lines = mutableListOf(service.title)
         if (beforeCranks.size >= 3 && crankPairs.size >= 3) lines.add(String.format(java.util.Locale.US, "Пуск: %.2f → %.2f В (%d сопоставимых запусков)", crankPairs.map { it.first }.average(), crankPairs.map { it.second }.average(), crankPairs.size))
@@ -937,15 +950,22 @@ class BoardJournalService(
     }
 
     private fun projectCrankAt0c(cranks: List<CrankEvent>): Float? {
-        val pts = cranks.filter { it.minCrankVoltageV != null && it.outsideTempC != null }
-        if (pts.size < 3 || pts.maxOf { it.outsideTempC!! } - pts.minOf { it.outsideTempC!! } < 5f) return null
-        if (pts.minOf { it.outsideTempC!! } > 5f || pts.maxOf { it.outsideTempC!! } < -5f) return null
-        val meanX = pts.map { it.outsideTempC!!.toDouble() }.average()
-        val meanY = pts.map { it.minCrankVoltageV!!.toDouble() }.average()
+        val pts = cranks.mapNotNull { e ->
+            val t = e.outsideTempC ?: return@mapNotNull null
+            val v = e.minCrankVoltageV ?: return@mapNotNull null
+            t to v
+        }
+        if (pts.size < 3) return null
+        val minTemp = pts.minOf { it.first }
+        val maxTemp = pts.maxOf { it.first }
+        if (maxTemp - minTemp < 5f) return null
+        if (minTemp > 5f || maxTemp < -5f) return null
+        val meanX = pts.map { it.first.toDouble() }.average()
+        val meanY = pts.map { it.second.toDouble() }.average()
         var num = 0.0; var den = 0.0
-        for (p in pts) {
-            val dx = p.outsideTempC!! - meanX
-            num += dx * (p.minCrankVoltageV!! - meanY)
+        for ((temp, volt) in pts) {
+            val dx = temp - meanX
+            num += dx * (volt - meanY)
             den += dx * dx
         }
         if (abs(den) < 1e-4) return null
@@ -955,11 +975,11 @@ class BoardJournalService(
     }
 
     private fun crankTrendPerMonth(cranks: List<CrankEvent>): Float? {
-        val pts = cranks.filter { it.minCrankVoltageV != null }
-        if (pts.size < 4 || pts.maxOf { it.timestampMs } - pts.minOf { it.timestampMs } < 30L * 86_400_000L) return null
-        val t0 = pts.last().timestampMs
-        val xs = pts.map { (it.timestampMs - t0) / (30.0 * 86_400_000.0) }
-        val ys = pts.map { it.minCrankVoltageV!!.toDouble() }
+        val pts = cranks.mapNotNull { e -> e.minCrankVoltageV?.let { v -> e.timestampMs to v } }
+        if (pts.size < 4 || pts.maxOf { it.first } - pts.minOf { it.first } < 30L * 86_400_000L) return null
+        val t0 = pts.last().first
+        val xs = pts.map { (it.first - t0) / (30.0 * 86_400_000.0) }
+        val ys = pts.map { it.second.toDouble() }
         val mx = xs.average(); val my = ys.average()
         var num = 0.0; var den = 0.0
         for (i in pts.indices) {

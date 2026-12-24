@@ -81,17 +81,22 @@ class SmartJourneyTracker {
             lastActiveAtMs = nowMs
             lastTickMs = nowMs
 
-            if (odometerKm != null && lastOdoKm != null) {
-                val d = odometerKm - lastOdoKm!!
+            val prevOdo = lastOdoKm
+            if (odometerKm != null && prevOdo != null) {
+                val d = odometerKm - prevOdo
                 if (d in 0f..5f) distanceKm += d
-            } else if (lastOdoKm == null && speedKmh != null && speedKmh > 1f) {
+            } else if (prevOdo == null && speedKmh != null && speedKmh > 1f) {
                 distanceKm += (speedKmh / 3600.0) * dtSec
             }
-            if (speedKmh != null && (maxSpeedKmh == null || speedKmh > maxSpeedKmh!!)) {
-                maxSpeedKmh = speedKmh
+            if (speedKmh != null) {
+                val prevMaxSpeed = maxSpeedKmh
+                if (prevMaxSpeed == null || speedKmh > prevMaxSpeed) {
+                    maxSpeedKmh = speedKmh
+                }
             }
-            if (fuelLiters != null && lastFuelL != null) {
-                val df = lastFuelL!! - fuelLiters
+            val prevFuel = lastFuelL
+            if (fuelLiters != null && prevFuel != null) {
+                val df = prevFuel - fuelLiters
                 // Ignore refuel jumps (negative df)
                 if (df in 1..4) fuelUsedL += df
                 if (df in -4..-1) fuelUsedL += df
