@@ -9,7 +9,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class DebugDiagnosticsOwner(
+open class DebugDiagnosticsOwner(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : LifecycleBound {
     private val lock = Any()
@@ -20,19 +20,19 @@ class DebugDiagnosticsOwner(
     @Volatile private var snapshotProvider: () -> String = { "{}" }
     @Volatile private var uiCallback: (() -> Unit)? = null
 
-    fun attachUi(onStateChanged: () -> Unit) {
+    open fun attachUi(onStateChanged: () -> Unit) {
         uiCallback = onStateChanged
     }
 
-    fun detachUi() {
+    open fun detachUi() {
         uiCallback = null
     }
 
-    fun detachCallbacks() {
+    open fun detachCallbacks() {
         detachUi()
     }
 
-    fun startHttpIfEnabled(
+    open fun startHttpIfEnabled(
         enabled: Boolean,
         snapshot: () -> String,
         onStateChanged: () -> Unit = NOOP,
@@ -71,7 +71,7 @@ class DebugDiagnosticsOwner(
         if (changed) notifyStateChanged()
     }
 
-    fun stopHttp(onStateChanged: () -> Unit = NOOP) {
+    open fun stopHttp(onStateChanged: () -> Unit = NOOP) {
         if (onStateChanged !== NOOP) uiCallback = onStateChanged
         val changed = stopHttpInternal()
         if (changed) notifyStateChanged()
@@ -87,7 +87,7 @@ class DebugDiagnosticsOwner(
         return true
     }
 
-    fun startRecorder(dir: File): DebugRecorder {
+    open fun startRecorder(dir: File): DebugRecorder {
         val created = DebugRecorder(dir = dir)
         val old = synchronized(lock) {
             val prev = recorder
@@ -99,7 +99,7 @@ class DebugDiagnosticsOwner(
         return created
     }
 
-    fun stopRecorder() {
+    open fun stopRecorder() {
         val toStop = synchronized(lock) {
             val current = recorder ?: return
             recorder = null
@@ -108,7 +108,7 @@ class DebugDiagnosticsOwner(
         runCatching { toStop.stop() }
     }
 
-    fun appendRecorderLine(line: String) {
+    open fun appendRecorderLine(line: String) {
         val rec = recorder ?: return
         if (!rec.isRunning()) return
         scope.coroutineScope.launch {
@@ -116,11 +116,11 @@ class DebugDiagnosticsOwner(
         }
     }
 
-    fun recorder(): DebugRecorder? = recorder
+    open fun recorder(): DebugRecorder? = recorder
 
-    fun httpServer(): DebugHttpServer? = server
+    open fun httpServer(): DebugHttpServer? = server
 
-    fun isHttpRunning(): Boolean = server?.isRunning() == true
+    open fun isHttpRunning(): Boolean = server?.isRunning() == true
 
     override fun release() {
         stopHttpInternal()
