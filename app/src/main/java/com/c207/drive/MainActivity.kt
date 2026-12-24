@@ -180,7 +180,7 @@ class MainActivity : AppCompatActivity() {
                 boardJournalService.setCanStreamOwned(owned)
                 if (owned && ::telemetryController.isInitialized) {
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (telemetryController.onRawCanObserved(frames, now)) renderBlinker(now)
+                    if (telemetryController.onRawCanObserved(frames, now)) vehicleHudController.renderBlinker(now)
                 }
                 if (owned) boardJournalService.onRawCanBatch(frames, wheelTimestamp)
             }
@@ -406,6 +406,7 @@ class MainActivity : AppCompatActivity() {
     private var previewBlurredBitmap: Bitmap? = null
     private lateinit var tvDiagnosticEvents: TextView
     private lateinit var tvDiagnosticsInfo: TextView
+    private lateinit var vehicleHudController: com.c207.drive.ui.controllers.VehicleHudController
     private lateinit var debugToolsController: com.c207.drive.ui.controllers.DebugToolsController
 
     // Quick Controls Views
@@ -436,11 +437,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navigationStandbyCar: CarRenderView
     private lateinit var vehicleArtworkRenderer: VehicleArtworkRenderer
     private lateinit var carTelemetryOverlay: com.c207.drive.ui.CarTelemetryOverlayView
-    private var lastVehiclePillKey = ""
-    private var showFuelLiters: Boolean = false
-    private val blinkerAnimator = BlinkerAnimator()
-    private val blinkerTickRunnable = Runnable { renderBlinker() }
-    private var lastRenderedStatus: VehicleStatus = VehicleStatus(null, false, null)
+    // vehicle HUD state moved to VehicleHudController
     private lateinit var tvClimateTempLeft: TextView
     private lateinit var tvClimateTempRight: TextView
     private lateinit var tvClimateModes: TextView
@@ -693,7 +690,7 @@ class MainActivity : AppCompatActivity() {
             vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
         }
         applyThemeAndLabels()
-        renderBlinker()
+        vehicleHudController.renderBlinker()
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val currentHome = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
         val launcherLabel = currentHome?.takeUnless { it.activityInfo.packageName == "android" }
@@ -715,7 +712,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         cockpitResumed = false
-        stopBlinker()
+        vehicleHudController.stopBlinker()
         super.onPause()
     }
 
@@ -799,7 +796,7 @@ class MainActivity : AppCompatActivity() {
                 previous?.oemCameraActive != true && previous?.cameraLaunchPending != true
             ) restoreAfterPriority = restoreAfterPriority && settings.autoRestoreAfter360
             if (!wasSuspended) {
-                stopBlinker()
+                vehicleHudController.stopBlinker()
                 waitingForDisplayReturn = true
                 pendingForegroundRestore?.let(uiScheduler::remove)
                 pendingForegroundRestore = null
@@ -820,7 +817,7 @@ class MainActivity : AppCompatActivity() {
             previous.accSleeping != state.accSleeping ||
             previous.displayAwake != state.displayAwake
         ) scheduleDisplayOwnershipCheck()
-        if (wasSuspended && !state.windowChangesSuspended) renderBlinker()
+        if (wasSuspended && !state.windowChangesSuspended) vehicleHudController.renderBlinker()
     }
 
     private fun scheduleDisplayOwnershipCheck(delayMs: Long = 160L) {
@@ -958,7 +955,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         if (::debugToolsController.isInitialized) debugToolsController.stop()
         super.onStop()
-        stopBlinker()
+        vehicleHudController.stopBlinker()
         if (::preferredWifi.isInitialized) preferredWifi.stop()
         vdHost.setDisplayAwake("nav", false, "onStop")
         cockpitStarted = false
@@ -1174,10 +1171,7 @@ class MainActivity : AppCompatActivity() {
         tvVehicleStatus = findViewById(R.id.tvVehicleStatus)
         tvZone3CanStatus = findViewById(R.id.tvZone3CanStatus)
         miniCockpitWidget = findViewById(R.id.miniCockpitWidget)
-        miniCockpitWidget.setOnClickListener {
-            showFuelLiters = !showFuelLiters
-            if (::telemetryController.isInitialized) renderVehicleState(telemetryController.currentVehicleState())
-        }
+        // miniCockpitWidget fuel toggle bound by vehicleHudController
         tvZone3TripFooter = findViewById(R.id.tvZone3TripFooter)
         tvZone3TripFooter.setOnClickListener {
             if (::boardJournalOverlay.isInitialized) {
@@ -1191,12 +1185,7 @@ class MainActivity : AppCompatActivity() {
         tvZone3Rpm = findViewById(R.id.tvZone3Rpm)
         tvZone3Temps = findViewById(R.id.tvZone3Temps)
         tvZone3Power = findViewById(R.id.tvZone3Power)
-        val toggleFuelDisplay = View.OnClickListener {
-            showFuelLiters = !showFuelLiters
-            if (::telemetryController.isInitialized) renderVehicleState(telemetryController.currentVehicleState())
-        }
-        tvZone3Power.setOnClickListener(toggleFuelDisplay)
-        (tvZone3Power.parent as? View)?.setOnClickListener(toggleFuelDisplay)
+        // fuel toggle bound by vehicleHudController
         tvZone3ClimL = findViewById(R.id.tvZone3ClimL)
         tvZone3ClimR = findViewById(R.id.tvZone3ClimR)
         tvZone3ClimStatus = findViewById(R.id.tvZone3ClimStatus)
@@ -1245,6 +1234,69 @@ class MainActivity : AppCompatActivity() {
             navigationStandbyCar.setVehicleArtwork(side, duration)
         }
         carTelemetryOverlay = findViewById(R.id.carTelemetryOverlay)
+
+        vehicleHudController = com.c207.drive.ui.controllers.VehicleHudController(
+            resources = resources,
+            settingsProvider = { settings },
+            motion = motion,
+            uiScheduler = mainHandler,
+            artworkRendererProvider = { if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer else null },
+            blinkContext = {
+                com.c207.drive.ui.controllers.BlinkContext(
+                    eligible = cockpitResumed && !cockpitStore.state.windowChangesSuspended && !cockpitStore.state.accSleeping,
+                    halfPeriodMs = settings.blinkerHalfPeriodMs,
+                    showSteeringArtwork = settings.showSteeringArtwork,
+                    steeringThresholdDeg = settings.steeringThresholdDeg,
+                )
+            },
+            turnSignalFreshProvider = { nowMs ->
+                ::telemetryController.isInitialized && ::cockpitStore.isInitialized &&
+                    telemetryController.isTurnSignalSourceFresh(nowMs)
+            },
+            motionMode = { cockpitStore.state.motionMode },
+            boardJournalCurrentTripProvider = {
+                if (::boardJournalService.isInitialized) boardJournalService.currentSnapshot().currentTrip else null
+            },
+            onStateObserved = { state ->
+                latestVehicleState = state
+                if (::boardJournalOverlay.isInitialized) boardJournalOverlay.updateLiveState(state, rawFrameCache)
+                if (::debugToolsController.isInitialized) debugToolsController.publishSnapshot(state)
+            },
+            onClockSpeedRefresh = { updateTopClockAndConn() },
+        )
+        vehicleHudController.bind(
+            com.c207.drive.ui.controllers.VehicleHudViews(
+                zone3GearContainer = zone3GearContainer,
+                tvZone3Gear = tvZone3Gear,
+                zone3TelemetryContainer = zone3TelemetryContainer,
+                tvZone3EmptyStatus = tvZone3EmptyStatus,
+                tvZone3Speed = tvZone3Speed,
+                tvZone3Rpm = tvZone3Rpm,
+                tvZone3Temps = tvZone3Temps,
+                tvZone3Power = tvZone3Power,
+                zone3ClimateContainer = zone3ClimateContainer,
+                tvZone3ClimL = tvZone3ClimL,
+                tvZone3ClimR = tvZone3ClimR,
+                tvZone3ClimStatus = tvZone3ClimStatus,
+                pbZone3ClimFan = pbZone3ClimFan,
+                tvZone3CanStatus = tvZone3CanStatus,
+                tvZone3TripFooter = tvZone3TripFooter,
+                miniCockpitWidget = miniCockpitWidget,
+                sportCockpitGauge = sportCockpitGauge,
+                tvOutsideUnderTitle = tvOutsideUnderTitle,
+                tvVehicleBadges = tvVehicleBadges,
+                vehiclePillRow = vehiclePillRow,
+                carTelemetryOverlay = carTelemetryOverlay,
+                vehicleCenterPanel = vehicleCenterPanel,
+                tvVehicleStatus = tvVehicleStatus,
+                tvClimateTempLeft = tvClimateTempLeft,
+                tvClimateTempRight = tvClimateTempRight,
+                tvClimateModes = tvClimateModes,
+                tvClimateStatus = tvClimateStatus,
+                pbClimateFan = pbClimateFan,
+                tvNightDriveSpeed = tvNightDriveSpeed,
+            )
+        )
         tvClimateTempLeft = findViewById(R.id.tvClimateTempLeft)
         tvClimateTempRight = findViewById(R.id.tvClimateTempRight)
         tvClimateModes = findViewById(R.id.tvClimateModes)
@@ -1436,7 +1488,7 @@ class MainActivity : AppCompatActivity() {
         telemetryController = TelemetryController(
             context = this,
             speedSource = settings.speedSource,
-            onVehicleStateChanged = { vs -> renderVehicleState(vs) }
+            onVehicleStateChanged = { vs -> vehicleHudController.render(vs, settings) }
         )
         telemetryController.updateWindowSmartLogic(settings.windowSmartLogic)
         boardJournalService = com.c207.drive.journal.BoardJournalService(this, onHighFreqWheelChanged = { highFreq ->
@@ -3508,7 +3560,7 @@ class MainActivity : AppCompatActivity() {
             val mode = state.motionMode
             if (p == ShellPanel.SCENE_PICKER) renderScenePicker(state.appliedSceneId)
             if (p == ShellPanel.SCENE_EDITOR) editStudioScene(state.appliedSceneId)
-            if (p == ShellPanel.VEHICLE_CENTER) renderVehicleState(telemetryController.currentVehicleState())
+            if (p == ShellPanel.VEHICLE_CENTER) vehicleHudController.render(telemetryController.currentVehicleState(), settings)
             if (p == ShellPanel.QUICK_CONTROLS && panelChanged) refreshQuickBrightness?.invoke()
             if (p == ShellPanel.DIAGNOSTICS) {
                 diagnosticsPanel.findViewById<Button>(R.id.btnToggleEvtCallbacks).text = if (iEventServiceBridge.monitoringEnabled) "SysVar: наблюдение" else "Наблюдать SysVar"
@@ -4047,7 +4099,7 @@ class MainActivity : AppCompatActivity() {
             btnBlinkerSpeed.text = "Поворотники: %.1f Гц (%d мс)".format(hz, settings.blinkerHalfPeriodMs)
         }
         if (::btnSteeringThreshold.isInitialized) btnSteeringThreshold.text = "Порог поворота руля: ${settings.steeringThresholdDeg}°"
-        renderBlinker()
+        vehicleHudController.renderBlinker()
         updateTopBarHeightLabel()
         val color = themeEngine.apply(settings.cockpitTheme, settings.cockpitAppearance, settings.accentTheme)
         updateMediaArtworkPresentation()
@@ -4342,281 +4394,6 @@ class MainActivity : AppCompatActivity() {
         demoActive = false
         renderNativeMedia(latestMedia ?: MediaUiState(), instant = true)
     }
-    private fun updateClimateText(view: TextView, text: String) {
-        if (view.text == text) return
-        view.text = text
-        motion.revealContent(view, cockpitStore.state.motionMode, 130L)
-    }
-
-    private fun renderBlinker(nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
-        if (isDestroyed || !::vehicleArtworkRenderer.isInitialized) return
-        val st = lastRenderedStatus
-        val eligible = cockpitResumed && !cockpitStore.state.windowChangesSuspended && !cockpitStore.state.accSleeping
-        val fresh = ::telemetryController.isInitialized && ::cockpitStore.isInitialized &&
-            telemetryController.isTurnSignalSourceFresh(nowMs)
-        val frame = blinkerAnimator.update(st.leftTurn == true, st.rightTurn == true, fresh, eligible, nowMs, settings.blinkerHalfPeriodMs.toLong())
-        uiScheduler.remove(blinkerTickRunnable)
-        frame.nextToggleInMs?.let { uiScheduler.postDelayed(blinkerTickRunnable, it) }
-        vehicleArtworkRenderer.update(st.copy(leftTurn = frame.visualLeft, rightTurn = frame.visualRight),
-            settings.showSteeringArtwork, settings.steeringThresholdDeg)
-    }
-
-    private fun stopBlinker() {
-        uiScheduler.remove(blinkerTickRunnable)
-        val frame = blinkerAnimator.stop()
-        if (!isDestroyed && ::vehicleArtworkRenderer.isInitialized) {
-            val st = lastRenderedStatus
-            vehicleArtworkRenderer.update(st.copy(leftTurn = frame.visualLeft, rightTurn = frame.visualRight),
-                settings.showSteeringArtwork, settings.steeringThresholdDeg)
-        }
-    }
-
-    private fun renderVehicleState(state: VehicleState) {
-        if (::boardJournalOverlay.isInitialized) boardJournalOverlay.updateLiveState(state, rawFrameCache)
-        latestVehicleState = state
-        if (::debugToolsController.isInitialized) debugToolsController.publishSnapshot(state)
-        val status = VehicleStatus.from(state, android.os.SystemClock.elapsedRealtime())
-        val shownSpeed = status.displaySpeed
-        val outsideStr = status.outsideTempC?.let { "%.1f °C".format(it) }
-        // The selector rests in P when no gear frame has arrived yet.
-        val gearTxtShort = status.gearLabel ?: "P"
-        val factoryClimate = status.climate?.takeIf { it.hasVerifiedReading() }
-        val climate = ClimateComposer.compose(
-            ClimateCanInput(
-                status.climateDirCode, status.climatePassengerDirCode, status.climateAutoCan1,
-                status.frontDefrost, status.climateZoneSplit, status.climateTempDriverC,
-                status.climateTempPassengerC, status.climateFanAutoCan1, status.climateFanLevelCan1
-            ),
-            factoryClimate
-        )
-        // Event-driven CAN goes quiet while parked, so last known values stay
-        // visible with a stale marker instead of blinking out after 2.5s.
-        val shownRpm = status.displayRpm
-        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null || status.oilTempC != null || status.gearboxTempC != null ||
-            status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null || status.rangeKm != null
-        val hasAnyCarData = status.hasCarReadings || hasTelemetry
-
-        // Zone 3 (50/25/25): show clean empty state when no real telemetry exists; zero fake "--" clutter.
-        zone3GearContainer.visibility = View.GONE
-        tvZone3Gear.text = gearTxtShort
-        zone3TelemetryContainer.visibility = View.GONE
-        motion.toggleNative(tvZone3EmptyStatus, !hasAnyCarData, cockpitStore.state.motionMode, 150L)
-        // Grey only after the 2-minute hold expires: a stable idle reading stays
-        // white, a value unconfirmed for minutes dims without disappearing.
-        tvZone3Speed.text = shownSpeed?.toString() ?: "—"
-        tvZone3Speed.alpha = if (status.speedMuted) 0.55f else 1f
-        tvZone3Rpm.text = shownRpm?.toString() ?: "—"
-        tvZone3Rpm.alpha = if (status.rpmMuted) 0.55f else 1f
-        fun configurePair(left: TextView, right: TextView, leftPresent: Boolean, rightPresent: Boolean, animateCells: Boolean = false) {
-            val leftCell = left.parent as View
-            val rightCell = right.parent as View
-            val row = leftCell.parent as LinearLayout
-            val mode = if (animateCells && zone3TelemetryContainer.isShown) cockpitStore.state.motionMode else MotionMode.OFF
-            val changed = (leftCell.visibility == View.VISIBLE) != leftPresent || (rightCell.visibility == View.VISIBLE) != rightPresent
-            val before = if (changed) listOf(leftCell, rightCell).associateWith(motion.layoutMotion::bounds) else emptyMap()
-            leftCell.visibility = if (leftPresent) View.VISIBLE else View.GONE
-            rightCell.visibility = if (rightPresent) View.VISIBLE else View.GONE
-            row.getChildAt(1).visibility = if (leftPresent && rightPresent) View.VISIBLE else View.GONE
-            row.visibility = if (leftPresent || rightPresent) View.VISIBLE else View.GONE
-            if (changed) for (cell in listOf(leftCell, rightCell)) {
-                if (cell.visibility == View.VISIBLE) motion.layoutMotion.move(cell, before[cell], mode, 160L, resize = false)
-                else motion.layoutMotion.cancel(cell)
-            }
-        }
-        val temps = com.c207.drive.ui.TemperatureStripFormatter.values(
-            status.coolantTempC, status.oilTempC, status.gearboxTempC, status.outsideTempC
-        )
-        val fuelText = if (showFuelLiters) {
-            status.fuelLiters?.let { "${it}?" } ?: status.fuelPercent?.let { "$it%" }
-        } else {
-            status.fuelPercent?.let { "$it%" } ?: status.fuelLiters?.let { "${it}?" }
-        }
-        val power = listOfNotNull(status.batteryVoltage?.let { "%.1f?".format(it) }, fuelText, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
-        tvZone3Temps.text = temps.joinToString("  /  ")
-        tvZone3Temps.alpha = if (status.outsideMuted && status.coolantTempC == null && status.oilTempC == null) 0.55f else 1f
-        tvZone3Power.text = power.joinToString("  /  ")
-        ((tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text =
-            com.c207.drive.ui.TemperatureStripFormatter.header(
-                status.coolantTempC, status.oilTempC, status.gearboxTempC, status.outsideTempC
-            )
-        ((tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = listOfNotNull(
-            "АКБ".takeIf { status.batteryVoltage != null },
-            (if (showFuelLiters) "??? (?)" else "???").takeIf { status.fuelPercent != null || status.fuelLiters != null },
-            "ЗАПАС".takeIf { status.rangeKm != null }
-        ).joinToString(" / ")
-        configurePair(tvZone3Speed, tvZone3Rpm, shownSpeed != null, shownRpm != null)
-        configurePair(tvZone3Temps, tvZone3Power, temps.isNotEmpty(), power.isNotEmpty(), animateCells = true)
-        val telemetryLayout = zone3TelemetryContainer as LinearLayout
-        if (telemetryLayout.childCount == 3) {
-            telemetryLayout.getChildAt(1).visibility = if (
-                telemetryLayout.getChildAt(0).visibility == View.VISIBLE && telemetryLayout.getChildAt(2).visibility == View.VISIBLE
-            ) View.VISIBLE else View.GONE
-        }
-        // Climate strip slides in/out instead of popping in a single frame.
-        motion.animateVisibility(
-            zone3ClimateContainer,
-            climate.available,
-            cockpitStore.state.motionMode
-        )
-        if (climate.available) {
-            updateClimateText(tvZone3ClimL, ClimateComposer.tempLabel(climate.driverTemp))
-            updateClimateText(tvZone3ClimR, ClimateComposer.tempLabel(climate.passengerTemp))
-            tvZone3ClimStatus.text = listOfNotNull(
-                ClimateComposer.airflowLabel(climate),
-                ClimateComposer.modeFlags(climate).joinToString(" · ").takeIf { it.isNotEmpty() }
-            ).joinToString(" · ").ifEmpty { climate.fanLevel?.let { "ВЕНТ. $it" } ?: "" }
-            pbZone3ClimFan.progress = (climate.fanLevel ?: 0).coerceIn(0, ClimateComposer.FAN_LEVEL_MAX)
-        }
-        // Compact sculpted semantic status pills (active bronze / warning amber / danger red).
-        val statusSlots = VehicleStatusChips.build(status).map { it.label to it.level }
-        val badges = statusSlots.joinToString("  ·  ") { it.first }
-        tvZone3CanStatus.text = badges
-        tvVehicleBadges.text = badges
-
-        // Feed the new Mini Performance Cockpit + Context-Adaptive Home Widget
-        if (::miniCockpitWidget.isInitialized) {
-            miniCockpitWidget.motionMode = cockpitStore.state.motionMode
-            val topAlert = when {
-                status.driverDoorOpen == true -> "ВОД. ДВЕРЬ" to 3
-                status.passengerDoorOpen == true -> "ПАСС. ДВЕРЬ" to 3
-                status.trunkOpen == true -> "БАГАЖНИК" to 3
-                status.hoodOpen == true -> "КАПОТ" to 3
-                status.seatbeltAlert == true -> "РЕМЕНЬ" to 2
-                status.passengerSeatbeltAlert == true -> "РЕМЕНЬ ПАСС." to 2
-                status.holdActive == true -> "HOLD" to 2
-                status.outsideTempC != null && status.outsideTempC <= 3f -> "РИСК ЛЬДА" to 2
-                status.parkGear == true -> "РУЧНИК" to 1
-                else -> null
-            }
-            miniCockpitWidget.updateState(
-                com.c207.drive.ui.MiniCockpitWidgetView.State(
-                    speedKmh = shownSpeed,
-                    rpm = shownRpm,
-                    gear = status.gearLabel ?: "—",
-                    coolantC = status.coolantTempC,
-                    outsideTempC = status.outsideTempC,
-                    batteryV = status.batteryVoltage,
-                    fuelPct = status.fuelPercent,
-                    fuelLiters = status.fuelLiters,
-                    showFuelLiters = showFuelLiters,
-                    rangeKm = status.rangeKm,
-                    isParked = status.gearLabel == "P",
-                    isFrost = status.outsideTempC != null && status.outsideTempC <= 3f,
-                    alertText = topAlert?.first,
-                    alertLevel = topAlert?.second ?: 0,
-                    rangeEstimated = status.rangeKmIsEstimate
-                )
-            )
-        }
-        if (::tvZone3TripFooter.isInitialized) {
-            val odoStr = status.odometerKm?.let { "%,.0f км".format(java.util.Locale.US, it).replace(',', ' ') }
-            val current = if (::boardJournalService.isInitialized) boardJournalService.currentSnapshot().currentTrip else null
-            val tripStr = current?.distanceKm?.let { "%.1f км".format(java.util.Locale.US, it) }
-            val l100Str = current?.avgL100?.let { "~%.1f л/100".format(java.util.Locale.US, it) }
-            val parts = listOfNotNull(odoStr, tripStr?.let { "Поездка $it" }, l100Str)
-            tvZone3TripFooter.text = if (parts.isNotEmpty()) "${parts.joinToString("  ·  ")}   ▸" else "БОРТЖУРНАЛ   ▸"
-        }
-        val heroStatusSlots = statusSlots.filterNot { it.first.startsWith("Руль ") || it.first.startsWith("Газ ") }
-        val pillKey = heroStatusSlots.joinToString("|") { "${it.first}:${it.second}" }
-        if (pillKey != lastVehiclePillKey) {
-            lastVehiclePillKey = pillKey
-            vehiclePillRow.removeAllViews()
-            for ((idx, slot) in heroStatusSlots.withIndex()) {
-                val (label, level) = slot
-                val (bgRes, textColor) = when (level) {
-                    3 -> R.drawable.bg_ecoupe_status_danger to getColor(R.color.ecoupe_status_danger)
-                    2 -> R.drawable.bg_ecoupe_status_warning to getColor(R.color.ecoupe_status_warning)
-                    else -> R.drawable.bg_ecoupe_status_active to getColor(R.color.ecoupe_accent_primary)
-                }
-                val chip = TextView(this).apply {
-                    text = label
-                    gravity = android.view.Gravity.CENTER
-                    maxLines = 1
-                    setTextColor(textColor)
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f)
-                    fontFeatureSettings = "tnum"
-                    includeFontPadding = false
-                    letterSpacing = 0.02f
-                    setPadding(22, 10, 22, 10)
-                    setBackgroundResource(bgRes)
-                }
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { if (idx > 0) marginStart = 12 }
-                vehiclePillRow.addView(chip, lp)
-            }
-        }
-        lastRenderedStatus = status
-        renderBlinker(android.os.SystemClock.elapsedRealtime())
-        carTelemetryOverlay.update(status)
-
-        val metricMode = if (vehicleCenterPanel.isShown) cockpitStore.state.motionMode else MotionMode.OFF
-        motion.toggleNative(carTelemetryOverlay, status.steeringAngleDeg != null, metricMode, 180L)
-        tvOutsideUnderTitle.text = "За бортом ${outsideStr ?: "—"}"
-        tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
-
-        val odoText = status.odometerKm?.let { km ->
-            val whole = kotlin.math.round(km).toLong()
-            "%,d км".format(java.util.Locale.US, whole).replace(',', ' ')
-        }
-        val tripParts = listOfNotNull(
-            odoText,
-            status.tripDistanceKm?.takeIf { it >= 0.1f }?.let { "поездка %.1f км".format(java.util.Locale.US, it) },
-            status.avgConsumptionL100?.let { "%.1f л/100".format(java.util.Locale.US, it) }
-        )
-        when {
-            !hasAnyCarData -> {
-                tvVehicleStatus.text = "Нет данных автомобиля"
-                motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
-            }
-            tripParts.isNotEmpty() -> {
-                tvVehicleStatus.text = tripParts.joinToString("  ·  ")
-                motion.toggleNative(tvVehicleStatus, true, metricMode, 150L)
-            }
-            else -> {
-                motion.toggleNative(tvVehicleStatus, false, metricMode, 150L)
-            }
-        }
-        motion.toggleNative(vehicleCenterPanel.findViewById(R.id.vehicleClimate), climate.available, metricMode, 180L)
-        if (climate.available) {
-            updateClimateText(tvClimateTempLeft, ClimateComposer.tempLabel(climate.driverTemp))
-            updateClimateText(tvClimateTempRight, ClimateComposer.tempLabel(climate.passengerTemp))
-            tvClimateModes.text = if (climate.powerOn == false) "Климат выключен" else listOfNotNull(
-                "AUTO".takeIf { climate.autoOn == true },
-                "A/C".takeIf { climate.acOn == true },
-                "ECO".takeIf { climate.ecoOn == true },
-                when (climate.zoneMode) {
-                    ZoneMode.ZONE -> "ZONE"
-                    ZoneMode.DUAL -> "DUAL"
-                    ZoneMode.SYNC -> "SYNC"
-                    else -> null
-                },
-                "Рециркуляция".takeIf { climate.recircOn == true }
-            ).joinToString("  ·  ")
-            val airflow = ClimateComposer.airflowLabel(climate)
-            tvClimateStatus.text = listOfNotNull(
-                airflow,
-                "MAX".takeIf { climate.maxDefrost },
-                "Обогрев".takeIf { climate.rearDefrost == true },
-                ("Вент. ${factoryClimate?.fanLevel} / ${factoryClimate?.rightFanLevel}").takeIf { climate.fanSidesDiffer }
-            ).joinToString(" · ")
-            pbClimateFan.visibility = if (climate.fanLevel != null && climate.powerOn != false) View.VISIBLE else View.GONE
-            pbClimateFan.progress = (climate.fanLevel ?: 0).coerceIn(0, ClimateComposer.FAN_LEVEL_MAX)
-        }
-
-        sportCockpitGauge.updateMetrics(
-            speed = status.speed ?: shownSpeed?.takeIf { it == 0 && !status.speedFromGps },
-            rpm = shownRpm, gear = status.gearLabel,
-            speedStale = status.speedMuted, rpmStale = status.rpmMuted,
-            gas = status.gasPedalPercent, coolant = status.coolantTempC,
-            voltage = status.batteryVoltage, fuel = status.fuelPercent,
-            range = status.rangeKm, rangeEstimated = status.rangeKmIsEstimate
-        )
-        tvNightDriveSpeed.text = if (status.speedStale) "— км/ч" else status.speed?.let { "$it км/ч" } ?: "— км/ч"
-        if (settings.clockShowsSpeed) updateTopClockAndConn()
-    }
-
     private fun renderDiagnosticEvents() {
         val events = eventBridge.getRecentLogs()
         tvDiagnosticEvents.text = if (events.isEmpty()) getString(R.string.diagnostics_no_events)
