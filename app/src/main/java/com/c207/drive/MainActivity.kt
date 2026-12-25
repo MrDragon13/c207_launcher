@@ -1,31 +1,41 @@
 package com.c207.drive
 
+import android.content.Intent
 import android.os.Bundle
-import android.widget.FrameLayout
-import android.widget.Toast
-import androidx.activity.compose.setContent
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.c207.drive.app.MainRuntimeFactory
+import com.c207.drive.core.model.VehicleState
 import com.c207.drive.domain.LifecycleBound
-import com.c207.drive.journal.BoardJournalOwner
+import com.c207.drive.journal.BoardJournalService
 import com.c207.drive.settings.DriveSettings
 import com.c207.drive.settings.SettingsRepository
+import com.c207.drive.system.DebugDiagnosticsOwner
+import com.c207.drive.system.SettingsBackupManager
 import com.c207.drive.system.SysVarAdapter
 import com.c207.drive.system.WifiAdbAdapter
 import com.c207.drive.telemetry.TelemetryController
-import com.c207.drive.ui.compose.cockpit.CockpitApp
-import com.c207.drive.ui.compose.cockpit.CockpitIntent
+import com.c207.drive.ui.compose.cockpit.CockpitSettingsSource
 import com.c207.drive.ui.compose.cockpit.CockpitVehicleStateHolder
 import com.c207.drive.ui.compose.cockpit.CockpitViewModel
-import com.c207.drive.ui.compose.theme.CockpitComposeTheme
 import com.c207.drive.ui.controllers.DebugToolsController
+import com.c207.drive.ui.controllers.JournalStateHolder
+import com.c207.drive.ui.controllers.PlatformActionsController
+import com.c207.drive.ui.controllers.QuickControlsStateHolder
+import com.c207.drive.ui.controllers.VdHostController
+import com.c207.drive.ui.shell.CockpitShellBinder
 import com.c207.drive.vehicle.IEventServiceBridge
 import com.c207.drive.vehicle.OemActionGate
-import com.c207.drive.windowing.VirtualDisplayZoneHost
-import com.c207.drive.windowing.ZoneFrameOverlay
-import com.c207.drive.windowing.ZoneTransitionVeilOverlay
+import com.c207.drive.vehicle.VehicleStatus
 import dagger.hilt.android.AndroidEntryPoint
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,24 +45,25 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var settingsRepository: SettingsRepository
-    @Inject lateinit var settingsBackupManager: com.c207.drive.system.SettingsBackupManager
-    @Inject lateinit var boardJournalOwner: BoardJournalOwner
+    @Inject lateinit var settingsBackupManager: SettingsBackupManager
     @Inject lateinit var sysVarAdapter: SysVarAdapter
     @Inject lateinit var wifiAdbAdapter: WifiAdbAdapter
-    @Inject lateinit var boardJournalServiceInjected: com.c207.drive.journal.BoardJournalService
+    @Inject lateinit var boardJournalService: BoardJournalService
     @Inject lateinit var vehicleStateHolder: CockpitVehicleStateHolder
-    @Inject lateinit var quickControlsStateHolder: com.c207.drive.ui.controllers.QuickControlsStateHolder
-    @Inject lateinit var journalStateHolder: com.c207.drive.ui.controllers.JournalStateHolder
-    @Inject lateinit var debugDiagnosticsOwner: com.c207.drive.system.DebugDiagnosticsOwner
+    @Inject lateinit var quickControlsStateHolder: QuickControlsStateHolder
+    @Inject lateinit var journalStateHolder: JournalStateHolder
+    @Inject lateinit var debugDiagnosticsOwner: DebugDiagnosticsOwner
+
     private val cockpitViewModel: CockpitViewModel by viewModels {
         object : androidx.lifecycle.ViewModelProvider.Factory {
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
                 return CockpitViewModel(
                     vehicleStateHolder,
-                    object : com.c207.drive.ui.compose.cockpit.CockpitSettingsSource {
+                    object : CockpitSettingsSource {
                         override val settings = settingsRepository.settingsFlow()
-                        override suspend fun update(transform: (DriveSettings) -> DriveSettings) = settingsRepository.update(transform)
+                        override suspend fun update(transform: (DriveSettings) -> DriveSettings) =
+                            settingsRepository.update(transform)
                     },
                     quickControlsStateHolder,
                     journalStateHolder
@@ -63,17 +74,35 @@ class MainActivity : AppCompatActivity() {
 
     private val settingsState = MutableStateFlow(DriveSettings())
     private val currentSettings: DriveSettings get() = settingsState.value
+    private val clockHandler = Handler(Looper.getMainLooper())
+    private val clockFormat = SimpleDateFormat("HH:mm", Locale.US)
+    private var recentAppsCache: List<String> = emptyList()
+    private var clockShowsSpeed = false
+    private var telemetryRunning = false
+    @Volatile private var latestVehicleState: VehicleState = VehicleState()
+
     private lateinit var oemGate: OemActionGate
-    private lateinit var vdHostController: com.c207.drive.ui.controllers.VdHostController
+    private lateinit var vdHostController: VdHostController
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private lateinit var telemetryController: TelemetryController
     private lateinit var debugToolsController: DebugToolsController
-    private lateinit var platformActions: com.c207.drive.ui.controllers.PlatformActionsController
+    private lateinit var platformActions: PlatformActionsController
+    private lateinit var shellBinder: CockpitShellBinder
 
-    @Volatile private var latestVehicleState: com.c207.drive.core.model.VehicleState = com.c207.drive.core.model.VehicleState()
-
-    // Test hook: when set, onStart/onStop/onDestroy delegate to this list.
     @JvmField internal var testControllers: List<LifecycleBound>? = null
+
+    private val clockTick = object : Runnable {
+        override fun run() {
+            val timeStr = clockFormat.format(Date())
+            val status = VehicleStatus.from(latestVehicleState)
+            val display = if (clockShowsSpeed && status.speed != null) "${status.speed} км/ч" else timeStr
+            if (::shellBinder.isInitialized) {
+                shellBinder.shellHost.updateClock(display)
+                shellBinder.quickAndSettings.updateNightDrive(timeStr, status.speed)
+            }
+            clockHandler.postDelayed(this, 10_000L)
+        }
+    }
 
     private val runtimeControllers: List<LifecycleBound>
         get() = testControllers ?: listOf(
@@ -81,148 +110,122 @@ class MainActivity : AppCompatActivity() {
                 override fun start() {
                     if (!telemetryRunning) {
                         telemetryRunning = true
+                        iEventServiceBridge.start()
                         telemetryController.start(accSleeping = oemGate.accSleeping() == true)
                     }
                 }
-                override fun stop() { /* telemetry stops on destroy */ }
+                override fun stop() = Unit
                 override fun release() {
                     if (telemetryRunning) {
                         telemetryController.stop()
+                        iEventServiceBridge.stop()
                         telemetryRunning = false
                     }
                 }
             },
             debugToolsController,
             object : LifecycleBound {
-                override fun release() { if (::vdHostController.isInitialized) vdHostController.release() }
+                override fun release() {
+                    if (::shellBinder.isInitialized) shellBinder.release()
+                    if (::vdHostController.isInitialized) vdHostController.release()
+                }
             }
         )
-
-    private var telemetryRunning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
-
         iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
         oemGate = OemActionGate(this)
-        platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
-
-        vdHostController = com.c207.drive.ui.controllers.VdHostController(
-            context = this,
-            settingsProvider = { currentSettings }
-        )
-
-        val runtimeFactory = com.c207.drive.app.MainRuntimeFactory()
-        telemetryController = runtimeFactory.createTelemetry(
-            activity = this,
-            speedSource = currentSettings.speedSource,
-            boardJournalService = boardJournalServiceInjected,
-            onVehicleStateChanged = { state ->
-                latestVehicleState = state
-                vehicleStateHolder.update(state)
-            }
-        )
-
+        platformActions = PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
+        vdHostController = VdHostController(context = this, settingsProvider = { currentSettings })
+        val runtimeFactory = MainRuntimeFactory()
+        telemetryController = runtimeFactory.createTelemetry(this, currentSettings.speedSource, boardJournalService) { state ->
+            latestVehicleState = state
+            vehicleStateHolder.update(state)
+            runOnUiThread { if (::shellBinder.isInitialized) shellBinder.renderVehicle(VehicleStatus.from(state), state) }
+        }
         debugToolsController = runtimeFactory.createDebugTools(
-            activity = this,
-            diagnosticsOwner = debugDiagnosticsOwner,
-            getSettings = { currentSettings },
-            setSettings = { updated ->
-                updateSettings { it.copy(debugHttpEnabled = updated.debugHttpEnabled) }
-            },
-            stateSupplier = { latestVehicleState },
-            diagnosticsEventsSupplier = { "" },
-            vdSummarySupplier = { vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized" },
-            eventServiceStatusSupplier = { iEventServiceBridge.summaryStatus() },
-            eventServiceEventsSupplier = { iEventServiceBridge.recentEventsDump(120) },
-            sysVarAdapter = sysVarAdapter,
-            wifiAdbAdapter = wifiAdbAdapter
+            this, debugDiagnosticsOwner, { currentSettings },
+            { updated -> updateSettings { it.copy(debugHttpEnabled = updated.debugHttpEnabled) } },
+            { latestVehicleState }, { iEventServiceBridge.recentEventsDump(120) },
+            { vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized" },
+            { iEventServiceBridge.summaryStatus() }, { iEventServiceBridge.recentEventsDump(120) },
+            sysVarAdapter, wifiAdbAdapter
         )
-
+        shellBinder = CockpitShellBinder(
+            activity = this,
+            settingsProvider = { currentSettings },
+            updateSettings = ::updateSettings,
+            vdHostController = vdHostController,
+            boardJournalService = boardJournalService,
+            debugToolsController = debugToolsController,
+            platformActions = platformActions,
+            iEventServiceBridge = iEventServiceBridge,
+            latestVehicleState = { latestVehicleState },
+            recentAppsProvider = { recentAppsCache },
+            onRecordRecentApp = { pkg -> lifecycleScope.launch(Dispatchers.IO) { settingsRepository.recordRecentApp(pkg); recentAppsCache = settingsRepository.recentApps() } },
+            onComandRequested = { platformActions.openHeadUnitSettings() },
+            onClockToggleSpeed = { clockShowsSpeed = !clockShowsSpeed; clockTick.run() }
+        )
+        setContentView(shellBinder.attach().root)
+        lifecycleScope.launch(Dispatchers.IO) { recentAppsCache = settingsRepository.recentApps() }
         lifecycleScope.launch {
             settingsRepository.settingsFlow().collect { loaded ->
                 settingsState.value = loaded
-                if (::telemetryController.isInitialized) {
-                    telemetryController.updateSpeedSource(loaded.speedSource)
-                }
-                if (::vdHostController.isInitialized && vdHostController.activeProfileId == null) {
-                    vdHostController.applyProfile(loaded.activeProfileId)
-                }
-            }
-        }
-
-        setContent {
-            CockpitComposeTheme {
-                CockpitApp(
-                    viewModel = cockpitViewModel,
-                    vdHostFactory = ::createVdHostContainer,
-                    onIntent = ::handleIntent
-                )
+                telemetryController.updateSpeedSource(loaded.speedSource)
+                shellBinder.shellHost.applyTheme(loaded.cockpitTheme, loaded.cockpitAppearance, loaded.accentTheme, loaded.motionMode)
+                shellBinder.quickAndSettings.renderSettings(loaded)
+                shellBinder.applyActiveProfile(loaded.activeProfileId, persist = false)
             }
         }
         handleSceneIntent(intent)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (::shellBinder.isInitialized) shellBinder.inputRouter.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
+        if (::shellBinder.isInitialized && shellBinder.inputRouter.onKeyDown(keyCode)) true else super.onKeyDown(keyCode, event)
+
     override fun onStart() {
         super.onStart()
         runtimeControllers.forEach { it.start() }
-        if (::platformActions.isInitialized) platformActions.refreshQuickControlsState()
-        if (::journalStateHolder.isInitialized) journalStateHolder.start()
-        if (::vdHostController.isInitialized) vdHostController.restoreCurrentScene()
+        clockHandler.post(clockTick)
+        platformActions.refreshQuickControlsState()
+        journalStateHolder.start()
+        vdHostController.restoreCurrentScene()
     }
 
     override fun onStop() {
-        if (::journalStateHolder.isInitialized) journalStateHolder.stop()
-        if (::vdHostController.isInitialized) vdHostController.stop()
+        clockHandler.removeCallbacks(clockTick)
+        journalStateHolder.stop()
+        vdHostController.stop()
         runtimeControllers.forEach { it.stop() }
         super.onStop()
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleSceneIntent(intent)
     }
 
     override fun onDestroy() {
+        clockHandler.removeCallbacks(clockTick)
         runtimeControllers.forEach { it.release() }
         super.onDestroy()
     }
 
+    private fun handleSceneIntent(intent: Intent?) {
+        val id = intent?.getStringExtra("switch_profile") ?: return
+        if (::shellBinder.isInitialized) shellBinder.applyActiveProfile(id, persist = true)
+    }
+
     private fun updateSettings(transform: (DriveSettings) -> DriveSettings) {
         settingsState.value = transform(settingsState.value)
-        lifecycleScope.launch(Dispatchers.IO) {
-            settingsRepository.update(transform)
-        }
+        lifecycleScope.launch(Dispatchers.IO) { settingsRepository.update(transform) }
     }
-
-    private fun handleSceneIntent(intent: android.content.Intent?) {
-        val profileId = intent?.getStringExtra("switch_profile") ?: return
-        if (::vdHostController.isInitialized) vdHostController.applyProfile(profileId)
-        updateSettings { it.copy(activeProfileId = profileId) }
-    }
-
-    private fun handleIntent(intent: CockpitIntent) {
-        when (intent) {
-            CockpitIntent.QuickActionScreenOff -> platformActions.screenOff()
-            CockpitIntent.QuickActionOpenHeadUnitSettings -> platformActions.openHeadUnitSettings()
-            CockpitIntent.QuickActionNightDrive -> platformActions.dimForNightDrive()
-            CockpitIntent.QuickActionOpenAllSettings -> platformActions.openAllSettings()
-            CockpitIntent.QuickActionToggleWifiAdb -> platformActions.toggleWifiAdb()
-            CockpitIntent.QuickActionConnectPreferredWifi -> platformActions.connectPreferredWifi()
-            is CockpitIntent.QuickActionSetBrightness -> platformActions.applyBrightness(intent.value)
-            CockpitIntent.JournalAddMarker -> boardJournalServiceInjected.addEventMarker()
-            CockpitIntent.JournalResetSmartJourney -> boardJournalServiceInjected.resetSmartJourney()
-            CockpitIntent.JournalCalibrateTpms -> boardJournalServiceInjected.calibrateTpms { }
-            CockpitIntent.JournalRequestRefresh -> boardJournalServiceInjected.requestRefresh()
-            is CockpitIntent.SwitchScene -> {
-                if (::vdHostController.isInitialized) vdHostController.applyProfile(intent.profileId)
-                updateSettings { it.copy(activeProfileId = intent.profileId) }
-            }
-            else -> cockpitViewModel.onIntent(intent)
-        }
-    }
-
-    private fun createVdHostContainer(context: android.content.Context): FrameLayout = vdHostController.createContainer()
 }

@@ -56,7 +56,7 @@ class AppCatalogController(
     val etStartSearch: EditText = root.findViewById(R.id.etStartSearch)
     private val catalogTabsRow: LinearLayout = root.findViewById(R.id.catalogTabsRow)
     private val catalogFilters: LinearLayout = root.findViewById(R.id.catalogFilters)
-    private val catalogQuickGrid: GridView = root.findViewById(R.id.catalogQuickGrid)
+    private val catalogQuickGrid: LinearLayout = root.findViewById(R.id.catalogQuickGrid)
     private val catalogGrid: GridView = root.findViewById(R.id.catalogGrid)
     private val tvAppsEmpty: TextView = root.findViewById(R.id.tvAppsEmpty)
     private val btnAllApps: View = root.findViewById(R.id.btnAllApps)
@@ -75,11 +75,6 @@ class AppCatalogController(
     private var pendingTargetPackage: String? = null
     private var searchQuery: String = ""
 
-    private val quickAdapter = CatalogCardAdapter(
-        context,
-        onLaunch = { callbacks.onLaunchInZone(it.entry.packageName) },
-        onPlace = { callbacks.onOpenTargetPicker(it.entry.packageName, it.shortLabel) }
-    )
     private val listAdapter = CatalogRowAdapter(
         context,
         onLaunch = { callbacks.onLaunchInZone(it.entry.packageName) },
@@ -88,7 +83,6 @@ class AppCatalogController(
     )
 
     init {
-        catalogQuickGrid.adapter = quickAdapter
         catalogGrid.adapter = listAdapter
         btnAllApps.setOnClickListener {
             expanded = true
@@ -237,7 +231,44 @@ class AppCatalogController(
         if (expanded) {
             listAdapter.submit(items)
         } else {
-            quickAdapter.submit(items.take(9))
+            renderQuickCards(items.take(9))
+        }
+    }
+
+    private fun renderQuickCards(items: List<Item>) {
+        catalogQuickGrid.removeAllViews()
+        val inflater = LayoutInflater.from(context)
+        items.chunked(3).forEach { rowItems ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                ).apply { bottomMargin = 10 }
+            }
+            for (i in 0 until 3) {
+                val item = rowItems.getOrNull(i)
+                if (item != null) {
+                    val card = inflater.inflate(R.layout.item_catalog_card, row, false)
+                    card.findViewById<ImageView?>(R.id.cardIcon)?.setImageDrawable(item.icon)
+                    card.findViewById<TextView?>(R.id.cardName)?.text = item.shortLabel
+                    card.setOnClickListener { callbacks.onLaunchInZone(item.entry.packageName) }
+                    card.setOnLongClickListener {
+                        callbacks.onOpenTargetPicker(item.entry.packageName, item.shortLabel)
+                        true
+                    }
+                    card.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                        if (i < 2) marginEnd = 10
+                    }
+                    row.addView(card)
+                } else {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                    })
+                }
+            }
+            catalogQuickGrid.addView(row)
         }
     }
 
