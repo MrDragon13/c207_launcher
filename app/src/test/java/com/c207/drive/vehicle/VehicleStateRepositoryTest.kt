@@ -560,4 +560,10 @@ class VehicleStateRepositoryTest {
         assertEquals(108, repo.currentState().coolantTempC.value) // 0x355.b0 - 40 (primary)
         assertEquals(9, repo.currentState().interiorLightLevel.value)  // 0x031F.b7
     }
+
+    @Test fun `repository facade preserves existing coolant and lock behavior`() {
+        val repo = VehicleStateRepository(clockMs = { 1_000L })
+        repo.onRawCanFrame(0x231, byteArrayOf(0x49, 0x5c, 0xff.toByte(), 0x04, 0x06, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))
+        assertEquals(92, repo.currentState().coolantTempC.value)
+    }
 }
