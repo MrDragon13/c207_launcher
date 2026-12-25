@@ -9,7 +9,6 @@ import com.c207.drive.vehicle.BroadcastSanitizer
 import com.c207.drive.vehicle.CanReading
 import com.c207.drive.vehicle.CentralLockLatch
 import com.c207.drive.vehicle.ClimateState
-import com.c207.drive.vehicle.DriveModeTracker
 import com.c207.drive.vehicle.FactoryClimate
 import com.c207.drive.vehicle.FactoryDashboard
 import com.c207.drive.vehicle.FactoryMcuFrame
@@ -38,7 +37,6 @@ class VehicleStateStore(
         const val INTERIOR_LIGHT_OFF_HOLD_MS = 15_000L
         const val STOP_LIGHTS_DEBOUNCE_MS = 250L
         const val BRAKE_FAST_FALLBACK_MS = 2_000L
-        const val WINDOW_OPEN_MIN_POSITION = 0x50
         const val OIL_GLITCH_MAX_DELTA = 2
     }
 
@@ -49,8 +47,6 @@ class VehicleStateStore(
     private var windowSmartLogic = true
     // Multiplexed 0x0204 VIN assembler; only the masked identity leaves it.
     private val vinAccumulator = VinAccumulator(OwnerHistorySeed.VIN_SHA256)
-    private var coolantEma: Double? = null
-    private var coolantEmaAtMs: Long = 0L
     private var oilPendingC: Int? = null
     private var oilPendingCount = 0
     private var interiorLightEvidenceAtMs: Long = Long.MIN_VALUE
@@ -58,7 +54,6 @@ class VehicleStateStore(
     private var stopLightsCandidateSinceMs: Long? = null
     private var stopLightsDebouncedOn = false
     private var modeButtonPressed = false
-    private val driveModeTracker = DriveModeTracker()
     private val doorDriverSources = mutableMapOf<String, Boolean>()
     private val doorPassengerSources = mutableMapOf<String, Boolean>()
 
@@ -84,22 +79,6 @@ class VehicleStateStore(
     fun currentState(): VehicleState {
         refreshStaleness(clockMs())
         return state
-    }
-
-    private fun setDriveMode(
-        next: com.c207.drive.core.model.DriveMode,
-        source: String,
-        now: Long,
-        reason: String
-    ) {
-        val current = state.driveMode.value
-        if (current == next && state.driveMode.isUsable()) return
-        runCatching {
-            android.util.Log.d("C207Mode", "mode=$next source=$source reason=$reason")
-        }
-        state = state.copy(
-            driveMode = VehicleSignal.valid(next, source, now, RawCanC207Decoder.DECODER_VERSION)
-        )
     }
 
     fun onCanReading(reading: CanReading): VehicleState = when (reading) {
@@ -164,16 +143,11 @@ class VehicleStateStore(
         return state
     }
 
-    private fun ttlFor(signal: VehicleSignal<*>, baseTtl: Long): Long =
-        FreshnessPolicy.ttlForSource(signal.source, baseTtl)
-
     /** New ACC session: do not carry a previous journey's measurements into it. */
     fun resetVehicleReadings() {
         canSpeed = VehicleSignal.unavailable("zxw_can_speed")
         gpsSpeed = VehicleSignal.unavailable("gps")
         turnSignalFreshness.reset()
-        coolantEma = null
-        coolantEmaAtMs = 0L
         oilPendingC = null
         oilPendingCount = 0
         interiorLightEvidenceAtMs = Long.MIN_VALUE
@@ -181,7 +155,6 @@ class VehicleStateStore(
         stopLightsCandidateSinceMs = null
         stopLightsDebouncedOn = false
         modeButtonPressed = false
-        driveModeTracker.reset()
         doorDriverSources.clear()
         doorPassengerSources.clear()
         lockLatch.onAccSessionReset(bootCount)
@@ -215,9 +188,6 @@ class VehicleStateStore(
     fun updateWindowSmartLogic(enabled: Boolean) {
         windowSmartLogic = enabled
     }
-
-    private fun resolveWindowOpen(position: Int?, legacyOpen: Boolean, frameValid: Boolean): Boolean? =
-        if (!frameValid) null else if (windowSmartLogic) position != null && position >= WINDOW_OPEN_MIN_POSITION else legacyOpen
 
     fun onCanSpeed(rawSpeed: Int): VehicleState {
         val valid = BroadcastSanitizer.sanitizeSpeed(rawSpeed) ?: return currentState()
