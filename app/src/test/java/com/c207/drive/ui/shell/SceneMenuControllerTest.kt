@@ -73,4 +73,38 @@ class SceneMenuControllerTest {
         root.findViewById<View>(R.id.btnZoneSwapFirst).performClick()
         assertEquals("swap:nav:media", events.last())
     }
+
+    @Test
+    fun studioResetRestoresDefaultNavAndClearsMediaPackage() {
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).setup().get()
+        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
+        val root = LayoutInflater.from(activity).inflate(R.layout.activity_main, null, false)
+        var applied: String? = null
+        val controller = SceneMenuController(
+            root,
+            { DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE },
+            object : SceneMenuController.Callbacks {
+                override fun onSelectScene(profileId: String) = Unit
+                override fun onOpenWorkspaceStudio() = Unit
+                override fun onCloseSceneMenu() = Unit
+                override fun onRetryScene() = Unit
+                override fun onRestoreScene() = Unit
+                override fun onApplyCustomSplit(profileId: String, leftPercent: Int) = Unit
+                override fun onApplyCustomSplitWithApps(profileId: String, leftPercent: Int, navPackage: String, mediaPackage: String?) {
+                    applied = "$profileId:$leftPercent:$navPackage:$mediaPackage"
+                }
+                override fun onChooseNavApp() = Unit
+                override fun onChooseMediaApp() = Unit
+                override fun onZoneMaximizeToggle(zoneId: String) = Unit
+                override fun onZoneChooseApp(zoneId: String) = Unit
+                override fun onZoneRestartApp(zoneId: String) = Unit
+                override fun onZoneSwap(zoneId: String, otherZoneId: String) = Unit
+                override fun onOpenZoneActions(zoneId: String) = Unit
+            }
+        )
+        controller.bindActiveScene(BuiltInProfiles.byId(BuiltInProfiles.ID_CUSTOM), "com.custom.nav", "com.custom.media", 60)
+        root.findViewById<View>(R.id.btnStudioReset).performClick()
+        root.findViewById<View>(R.id.btnStudioApply).performClick()
+        assertEquals("${BuiltInProfiles.ID_CITY_70_30}:70:ru.yandex.yandexnavi:null", applied)
+    }
 }

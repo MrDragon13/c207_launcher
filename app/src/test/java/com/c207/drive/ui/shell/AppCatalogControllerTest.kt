@@ -124,4 +124,29 @@ class AppCatalogControllerTest {
         controller.setExpanded(true)
         assertEquals(false, controller.handleBackStep(zoneCatalog = true))
     }
+
+    @Test
+    fun assignModeRoutesTapToZoneWhileNormalModeOpensFullscreen() {
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).setup().get()
+        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
+        val root = LayoutInflater.from(activity).inflate(R.layout.activity_main, null, false)
+        val events = mutableListOf<String>()
+        val controller = AppCatalogController(
+            activity, root, { emptySet() }, { emptyList() },
+            object : AppCatalogController.Callbacks {
+                override fun onLaunchInZone(packageName: String, zoneId: String?) { events += "zone:$packageName:$zoneId" }
+                override fun onLaunchFullscreen(packageName: String) { events += "full:$packageName" }
+                override fun onTogglePinned(packageName: String) = Unit
+                override fun onOpenTargetPicker(packageName: String, label: String) = Unit
+                override fun onCloseTargetPicker() = Unit
+                override fun onCatalogModeChanged(expanded: Boolean) = Unit
+            }
+        )
+        controller.onAppTap("com.example.nav")
+        controller.setAssignMode(true)
+        controller.onAppTap("com.example.nav")
+        controller.setAssignMode(false)
+        controller.onAppTap("com.example.media")
+        assertEquals(listOf("full:com.example.nav", "zone:com.example.nav:null", "full:com.example.media"), events)
+    }
 }

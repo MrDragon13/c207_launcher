@@ -89,10 +89,7 @@ class AppCatalogController(
     private val cardAdapter = CatalogCardAdapter(
         context,
         themeEngine = themeEngine,
-        onLaunch = {
-            if (assignMode) callbacks.onLaunchInZone(it.entry.packageName, null)
-            else callbacks.onLaunchFullscreen(it.entry.packageName)
-        },
+        onLaunch = { onAppTap(it.entry.packageName) },
         onPlace = { callbacks.onOpenTargetPicker(it.entry.packageName, it.shortLabel) },
         onPin = { callbacks.onTogglePinned(it.entry.packageName) }
     )
@@ -246,6 +243,11 @@ class AppCatalogController(
         assignMode = enabled
     }
 
+    internal fun onAppTap(packageName: String) {
+        if (assignMode) callbacks.onLaunchInZone(packageName, null)
+        else callbacks.onLaunchFullscreen(packageName)
+    }
+
     fun toggleSearchVisibility() {
         val next = if (etStartSearch.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         etStartSearch.visibility = next
@@ -369,10 +371,7 @@ class AppCatalogController(
                         } else {
                             setBackgroundResource(R.drawable.bg_tile_oem)
                         }
-                        setOnClickListener {
-                            if (assignMode) callbacks.onLaunchInZone(item.entry.packageName, null)
-                            else callbacks.onLaunchFullscreen(item.entry.packageName)
-                        }
+                        setOnClickListener { onAppTap(item.entry.packageName) }
                         setOnLongClickListener {
                             callbacks.onOpenTargetPicker(item.entry.packageName, item.shortLabel)
                             true
