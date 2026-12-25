@@ -156,6 +156,7 @@ class MainActivity : AppCompatActivity() {
         runtimeControllers.forEach { it.start() }
         if (::platformActions.isInitialized) platformActions.refreshQuickControlsState()
         if (::journalStateHolder.isInitialized) journalStateHolder.start()
+        if (::vdHostController.isInitialized) vdHostController.restoreCurrentScene()
     }
 
     override fun onStop() {
@@ -182,6 +183,12 @@ class MainActivity : AppCompatActivity() {
             CockpitIntent.JournalResetSmartJourney -> boardJournalServiceInjected.resetSmartJourney()
             CockpitIntent.JournalCalibrateTpms -> boardJournalServiceInjected.calibrateTpms { }
             CockpitIntent.JournalRequestRefresh -> boardJournalServiceInjected.requestRefresh()
+            is CockpitIntent.SwitchScene -> {
+                if (::vdHostController.isInitialized) vdHostController.applyProfile(intent.profileId)
+                val updated = settings.copy(activeProfileId = intent.profileId)
+                settings = updated
+                lifecycleScope.launch(Dispatchers.IO) { settingsRepository.save(updated) }
+            }
             else -> cockpitViewModel.onIntent(intent)
         }
     }

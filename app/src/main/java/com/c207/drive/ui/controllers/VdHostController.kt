@@ -46,9 +46,13 @@ class VdHostController(
     }
 
     fun applyDefaultSceneIfPossible(host: VirtualDisplayZoneHost? = vdHost) {
+        applyProfile(settingsProvider().activeProfileId, host)
+    }
+
+    fun applyProfile(profileId: String, host: VirtualDisplayZoneHost? = vdHost) {
         val hst = host ?: return
         val settings = settingsProvider()
-        val profile = BuiltInProfiles.byId(settings.activeProfileId)
+        val profile = BuiltInProfiles.byId(profileId)
         val metrics = context.resources.displayMetrics
         val w = metrics.widthPixels.coerceAtLeast(1)
         val h = metrics.heightPixels.coerceAtLeast(1)
@@ -67,8 +71,18 @@ class VdHostController(
             val nav = settings.defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }
             expected[z.id] = nav to Rect(0, 0, w, h)
         }
-        if (expected.isNotEmpty()) runCatching { hst.applyZones(expected) }
+        if (expected.isNotEmpty()) {
+            activeProfileId = profile.id
+            runCatching { hst.applyZones(expected) }
+        }
     }
+
+    fun restoreCurrentScene() {
+        applyProfile(activeProfileId ?: settingsProvider().activeProfileId)
+    }
+
+    var activeProfileId: String? = null
+        private set
 
     fun release() {
         runCatching { vdHost?.release() }

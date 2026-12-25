@@ -90,6 +90,7 @@ sealed interface CockpitIntent : UiIntent {
 
     // Journal actions
     data class JournalSelectTab(val tab: String) : CockpitIntent
+    data class SwitchScene(val profileId: String) : CockpitIntent
     data object JournalAddMarker : CockpitIntent
     data object JournalResetSmartJourney : CockpitIntent
     data object JournalCalibrateTpms : CockpitIntent

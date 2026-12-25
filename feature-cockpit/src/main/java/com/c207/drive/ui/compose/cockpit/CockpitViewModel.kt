@@ -90,6 +90,7 @@ class CockpitViewModel(
             CockpitIntent.JournalCalibrateTpms,
             CockpitIntent.JournalRequestRefresh -> Unit
             is CockpitIntent.JournalSelectTab -> journalTabState.value = intent.tab
+            is CockpitIntent.SwitchScene -> Unit
         }
     }
 }
