@@ -1,4 +1,4 @@
-﻿package com.c207.drive
+package com.c207.drive
 
 import android.app.ActivityManager
 import android.app.AlertDialog
@@ -60,7 +60,6 @@ import com.c207.drive.media.MusicSessionPort
 import com.c207.drive.media.WarmMusicPort
 import com.c207.drive.settings.AccentTheme
 import com.c207.drive.settings.DriveSettings
-import com.c207.drive.settings.DriveSettingsStore
 import com.c207.drive.settings.FullCatalogTab
 import com.c207.drive.settings.SpeedSource
 import com.c207.drive.settings.StartupMode
@@ -121,9 +120,22 @@ import com.c207.drive.windowing.ZoneFrameOverlay
 import com.c207.drive.windowing.ZoneTransitionVeilOverlay
 import kotlin.math.abs
 
+@dagger.hilt.android.AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var settingsStore: DriveSettingsStore
+    @javax.inject.Inject lateinit var settingsRepository: com.c207.drive.settings.SettingsRepository
+
+    private inner class SettingsRepoBridge {
+        fun load(): com.c207.drive.settings.DriveSettings = kotlinx.coroutines.runBlocking { settingsRepository.load() }
+        fun save(settings: com.c207.drive.settings.DriveSettings) { kotlinx.coroutines.runBlocking { settingsRepository.save(settings) } }
+        fun saveConfirmed(settings: com.c207.drive.settings.DriveSettings): Boolean = kotlinx.coroutines.runBlocking { settingsRepository.saveConfirmed(settings) }
+        fun pendingHostImport(): com.c207.drive.settings.DriveSettings? = kotlinx.coroutines.runBlocking { settingsRepository.pendingHostImport() }
+        fun finishHostImport(rollback: com.c207.drive.settings.DriveSettings?): Boolean = kotlinx.coroutines.runBlocking { settingsRepository.finishHostImport(rollback) }
+        fun appUseCount(packageName: String): Long = kotlinx.coroutines.runBlocking { settingsRepository.appUseCount(packageName) }
+        fun recentApps(): List<String> = kotlinx.coroutines.runBlocking { settingsRepository.recentApps() }
+        fun recordRecentApp(packageName: String) { kotlinx.coroutines.runBlocking { settingsRepository.recordRecentApp(packageName) } }
+    }
+    private val settingsRepo by lazy { SettingsRepoBridge() }
     private lateinit var settings: DriveSettings
     private lateinit var cockpitStore: CockpitStore
     private lateinit var commandRouter: CommandRouter
@@ -473,10 +485,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         themeEngine = CockpitThemeEngine(findViewById(android.R.id.content))
 
-        settingsStore = DriveSettingsStore(this)
-        pendingHostImportRollback = settingsStore.pendingHostImport()
-        settings = settingsStore.load().let { loaded ->
-            if (loaded.hideStatusBar) loaded.copy(hideStatusBar = false).also { settingsStore.save(it) } else loaded
+        pendingHostImportRollback = settingsRepo.pendingHostImport()
+        settings = settingsRepo.load().let { loaded ->
+            if (loaded.hideStatusBar) loaded.copy(hideStatusBar = false).also { settingsRepo.save(it) } else loaded
         }
         cockpitStore = CockpitStore(
             ShellStateV3(
@@ -609,7 +620,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (zoneId in settings.activeZoneApps) {
                     settings = settings.copy(activeZoneApps = settings.activeZoneApps - zoneId)
-                    settingsStore.save(settings)
+                    settingsRepo.save(settings)
                 }
                 if (zoneId == "media" && cockpitStore.state.activeZoneId == "media" && vdHost.activePackageForZone("nav") != null) {
                     cockpitStore.dispatch(ShellEvent.FocusZone("nav"))
@@ -702,7 +713,7 @@ class MainActivity : AppCompatActivity() {
             object : com.c207.drive.ui.controllers.SettingsHost {
                 override fun settings(): DriveSettings = this@MainActivity.settings
                 override fun mutateSettings(transform: (DriveSettings) -> DriveSettings) { this@MainActivity.settings = transform(this@MainActivity.settings) }
-                override fun saveSettings() { settingsStore.save(this@MainActivity.settings) }
+                override fun saveSettings() { settingsRepo.save(this@MainActivity.settings) }
                 override fun dispatch(command: CockpitCommand) { commandRouter.dispatch(command) }
                 override fun onBackPressed() { this@MainActivity.handleCockpitBack() }
                 override fun openNestedPanel(opener: View, command: CockpitCommand) { this@MainActivity.openNestedPanel(opener, command) }
@@ -806,7 +817,7 @@ class MainActivity : AppCompatActivity() {
             if (previous?.transactionPhase?.inProgress == true && !state.transactionPhase.inProgress) {
                 pendingHostImportRollback?.let { prior ->
                     val committed = state.transactionPhase == TransactionPhase.COMMITTED
-                    if (settingsStore.finishHostImport(if (committed) null else prior)) {
+                    if (settingsRepo.finishHostImport(if (committed) null else prior)) {
                         pendingHostImportRollback = null
                         if (!committed) {
                             settings = prior
@@ -825,7 +836,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "Настройки применены", Toast.LENGTH_SHORT).show()
                     } else {
                         settings = prior
-                        settingsStore.saveConfirmed(prior)
+                        settingsRepo.saveConfirmed(prior)
                         uiScheduler.post { if (!isDestroyed) recreate() }
                     }
                 }
@@ -852,7 +863,7 @@ class MainActivity : AppCompatActivity() {
             applySystemPriority(previous, state)
             if (modeChanged && settings.motionMode != state.motionMode) {
                 settings = settings.copy(motionMode = state.motionMode)
-                settingsStore.save(settings)
+                settingsRepo.save(settings)
             }
             if (modeChanged && ::miniCockpitWidget.isInitialized) miniCockpitWidget.motionMode = state.motionMode
             if (modeChanged && state.motionMode == MotionMode.OFF) {
@@ -1003,7 +1014,7 @@ class MainActivity : AppCompatActivity() {
                     lastThirdPartyMediaActive = false
                     eventBridge.notifyThirdPartyMediaActive(false)
                 }
-                settingsStore.save(settings)
+                settingsRepo.save(settings)
                 hideTransientFullscreenOverlays()
                 vdHost.setDisplayAwake("nav", false, "priority:acc")
             }
@@ -1092,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
         val state = cockpitStore.state
         if (state.comandDisplayActive == active) return
         cockpitStore.dispatch(ShellEvent.ComandDisplayChanged(active))
-        if (active && state.comandLaunchPending) settingsStore.recordRecentApp("com.szchoiceway.customerui")
+        if (active && state.comandLaunchPending) settingsRepo.recordRecentApp("com.szchoiceway.customerui")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1111,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
             val enabled = intent.getBooleanExtra("http", settings.debugHttpEnabled)
             if (enabled != settings.debugHttpEnabled) {
                 settings = settings.copy(debugHttpEnabled = enabled)
-                settingsStore.save(settings)
+                settingsRepo.save(settings)
             }
             debugToolsController.syncHttp()
         }
@@ -1155,7 +1166,7 @@ class MainActivity : AppCompatActivity() {
             if (command is CockpitCommand.SwitchScene &&
                 (result.progress == CommandProgress.FAILED || result.progress == CommandProgress.BLOCKED)) {
                 pendingHostImportRollback?.let { prior ->
-                    if (settingsStore.finishHostImport(prior)) {
+                    if (settingsRepo.finishHostImport(prior)) {
                         pendingHostImportRollback = null
                         settings = prior
                         recreate()
@@ -1484,7 +1495,7 @@ class MainActivity : AppCompatActivity() {
             onClockSpeedRefresh = { updateTopClockAndConn() },
             onFuelDisplayToggled = { showFuelLiters ->
                 settings = settings.copy(showFuelLiters = showFuelLiters)
-                settingsStore.save(settings)
+                settingsRepo.save(settings)
             },
         )
         vehicleHudController.bind(
@@ -1604,7 +1615,7 @@ class MainActivity : AppCompatActivity() {
             getSettings = { settings },
             setSettings = { updated ->
                 settings = updated
-                settingsStore.save(updated)
+                settingsRepo.save(updated)
             },
             onMessage = { msg ->
                 if (msg.startsWith("__SHARE_DIAG__:")) return@DebugToolsController
@@ -1731,7 +1742,7 @@ class MainActivity : AppCompatActivity() {
         )
         eventBridge = EventCenterBridge(
             context = this,
-            onAccPrepare = { settingsStore.save(settings) },
+            onAccPrepare = { settingsRepo.save(settings) },
             onFactoryFrame = { bytes ->
                 val climate = com.c207.drive.vehicle.FactoryClimate.decode(bytes)
                 iEventServiceBridge.recordExternal(com.c207.drive.vehicle.RawEventRecord(
@@ -2184,7 +2195,7 @@ class MainActivity : AppCompatActivity() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (clockShadeTriggered) return false
                 settings = settings.copy(clockShowsSpeed = !settings.clockShowsSpeed)
-                settingsStore.save(settings)
+                settingsRepo.save(settings)
                 updateTopClockAndConn()
                 return true
             }
@@ -2694,7 +2705,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun saveMusicOptions(updated: DriveSettings) {
             settings = updated
-            settingsStore.save(updated)
+            settingsRepo.save(updated)
             updateMediaArtworkPresentation()
             updateMusicSettingsPreview()
         }
@@ -2809,7 +2820,7 @@ class MainActivity : AppCompatActivity() {
         }
         panel.findViewById<Button>(R.id.btnApplyAppearance).setOnClickListener {
             settings = settings.copy(cockpitTheme = theme, cockpitAppearance = appearance, accentTheme = chosenAccent)
-            settingsStore.save(settings)
+            settingsRepo.save(settings)
             if (chosenMotion != cockpitStore.state.motionMode) {
                 commandRouter.dispatch(CockpitCommand.SetMotionMode(chosenMotion))
             }
@@ -3020,7 +3031,7 @@ class MainActivity : AppCompatActivity() {
                     if (zoneWindowController.activePackageForZone(zoneId) == packageName) {
                         zoneWindowController.hideZone(zoneId)
                         settings = settings.copy(activeZoneApps = settings.activeZoneApps - zoneId)
-                        settingsStore.save(settings)
+                        settingsRepo.save(settings)
                     }
                 }
             }
@@ -3044,7 +3055,7 @@ class MainActivity : AppCompatActivity() {
             }
             zoneFrameOverlay.hideAll()
             if (isOem) {
-                settingsStore.recordRecentApp(packageName)
+                settingsRepo.recordRecentApp(packageName)
                 return CommandProgress.COMMITTED
             }
             rememberFullscreenApp(packageName)
@@ -3094,7 +3105,7 @@ class MainActivity : AppCompatActivity() {
             val values = AccentTheme.values()
             val next = values[(values.indexOf(settings.accentTheme) + 1) % values.size]
             settings = settings.copy(accentTheme = next)
-            settingsStore.save(settings)
+            settingsRepo.save(settings)
             applyThemeAndLabels()
         }
 
@@ -3113,7 +3124,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rememberFullscreenApp(packageName: String) {
-        settingsStore.recordRecentApp(packageName)
+        settingsRepo.recordRecentApp(packageName)
     }
 
     private fun liveMusicVisibility(): Pair<ObservedVisibility, Boolean> {
@@ -3711,9 +3722,9 @@ class MainActivity : AppCompatActivity() {
                                 ?: settings.customPrimaryPercent,
                             activeZoneApps = if (temporaryMusicSceneId == profile.id) expected.keys - "media" else expected.keys.toSet()
                         )
-                        settingsStore.save(settings)
+                        settingsRepo.save(settings)
                     }
-                    (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsStore::recordRecentApp)
+                    (origin as? CockpitCommand.OpenApp)?.packageName?.let(settingsRepo::recordRecentApp)
 
                     cockpitStore.dispatch(ShellEvent.TransactionUpdated(
                         generation, TransactionPhase.COMMITTED, profile.id,
@@ -4267,7 +4278,7 @@ class MainActivity : AppCompatActivity() {
         }
         val result = commandRouter.dispatch(command)
         if (command !is CockpitCommand.OpenApp && result.progress == CommandProgress.COMMITTED) {
-            settingsStore.recordRecentApp(packageName)
+            settingsRepo.recordRecentApp(packageName)
         }
     }
 
@@ -4306,8 +4317,8 @@ class MainActivity : AppCompatActivity() {
         val animateContent = previousKey != null && previousKey != renderKey
         val reorderQuick = animateContent && !browsing && previousKey?.startsWith("quick:") == true
         catalogRenderKey = renderKey
-        val sorted = AppDrawerCatalog.sortApps(eligible, effectiveSort, settingsStore.recentApps(),
-            eligible.associate { it.packageName to settingsStore.appUseCount(it.packageName) }, pinned)
+        val sorted = AppDrawerCatalog.sortApps(eligible, effectiveSort, settingsRepo.recentApps(),
+            eligible.associate { it.packageName to settingsRepo.appUseCount(it.packageName) }, pinned)
         val items = when {
             !browsing -> sorted.take(9)
             zone == null && catalogTab == "FAV" -> sorted.sortedBy {
@@ -4388,7 +4399,7 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener {
                         val next = if (isPinned) pinned - app.packageName else pinned + app.packageName
                         val updated = settings.copy(favoritePackages = next)
-                        if (settingsStore.saveConfirmed(updated)) settings = updated
+                        if (settingsRepo.saveConfirmed(updated)) settings = updated
                         refreshAppCatalog()
                     }
                 }
@@ -4474,7 +4485,7 @@ class MainActivity : AppCompatActivity() {
                 themeEngine.styleControl(this, "catalogTab", R.drawable.bg_tile_oem)
                 setOnClickListener {
                     settings = settings.copy(catalogSort = sort)
-                    settingsStore.save(settings)
+                    settingsRepo.save(settings)
                     refreshAppCatalog()
                 }
             }
@@ -4573,7 +4584,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     catalogTab = key
                     settings = settings.copy(fullCatalogTab = FullCatalogTab.valueOf(key))
-                    settingsStore.saveConfirmed(settings)
+                    settingsRepo.saveConfirmed(settings)
                     catalogGrid.scrollTo(0, 0)
                     refreshAppCatalog()
                 }
@@ -4777,7 +4788,7 @@ class MainActivity : AppCompatActivity() {
             loaded.customPrimaryPercent != previous.customPrimaryPercent ||
             loaded.sceneContent(loaded.activeProfileId) != previous.sceneContent(previous.activeProfileId) ||
             loaded.activeZoneApps != previous.activeZoneApps
-        val saved = runCatching { settingsStore.saveConfirmed(loaded) }.getOrDefault(false)
+        val saved = runCatching { settingsRepo.saveConfirmed(loaded) }.getOrDefault(false)
         if (!saved) {
             Toast.makeText(this, "Не удалось сохранить импортированные настройки — прежние сохранены", Toast.LENGTH_LONG).show()
             return
@@ -4795,7 +4806,7 @@ class MainActivity : AppCompatActivity() {
                 pendingImportRollback = null
                 pendingImportRollbackGeneration = null
                 settings = previous
-                settingsStore.saveConfirmed(previous)
+                settingsRepo.saveConfirmed(previous)
                 recreate()
             } else {
                 // Success is confirmed only when this exact transaction commits;

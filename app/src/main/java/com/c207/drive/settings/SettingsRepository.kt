@@ -7,10 +7,12 @@ import androidx.datastore.preferences.core.edit
 import com.c207.drive.catalog.AppDrawerCatalog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+@Singleton
 class SettingsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dataStore: DataStore<Preferences>
