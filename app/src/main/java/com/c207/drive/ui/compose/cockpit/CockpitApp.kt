@@ -68,17 +68,17 @@ fun CockpitApp(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Скорость: ${state.speedKmh?.toString() ?: "--"} км/ч",
+                        text = "????????: ${state.speedKmh?.toString() ?: "--"} ??/?",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Обороты: ${state.rpm?.toString() ?: "--"}",
+                        text = "???????: ${state.rpm?.toString() ?: "--"}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Топливо: ${state.fuelValueText}",
+                        text = "???????: ${state.fuelValueText}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -95,12 +95,12 @@ fun CockpitApp(
                         onClick = { onIntent(CockpitIntent.ToggleFuelUnit) },
                         modifier = Modifier.testTag("fuel_toggle")
                     ) {
-                        Text(if (state.showFuelLiters) "Показать %" else "Показать литры")
+                        Text(if (state.showFuelLiters) "???????? %" else "???????? ?")
                     }
                     Button(
                         onClick = { onIntent(CockpitIntent.OpenPanel(CockpitPanel.DIAGNOSTICS)) }
                     ) {
-                        Text("Диагностика")
+                        Text("???????????")
                     }
                 }
             }
@@ -138,7 +138,7 @@ private fun DiagnosticsPanel(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
-                text = "Диагностика",
+                text = "???????????",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )

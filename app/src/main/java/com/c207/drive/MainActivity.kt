@@ -299,6 +299,7 @@ class MainActivity : AppCompatActivity() {
     private var measuredSceneLayout = false
     private var initialSceneDispatched = false
     private var cockpitStarted = false
+    private var legacyViewsBound = false
     private var pendingForegroundRestore: Runnable? = null
     private val scenePickerButtons by lazy {
         mapOf(
@@ -591,14 +592,14 @@ class MainActivity : AppCompatActivity() {
         if (::cockpitStore.isInitialized) {
             if (waitingForDisplayReturn || cockpitStore.state.windowChangesSuspended) {
                 scheduleDisplayOwnershipCheck()
-            } else {
+            } else if (legacyViewsBound) {
                 if (::overlayHost.isInitialized) {
                     overlayHost.setDockVisible(true)
                     if (::shellController.isInitialized) renderDockContextSlot(cockpitStore.currentContextSlot(), instant = true)
                 }
                 scheduleForegroundRestore()
             }
-            updateTopClockAndConn()
+            if (legacyViewsBound) updateTopClockAndConn()
             uiScheduler.postDelayed(snapBackRunnable, 1200L)
             if (::zoneWindowController.isInitialized) syncZoneFrames()
         }
