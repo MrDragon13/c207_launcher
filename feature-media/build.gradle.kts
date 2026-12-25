@@ -7,18 +7,16 @@ android {
     namespace = "com.c207.drive.feature.media"
     compileSdk = 34
 
-    defaultConfig {
-        minSdk = 34
-    }
+    defaultConfig { minSdk = 34 }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
+    implementation(project(":core-domain"))
+    testImplementation("junit:junit:4.13.2")
 }

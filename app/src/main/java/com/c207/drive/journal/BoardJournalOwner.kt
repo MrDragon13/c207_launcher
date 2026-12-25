@@ -1,11 +1,8 @@
 package com.c207.drive.journal
 
-import com.c207.drive.infra.concurrency.LifecycleBound
-import javax.inject.Inject
-import javax.inject.Singleton
+import com.c207.drive.domain.LifecycleBound
 
-@Singleton
-class BoardJournalOwner @Inject constructor(
+class BoardJournalOwner(
     val service: BoardJournalService
 ) : LifecycleBound {
     override fun start() = service.start()

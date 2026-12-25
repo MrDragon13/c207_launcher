@@ -1,7 +1,7 @@
 package com.c207.drive.journal
 
 import android.content.Context
-import com.c207.drive.infra.concurrency.LifecycleBound
+import com.c207.drive.domain.LifecycleBound
 import com.c207.drive.vehicle.RawCanC207Decoder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -26,8 +26,8 @@ import kotlinx.coroutines.launch
  * - Zero raw 100 Hz writes to eMMC (periodic 60 s checkpoint + event-based inserts).
  * - Toggles `highRateWheelEnabled` only while a `0?100` run is `ARMED` or `RUNNING`.
  */
-class BoardJournalService @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+class BoardJournalService(
+    private val context: Context,
     private val repo: JournalRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,

@@ -19,12 +19,13 @@ import com.c207.drive.vehicle.VehicleStatus
 import com.c207.drive.vehicle.VinAccumulator
 import com.c207.drive.journal.OwnerHistorySeed
 
-class VehicleStateStore(
+@javax.inject.Singleton
+class VehicleStateStore @javax.inject.Inject constructor(
     private var speedSource: SpeedSource = SpeedSource.AUTO_CAN_GPS,
     private val lockLatch: CentralLockLatch = CentralLockLatch(),
     private val bootCount: Int = -1,
     private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
-) {
+) : com.c207.drive.domain.vehicle.VehicleStateSource {
     companion object {
         const val SPEED_TTL_MS = FreshnessPolicy.SPEED_TTL_MS
         const val RPM_TTL_MS = FreshnessPolicy.RPM_TTL_MS
@@ -76,7 +77,7 @@ class VehicleStateStore(
         )
     }
 
-    fun currentState(): VehicleState {
+    override fun currentState(): VehicleState {
         refreshStaleness(clockMs())
         return state
     }

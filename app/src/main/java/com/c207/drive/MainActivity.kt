@@ -6,18 +6,18 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.c207.drive.domain.LifecycleBound
 import com.c207.drive.journal.BoardJournalOwner
 import com.c207.drive.settings.DriveSettings
 import com.c207.drive.settings.SettingsRepository
-import com.c207.drive.system.DebugSnapshotFormatter
-import com.c207.drive.system.SettingsBackupManager
 import com.c207.drive.system.SysVarAdapter
 import com.c207.drive.system.WifiAdbAdapter
 import com.c207.drive.telemetry.TelemetryController
 import com.c207.drive.ui.compose.cockpit.CockpitApp
 import com.c207.drive.ui.compose.cockpit.CockpitIntent
-import com.c207.drive.ui.compose.cockpit.CockpitViewModel
 import com.c207.drive.ui.compose.cockpit.CockpitVehicleStateHolder
+import com.c207.drive.ui.compose.cockpit.CockpitViewModel
 import com.c207.drive.ui.compose.theme.CockpitComposeTheme
 import com.c207.drive.ui.controllers.DebugToolsController
 import com.c207.drive.vehicle.IEventServiceBridge
@@ -31,20 +31,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import androidx.lifecycle.lifecycleScope
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var settingsRepository: SettingsRepository
-    @Inject lateinit var settingsBackupManager: SettingsBackupManager
+    @Inject lateinit var settingsBackupManager: com.c207.drive.system.SettingsBackupManager
     @Inject lateinit var boardJournalOwner: BoardJournalOwner
     @Inject lateinit var sysVarAdapter: SysVarAdapter
     @Inject lateinit var wifiAdbAdapter: WifiAdbAdapter
     @Inject lateinit var boardJournalServiceInjected: com.c207.drive.journal.BoardJournalService
-    @Inject lateinit var vehicleStateHolder: CockpitVehicleStateHolder
 
-    private val cockpitViewModel: CockpitViewModel by viewModels()
+    private val vehicleStateHolder = CockpitVehicleStateHolder()
+    private val cockpitViewModel: CockpitViewModel by viewModels {
+        object : androidx.lifecycle.ViewModelProvider.Factory {
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return CockpitViewModel(
+                    vehicleStateHolder,
+                    object : com.c207.drive.ui.compose.cockpit.CockpitSettingsSource {
+                        override val settings = settingsRepository.settingsFlow()
+                        override suspend fun update(transform: (DriveSettings) -> DriveSettings) = settingsRepository.update(transform)
+                    }
+                ) as T
+            }
+        }
+    }
 
     private lateinit var settings: DriveSettings
     private lateinit var oemGate: OemActionGate
@@ -56,9 +68,39 @@ class MainActivity : AppCompatActivity() {
     private lateinit var debugToolsController: DebugToolsController
 
     private var vdHostContainer: FrameLayout? = null
-    private var cockpitStarted = false
-    private var telemetryRunning = false
     @Volatile private var latestVehicleState: com.c207.drive.core.model.VehicleState = com.c207.drive.core.model.VehicleState()
+
+    // Test hook: when set, onStart/onStop/onDestroy delegate to this list.
+    @JvmField internal var testControllers: List<LifecycleBound>? = null
+
+    private val runtimeControllers: List<LifecycleBound>
+        get() = testControllers ?: listOf(
+            object : LifecycleBound {
+                override fun start() {
+                    if (!telemetryRunning) {
+                        telemetryRunning = true
+                        telemetryController.start(accSleeping = oemGate.accSleeping() == true)
+                    }
+                }
+                override fun stop() { /* telemetry stops on destroy */ }
+                override fun release() {
+                    if (telemetryRunning) {
+                        telemetryController.stop()
+                        telemetryRunning = false
+                    }
+                }
+            },
+            debugToolsController,
+            object : LifecycleBound {
+                override fun release() {
+                    if (::vdHost.isInitialized) vdHost.release()
+                    if (::zoneFrameOverlay.isInitialized) zoneFrameOverlay.hideAll()
+                    if (::veilOverlay.isInitialized) veilOverlay.hideAllImmediate()
+                }
+            }
+        )
+
+    private var telemetryRunning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,29 +157,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        debugToolsController.start()
-        if (!telemetryRunning) {
-            telemetryRunning = true
-            telemetryController.start(accSleeping = oemGate.accSleeping() == true)
-        }
-        cockpitStarted = true
+        runtimeControllers.forEach { it.start() }
     }
 
     override fun onStop() {
-        debugToolsController.stop()
-        cockpitStarted = false
+        runtimeControllers.forEach { it.stop() }
         super.onStop()
     }
 
     override fun onDestroy() {
-        if (telemetryRunning) {
-            telemetryController.stop()
-            telemetryRunning = false
-        }
-        debugToolsController.release()
-        if (::vdHost.isInitialized) vdHost.release()
-        if (::zoneFrameOverlay.isInitialized) zoneFrameOverlay.hideAll()
-        if (::veilOverlay.isInitialized) veilOverlay.hideAllImmediate()
+        runtimeControllers.forEach { it.release() }
         super.onDestroy()
     }
 
@@ -161,7 +190,7 @@ class MainActivity : AppCompatActivity() {
     private fun screenOff() {
         val res = oemGate.triggerScreenOff()
         if (!res.success && !isDestroyed) {
-            Toast.makeText(this, "Не удалось выключить экран", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Screen off failed", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -169,7 +198,7 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             startActivity(packageManager.getLaunchIntentForPackage("com.szchoiceway.settings"))
         }.onFailure {
-            Toast.makeText(this, "Настройки ГУ недоступны", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Settings app not found", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -184,27 +213,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleWifiAdb() {
-        Thread {
+        lifecycleScope.launch(Dispatchers.IO) {
             val res = if (wifiAdbAdapter.isTcpEnabled()) wifiAdbAdapter.disableTcp() else wifiAdbAdapter.enableTcp5555()
-            runOnUiThread {
-                val msg = res.getOrElse { "Ошибка ADB: ${it.message}" }
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            val msg = res.getOrElse { "ADB error: ${it.message}" }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
             }
-        }.start()
+        }
     }
 
     private fun connectPreferredWifi() {
-        Toast.makeText(this, "Wi-Fi: используйте настройки системы", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Wi-Fi: auto-connect unavailable", Toast.LENGTH_SHORT).show()
     }
 
     private fun applyBrightness(value: Int) {
         val clamped = value.coerceIn(5, 100)
-        Thread {
+        lifecycleScope.launch(Dispatchers.IO) {
             val sysValue = ((clamped * 255f) / 100f).toInt().coerceIn(10, 255)
             runCatching {
                 android.provider.Settings.System.putInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, sysValue)
             }
-            val light = sysVarAdapter.readInt(this, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
+            val light = sysVarAdapter.readInt(this@MainActivity, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
             val key = when (light) {
                 0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
                 1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"
@@ -213,12 +242,12 @@ class MainActivity : AppCompatActivity() {
             if (key != null) {
                 if (iEventServiceBridge.putSettingInt(key, clamped)) iEventServiceBridge.commitSetting()
             }
-            val day = sysVarAdapter.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS") ?: clamped
-            val night = sysVarAdapter.readInt(this, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT") ?: clamped
+            val day = sysVarAdapter.readInt(this@MainActivity, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS") ?: clamped
+            val night = sysVarAdapter.readInt(this@MainActivity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT") ?: clamped
             val nextDay = if (light == 0) clamped else day
             val nextNight = if (light == 1) clamped else night
             iEventServiceBridge.setBacklight(nextDay, nextNight)
-        }.start()
+        }
     }
 
     private fun createVdHostContainer(context: android.content.Context): FrameLayout {

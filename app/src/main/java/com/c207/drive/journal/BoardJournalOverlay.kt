@@ -986,12 +986,12 @@ class BoardJournalOverlay(
                     if (remKm != null) append(String.format(Locale.US, "  ·  осталось %.0f км", remKm))
                     else if (item.intervalKm != null) append(String.format(Locale.US, "  ·  интервал %.0f км", item.intervalKm))
                     if (item.useAssyst) append(String.format(Locale.US, " (оценка ×%.2f)", s.assystOilFactor))
-                    if (item.lastDateMs != null && item.intervalDays != null) {
-                        val remaining = item.intervalDays - ((System.currentTimeMillis() - item.lastDateMs) / 86_400_000L).toInt()
+                    val lastDateMs = item.lastDateMs; val intervalDays = item.intervalDays; if (lastDateMs != null && intervalDays != null) {
+                        val remaining = intervalDays - ((System.currentTimeMillis() - lastDateMs) / 86_400_000L).toInt()
                         append(" · ${remaining.coerceAtLeast(0)} дн.")
                     }
-                    if (item.lastEngineHours != null && item.intervalHours != null) {
-                        append(String.format(Locale.US, " · %.0f ч", (item.intervalHours - (s.engineHours - item.lastEngineHours)).coerceAtLeast(0f)))
+                    val lastEngineHours = item.lastEngineHours; val intervalHours = item.intervalHours; if (lastEngineHours != null && intervalHours != null) {
+                        append(String.format(Locale.US, " · %.0f ч", (intervalHours - (s.engineHours - lastEngineHours)).coerceAtLeast(0f)))
                     }
                 }
                 setTextColor(if ((remKm ?: 9999f) < 500f) statusWarn else textPrimary)
