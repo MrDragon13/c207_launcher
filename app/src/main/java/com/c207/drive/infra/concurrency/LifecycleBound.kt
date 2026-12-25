@@ -1,7 +1,3 @@
 package com.c207.drive.infra.concurrency
 
-interface LifecycleBound {
-    fun start() {}
-    fun stop() {}
-    fun release() {}
-}
+typealias LifecycleBound = com.c207.drive.domain.LifecycleBound
