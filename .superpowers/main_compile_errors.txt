@@ -1,0 +1,101 @@
+﻿
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:63:32 Unresolved reference: DriveSettingsS
+tore
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:93:30 Unresolved reference: SettingsBackup
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:94:30 Unresolved reference: WifiAdbControl
+ler
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:117:31 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:127:41 Unresolved reference: DriveSettings
+Store
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:501:25 Unresolved reference: DriveSettings
+Store
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:503:47 Cannot infer a type for this parame
+ter. Please specify it explicitly.
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:504:100 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:711:22 Unresolved reference: WifiAdbContro
+ller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1417:74 No value passed for parameter 'rep
+o'
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1417:80 Type mismatch: inferred type is ([
+Error type: Cannot infer a lambda parameter type]) -> Unit but CoroutineDispatcher was expected
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1417:82 Cannot infer a type for this param
+eter. Please specify it explicitly.
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1420:9 Val cannot be reassigned
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1420:29 Cannot access 'boardJournalService
+': it is private in 'TelemetryController'
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1476:13 No value passed for parameter 'sys
+VarAdapter'
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1957:31 Unresolved reference: WifiAdbContr
+oller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1957:65 Unresolved reference: WifiAdbContr
+oller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1957:101 Unresolved reference: WifiAdbCont
+roller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1960:65 Unresolved reference: message
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:1961:27 Overload resolution ambiguity: 
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2374:23 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2375:25 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2376:25 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2376:88 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2376:99 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2385:47 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2386:45 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2423:33 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2423:109 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2423:120 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2424:34 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2425:36 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2606:27 Unresolved reference: SettingsBack
+up
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2606:65 Unresolved reference: SettingsBack
+up
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2610:58 Unresolved reference: name
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2610:84 Unresolved reference: message
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2619:27 Unresolved reference: SettingsBack
+up
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2619:57 Unresolved reference: SettingsBack
+up
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2622:37 Cannot infer a type for this param
+eter. Please specify it explicitly.
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2624:35 Cannot infer a type for this param
+eter. Please specify it explicitly.
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2658:17 Unresolved reference: SettingsBack
+up
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2664:37 Cannot infer a type for this param
+eter. Please specify it explicitly.
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:2673:31 Cannot infer a type for this param
+eter. Please specify it explicitly.
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:3813:71 Not enough information to infer ty
+pe variable R
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:3813:90 Callable reference resolution ambi
+guity: 
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:4384:135 Unresolved reference: gearboxTemp
+C
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:4416:58 Unresolved reference: gearboxTempC
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:4416:72 Too many arguments for public fina
+l fun values(coolantC: Int?, oilC: Int?, outsideC: Float?): List<String> defined in com.c207.drive.ui.TemperatureStripF
+ormatter
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:4429:62 Unresolved reference: gearboxTempC
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:4429:76 Too many arguments for public fina
+l fun header(coolantC: Int?, oilC: Int?, outsideC: Float?): String defined in com.c207.drive.ui.TemperatureStripFormatt
+er
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:4476:48 Smart cast to 'Float' is impossibl
+e, because 'status.outsideTempC' is a public API property declared in different module
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:4493:62 Smart cast to 'Float' is impossibl
+e, because 'status.outsideTempC' is a public API property declared in different module
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5273:29 Unresolved reference: WifiAdbContr
+oller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5288:88 Unresolved reference: WifiAdbContr
+oller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5432:38 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5435:33 Unresolved reference: WifiAdbContr
+oller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5464:37 Unresolved reference: WifiAdbContr
+oller
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5479:23 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5480:25 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5513:21 Unresolved reference: SysVarProbe
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5513:84 Unresolved reference: it
+e: file:///D:/GT7/C207Drive/app/src/main/java/com/c207/drive/MainActivity.kt:5513:95 Unresolved reference: it
+
+
