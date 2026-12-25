@@ -1,6 +1,7 @@
 package com.c207.drive.vehicle
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,5 +39,15 @@ class CandidateSignalsTest {
         val cache = LiveFrameCache()
         cache.onCanFrame(0x355, byteArrayOf(0x94.toByte(), 0x8d.toByte(), 0x8b.toByte()), 1_000)
         assertTrue(CandidateSignals.build(cache, 200_000).isEmpty())
+    }
+
+    @Test fun `unknown 355 b1 is exposed as diagnostics candidate not gearbox`() {
+        val cache = LiveFrameCache()
+        cache.onCanFrame(0x355, byteArrayOf(0x94.toByte(), 0x5f, 0x8b.toByte()), 1_000)
+        val row = CandidateSignals.build(cache, 1_000).first { it.label.contains("0x355.b1") }
+        assertEquals("55 (raw)", row.value)
+        assertTrue(row.label.contains("0x355.b1"))
+        assertFalse(row.label.contains("gearbox", ignoreCase = true))
+        assertFalse(row.label.contains("АКПП", ignoreCase = true))
     }
 }

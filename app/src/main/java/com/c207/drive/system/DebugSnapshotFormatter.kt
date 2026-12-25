@@ -1,4 +1,4 @@
-﻿package com.c207.drive.system
+package com.c207.drive.system
 
 import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState
@@ -148,7 +148,7 @@ object DebugSnapshotFormatter {
         "coolantTempC" to state.coolantTempC,
         "coolantSecondaryC" to state.coolantSecondaryC,
         "oilTempC" to state.oilTempC,
-        "gearboxTempC" to state.gearboxTempC,
+        "temp355B1C" to state.temp355B1C,
         "outsideTempC" to state.outsideTempC,
         "odometerKm" to state.odometerKm,
         "tripDistanceKm" to state.tripDistanceKm,

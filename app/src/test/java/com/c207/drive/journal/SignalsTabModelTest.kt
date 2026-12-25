@@ -2,6 +2,7 @@ package com.c207.drive.journal
 
 import com.c207.drive.core.model.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,7 +12,7 @@ class SignalsTabModelTest {
         val state = VehicleState(
             coolantTempC = VehicleSignal.valid(100, "c207_can1_0x231", 1L, "v3"),
             oilTempC = VehicleSignal.valid(99, "c207_can1_0x355", 1L, "v3"),
-            gearboxTempC = VehicleSignal.provisional(101, "c207_can1_0x355", 1L, "v3")
+            temp355B1C = VehicleSignal.provisional(101, "c207_can1_0x355", 1L, "v3")
         )
         val groups = SignalsTabModel.build(state)
         assertEquals(
@@ -21,7 +22,10 @@ class SignalsTabModelTest {
         assertTrue(groups.all { it.collapsed })
         val temps = groups.first().rows
         assertEquals("100 °C", temps.first { it.label == "ОЖ (осн.)" }.value)
-        assertEquals("????. 0x355.b1 (?? ???)", temps.first { it.label == "????. 0x355.b1 (?? ???)" }.label)
+        val t355 = temps.first { it.label.contains("0x355.b1") }
+        assertTrue(t355.label.contains("не КПП"))
+        assertFalse(t355.label.contains("gearbox", ignoreCase = true))
+        assertFalse(t355.label.contains("АКПП", ignoreCase = true))
         // Setpoints are climate controls, not measured temperatures.
         assertTrue(temps.none { it.label.startsWith("Климат ") })
         assertTrue(groups.first { it.title == "Климат" }.rows.any { it.label == "Климат вод." })
@@ -61,5 +65,14 @@ class SignalsTabModelTest {
         assertEquals(true, SignalsTabModel.needsSignalsRender(previousSignature = null, nextSignature = sig))
         assertEquals(true, SignalsTabModel.needsSignalsRender(previousSignature = "other", nextSignature = sig))
         assertEquals(false, SignalsTabModel.needsSignalsRender(previousSignature = sig, nextSignature = sig))
+    }
+
+    @Test fun `lim row shows mode label not activation`() {
+        val off = SignalsTabModel.build(VehicleState(limActive = VehicleSignal.valid(false, "c207_can1_0x0045", 1L, "v3")))
+            .flatMap { it.rows }.first { it.label.contains("LIM/TEMPO") }
+        val on = SignalsTabModel.build(VehicleState(limActive = VehicleSignal.valid(true, "c207_can1_0x0045", 1L, "v3")))
+            .flatMap { it.rows }.first { it.label.contains("LIM/TEMPO") }
+        assertEquals("TEMPO", off.value)
+        assertEquals("LIM", on.value)
     }
 }

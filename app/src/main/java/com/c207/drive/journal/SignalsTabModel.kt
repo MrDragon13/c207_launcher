@@ -56,7 +56,7 @@ object SignalsTabModel {
         Spec("ОЖ (осн.)", TEMPERATURES, { it.coolantTempC }, "°C"),
         Spec("ОЖ (вторичный)", TEMPERATURES, { it.coolantSecondaryC }, "°C"),
         Spec("Масло", TEMPERATURES, { it.oilTempC }, "°C"),
-        Spec("????. 0x355.b1 (?? ???)", TEMPERATURES, { it.gearboxTempC }, "?C"),
+        Spec("Темп. 0x355.b1 (не КПП)", TEMPERATURES, { it.temp355B1C }, "°C"),
         Spec("Улица", TEMPERATURES, { it.outsideTempC }, "°C"),
 
         // --- Климат ---

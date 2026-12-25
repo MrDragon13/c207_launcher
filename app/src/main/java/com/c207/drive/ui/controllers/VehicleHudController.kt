@@ -175,7 +175,7 @@ internal class VehicleHudController(
         // Event-driven CAN goes quiet while parked, so last known values stay
         // visible with a stale marker instead of blinking out after 2.5s.
         val shownRpm = status.displayRpm
-        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null || status.oilTempC != null || status.gearboxTempC != null ||
+        val hasTelemetry = shownSpeed != null || shownRpm != null || status.coolantTempC != null || status.oilTempC != null ||
             status.outsideTempC != null || status.batteryVoltage != null || status.fuelPercent != null || status.rangeKm != null
         val hasAnyCarData = status.hasCarReadings || hasTelemetry
 
@@ -207,7 +207,7 @@ internal class VehicleHudController(
             }
         }
         val temps = com.c207.drive.ui.TemperatureStripFormatter.values(
-            status.coolantTempC, status.oilTempC, status.gearboxTempC, status.outsideTempC
+            status.coolantTempC, status.oilTempC, null, status.outsideTempC
         )
         val fuelText = fuelLabel(showFuelLiters, status.fuelLiters?.toFloat(), status.fuelPercent?.toFloat()).ifEmpty { null }
         val power = listOfNotNull(status.batteryVoltage?.let { "%.1f?".format(it) }, fuelText, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
@@ -216,7 +216,7 @@ internal class VehicleHudController(
         v.tvZone3Power.text = power.joinToString("  /  ")
         ((v.tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text =
             com.c207.drive.ui.TemperatureStripFormatter.header(
-                status.coolantTempC, status.oilTempC, status.gearboxTempC, status.outsideTempC
+                status.coolantTempC, status.oilTempC, null, status.outsideTempC
             )
         ((v.tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = listOfNotNull(
             "АКБ".takeIf { status.batteryVoltage != null },

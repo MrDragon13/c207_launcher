@@ -376,16 +376,16 @@ class RawCanC207DecoderTest {
         assertTrue(lightsAhb.autoHighBeam)
     }
 
-    @Test fun decodesGearboxTempFrom0355b1() {
+    @Test fun decodesTemp355B1CandidateFrom0355b1() {
         fun temps(vararg v: Int) = RawCanC207Decoder.decode(0x355, bytes(*v)) as RawCanC207Decoder.Reading.EngineTemperatures
         val a = temps(0x85, 0x5f, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
-        assertEquals(89, a.oilTempC); assertEquals(93, a.coolantSecondaryC); assertEquals(55, a.gearboxTempC)
+        assertEquals(89, a.oilTempC); assertEquals(93, a.coolantSecondaryC); assertEquals(55, a.temp355B1C)
         val b = temps(0x85, 0xff, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
-        assertNull(b.gearboxTempC); assertEquals(89, b.oilTempC)
+        assertNull(b.temp355B1C); assertEquals(89, b.oilTempC)
         val c = temps(0xff, 0xfe, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
-        assertNull(c.gearboxTempC); assertNull(c.coolantSecondaryC); assertEquals(89, c.oilTempC)
+        assertNull(c.temp355B1C); assertNull(c.coolantSecondaryC); assertEquals(89, c.oilTempC)
         val d = temps(0xff, 0x00, 0x81, 0x81, 0x64, 0x64, 0x01, 0x6a)
-        assertEquals(-40, d.gearboxTempC)
+        assertEquals(-40, d.temp355B1C)
         assertNull(RawCanC207Decoder.decode(0x355, bytes(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)))
     }
 

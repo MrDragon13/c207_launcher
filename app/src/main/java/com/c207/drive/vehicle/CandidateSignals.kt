@@ -25,6 +25,10 @@ object CandidateSignals {
             val b0 = b(d, 0)
             if (b0 in 0..0xFE) rows += SignalRow("?? (0x355.b0)", "${b0 - 40} ?C", "0x355.b0 ? ???????? ????????")
         }
+        fresh(0x355)?.let { d ->
+            val b1 = b(d, 1)
+            if (b1 in 0..0xFE) rows += SignalRow("Темп. 0x355.b1 (не КПП)", "${b1 - 40} (raw)", "0x355.b1 · кандидат, не КПП")
+        }
         fresh(0x231)?.let { d ->
             val b1 = b(d, 1)
             if (b1 in 0..0xFE) rows += SignalRow("?? (0x231.b1)", "${b1} ?C", "0x231.b1 ? ?????????/?????????")

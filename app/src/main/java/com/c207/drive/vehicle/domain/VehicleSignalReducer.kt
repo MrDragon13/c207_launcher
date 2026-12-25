@@ -1,4 +1,4 @@
-﻿package com.c207.drive.vehicle.domain
+package com.c207.drive.vehicle.domain
 
 import com.c207.drive.core.model.CentralLockState
 import com.c207.drive.core.model.DriveMode
@@ -280,11 +280,11 @@ object VehicleSignalReducer {
                     if (newSignal != null) s = s.copy(oilTempC = newSignal)
                     ctxUpdate = ctxUpdate.copy(oilPendingC = newPending, oilPendingCSet = true, oilPendingCount = newCount)
                 }
-                reading.gearboxTempC?.let { gearbox ->
+                reading.temp355B1C?.let { temp355B1 ->
                     // 0x355.b1 is a temperature candidate only (diagnostics). Never map to gearbox gear/HUD.
                     s = s.copy(
-                        gearboxTempC = VehicleSignal.provisional(
-                            gearbox, tag, nowMs, RawCanC207Decoder.DECODER_VERSION
+                        temp355B1C = VehicleSignal.provisional(
+                            temp355B1, tag, nowMs, RawCanC207Decoder.DECODER_VERSION
                         )
                     )
                 }

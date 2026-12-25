@@ -113,7 +113,7 @@ data class VehicleState(
     val coolantTempC: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_coolant_decoder"),
     val coolantSecondaryC: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x0355_secondary"),
     val oilTempC: VehicleSignal<Int> = VehicleSignal.unavailable("no_can_oil_decoder"),
-    val gearboxTempC: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x0355_gearbox"),
+    val temp355B1C: VehicleSignal<Int> = VehicleSignal.unavailable("c207_0x0355_b1_candidate"),
     val outsideTempC: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_outside_temp_decoder"),
     val odometerKm: VehicleSignal<Float> = VehicleSignal.unavailable("no_can_odometer_decoder"),
     val tripDistanceKm: VehicleSignal<Float> = VehicleSignal.unavailable("c207_trip_calc"),
