@@ -1,4 +1,4 @@
-﻿package com.c207.drive.vehicle.domain
+package com.c207.drive.vehicle.domain
 
 import kotlin.math.roundToInt
 

@@ -1,4 +1,4 @@
-﻿package com.c207.drive.vehicle
+package com.c207.drive.vehicle
 
 import android.content.BroadcastReceiver
 import android.content.Context

@@ -1,4 +1,4 @@
-﻿package com.c207.drive.vehicle.domain
+package com.c207.drive.vehicle.domain
 
 /**
  * Freshness/TTL policy for vehicle signals.

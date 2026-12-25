@@ -1,4 +1,4 @@
-﻿package com.c207.drive.windowing
+package com.c207.drive.windowing
 
 internal object VirtualDisplayZoneHostReflection {
     fun resolveTaskApi(

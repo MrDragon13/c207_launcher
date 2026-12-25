@@ -1,4 +1,4 @@
-﻿package com.c207.drive.settings
+package com.c207.drive.settings
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

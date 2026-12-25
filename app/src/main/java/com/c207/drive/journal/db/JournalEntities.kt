@@ -1,4 +1,4 @@
-﻿package com.c207.drive.journal.db
+package com.c207.drive.journal.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity

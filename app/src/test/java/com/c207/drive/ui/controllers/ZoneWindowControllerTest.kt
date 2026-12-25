@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.controllers
+package com.c207.drive.ui.controllers
 
 import com.c207.drive.core.model.ContentSpec
 import com.c207.drive.core.model.WorkspaceProfile

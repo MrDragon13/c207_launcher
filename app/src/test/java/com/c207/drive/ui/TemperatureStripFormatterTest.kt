@@ -4,13 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TemperatureStripFormatterTest {
-    @Test fun headerAndValuesIncludeGearboxInOrder() {
+    @Test fun headerAndValuesOmitGearbox() {
         // gearbox is intentionally ignored (not confirmed as gearbox)
-        assertEquals("?? / ????? / ?????", TemperatureStripFormatter.header(92, 89, 55, 3f))
-        assertEquals("?? / ?????", TemperatureStripFormatter.header(92, 89, 55, null))
-        assertEquals("????? / ?????", TemperatureStripFormatter.header(null, 89, 55, 3f))
-        assertEquals("?????", TemperatureStripFormatter.header(null, null, null, null))
-        assertEquals(listOf("92?", "89?", "3?"), TemperatureStripFormatter.values(92, 89, 55, 3f))
-        assertEquals(listOf("89?"), TemperatureStripFormatter.values(null, 89, 55, null))
+        assertEquals("ОЖ / МАСЛО / УЛИЦА", TemperatureStripFormatter.header(92, 89, 3f))
+        assertEquals("ОЖ / МАСЛО", TemperatureStripFormatter.header(92, 89, null))
+        assertEquals("МАСЛО / УЛИЦА", TemperatureStripFormatter.header(null, 89, 3f))
+        assertEquals("УЛИЦА", TemperatureStripFormatter.header(null, null, null))
+        assertEquals(listOf("92°", "89°", "3°"), TemperatureStripFormatter.values(92, 89, 3f))
+        assertEquals(listOf("89°"), TemperatureStripFormatter.values(null, 89, null))
     }
 }

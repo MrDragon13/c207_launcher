@@ -1,4 +1,4 @@
-﻿package com.c207.drive.vehicle
+package com.c207.drive.vehicle
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

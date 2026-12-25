@@ -1,4 +1,4 @@
-﻿package com.c207.drive.infra.concurrency
+package com.c207.drive.infra.concurrency
 
 interface UiScheduler : LifecycleBound {
     fun post(action: Runnable)

@@ -267,30 +267,30 @@ class MiniCockpitWidgetView @JvmOverloads constructor(
         val fuelValue = if (state.showFuelLiters) {
             state.fuelLiters?.let { "${it}?" } ?: state.fuelPct?.let { "$it%" } ?: "?"
         } else {
-            state.fuelPct?.let { "$it%" } ?: state.fuelLiters?.let { "${it}?" } ?: "?"
+            state.fuelPct?.let { "$it%" } ?: state.fuelLiters?.let { "${it}л" } ?: "?"
         }
         val fuelFill = ((state.fuelPct ?: 0) / 100f).coerceIn(0f, 1f)
         val metrics = listOf(
             Metric(
-                "??",
-                state.coolantC?.let { "$it?" } ?: "?",
+                "ОЖ",
+                state.coolantC?.let { "$it°" } ?: "?",
                 ((state.coolantC ?: 0) / 120f).coerceIn(0f, 1f),
                 false
             ),
             Metric(
-                "???",
-                state.batteryV?.let { String.format(Locale.US, "%.1f?", it) } ?: "?",
+                "АКБ",
+                state.batteryV?.let { String.format(Locale.US, "%.1fВ", it) } ?: "?",
                 (((state.batteryV ?: 11f) - 10.5f) / 4.5f).coerceIn(0f, 1f),
                 (state.batteryV ?: 14f) < 11.8f
             ),
             Metric(
-                "???",
+                "БАК",
                 fuelValue,
                 fuelFill,
                 (state.fuelPct ?: 100) <= 12
             ),
             Metric(
-                "?????",
+                "ЗАПАС",
                 state.rangeKm?.let { RangeFormatter.label(it, state.rangeEstimated) } ?: "?",
                 ((state.rangeKm ?: 0) / 700f).coerceIn(0f, 1f),
                 (state.rangeKm ?: 999) <= 80

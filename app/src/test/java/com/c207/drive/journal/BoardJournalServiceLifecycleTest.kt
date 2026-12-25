@@ -1,4 +1,4 @@
-﻿package com.c207.drive.journal
+package com.c207.drive.journal
 
 import com.c207.drive.infra.concurrency.LifecycleBound
 import com.c207.drive.journal.db.BoardJournalDatabase

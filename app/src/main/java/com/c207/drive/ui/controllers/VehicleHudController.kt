@@ -207,7 +207,7 @@ internal class VehicleHudController(
             }
         }
         val temps = com.c207.drive.ui.TemperatureStripFormatter.values(
-            status.coolantTempC, status.oilTempC, null, status.outsideTempC
+            status.coolantTempC, status.oilTempC, status.outsideTempC
         )
         val fuelText = fuelLabel(showFuelLiters, status.fuelLiters?.toFloat(), status.fuelPercent?.toFloat()).ifEmpty { null }
         val power = listOfNotNull(status.batteryVoltage?.let { "%.1f?".format(it) }, fuelText, status.rangeKm?.let { RangeFormatter.label(it, status.rangeKmIsEstimate) })
@@ -216,11 +216,11 @@ internal class VehicleHudController(
         v.tvZone3Power.text = power.joinToString("  /  ")
         ((v.tvZone3Temps.parent as LinearLayout).getChildAt(0) as TextView).text =
             com.c207.drive.ui.TemperatureStripFormatter.header(
-                status.coolantTempC, status.oilTempC, null, status.outsideTempC
+                status.coolantTempC, status.oilTempC, status.outsideTempC
             )
         ((v.tvZone3Power.parent as LinearLayout).getChildAt(0) as TextView).text = listOfNotNull(
             "АКБ".takeIf { status.batteryVoltage != null },
-            (if (showFuelLiters) "??? (?)" else "???").takeIf { status.fuelPercent != null || status.fuelLiters != null },
+            (if (showFuelLiters) "БАК (л)" else "БАК").takeIf { status.fuelPercent != null || status.fuelLiters != null },
             "ЗАПАС".takeIf { status.rangeKm != null }
         ).joinToString(" / ")
         configurePair(v.tvZone3Speed, v.tvZone3Rpm, shownSpeed != null, shownRpm != null)

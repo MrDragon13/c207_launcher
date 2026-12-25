@@ -1,4 +1,4 @@
-﻿package com.c207.drive.infra.concurrency
+package com.c207.drive.infra.concurrency
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

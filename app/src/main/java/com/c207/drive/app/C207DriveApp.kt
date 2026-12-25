@@ -1,4 +1,4 @@
-﻿package com.c207.drive.app
+package com.c207.drive.app
 
 import android.app.Application
 import com.c207.drive.journal.BoardJournalOwner

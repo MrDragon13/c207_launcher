@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.controllers
+package com.c207.drive.ui.controllers
 
 import com.c207.drive.infra.concurrency.LifecycleBound
 import com.c207.drive.media.MusicAutostartGateway

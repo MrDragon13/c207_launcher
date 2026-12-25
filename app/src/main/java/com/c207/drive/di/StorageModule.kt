@@ -1,4 +1,4 @@
-﻿package com.c207.drive.di
+package com.c207.drive.di
 
 import android.content.Context
 import com.c207.drive.journal.db.BoardJournalDatabase

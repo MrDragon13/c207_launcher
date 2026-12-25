@@ -1116,7 +1116,7 @@ Expected: FAIL (class missing).
 
 Move from `MainActivity`: `renderVehicleState`, `renderBlinker`, `stopBlinker`, `updateClimateText`, and gear snapshot fields/methods directly tied to HUD (`gearObservationGeneration`, `lastGearSnapshotAt`, `gearSnapshotPending` only if used solely for HUD; if shared, pass callback). Preserve exact text formats and visibility rules, including:
 - fuel toggle based on existing setting (`showFuelLiters` / current field name; default percent);
-- LIM label semantics unchanged (`����� LIM` / `����� TEMPO` as currently rendered);
+- LIM label semantics unchanged (`РЕЖИМ LIM` / `РЕЖИМ TEMPO` as currently rendered);
 - `0x355.b1` remains diagnostics-only (no new HUD label).
 Replace MainActivity calls with `vehicleHudController.render(latestVehicleState, settings)` / `vehicleHudController.renderBlinker(...)`.
 
@@ -3412,7 +3412,7 @@ fun noRawThreadInMainSources() {
 }
 ```
 
-Add analogous assertions for `!!` in critical packages and for mojibake markers (`Р`, `С`, `�`, replacement char) in `src/main/res/values/strings.xml`.
+Add analogous assertions for `!!` in critical packages and for mojibake markers (U+FFFD replacement char) in `src/main/res/values/strings.xml`.
 
 - [ ] **Step 2: Run test to verify it fails (or captures current debt)**
 

@@ -1,4 +1,4 @@
-﻿package com.c207.drive.journal
+package com.c207.drive.journal
 
 import android.content.ContentValues
 import android.database.Cursor

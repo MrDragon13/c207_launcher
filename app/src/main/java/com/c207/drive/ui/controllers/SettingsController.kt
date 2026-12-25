@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.controllers
+package com.c207.drive.ui.controllers
 
 import android.content.Intent
 import android.view.View

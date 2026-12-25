@@ -1,4 +1,4 @@
-﻿package com.c207.drive.system
+package com.c207.drive.system
 
 import android.os.Handler
 import android.os.Looper

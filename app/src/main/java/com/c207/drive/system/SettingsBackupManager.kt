@@ -58,9 +58,9 @@ class SettingsBackupManager @Inject constructor(
     fun importFromFile(target: File, fallback: DriveSettings = DriveSettings()): Result<DriveSettings> = runCatching {
         require(target.exists() && target.isFile) { "Файл не найден: ${target.name}" }
         val size = target.length()
-        require(size in 2..SettingsBackupCodec.MAX_BACKUP_BYTES.toLong()) { "Некорректный размер файла ($size байт)" }
+        require(size in 2..BackupCodec.MAX_BACKUP_BYTES.toLong()) { "Некорректный размер файла ($size байт)" }
         val raw = target.readText(Charsets.UTF_8)
-        SettingsBackupCodec.importStrictFromJson(raw, fallback).getOrThrow()
+        BackupCodec.importStrictFromJson(raw, fallback).getOrThrow()
     }
 
     fun findDownloadedApks(): List<File> {

@@ -1,4 +1,4 @@
-﻿package com.c207.drive.di
+package com.c207.drive.di
 
 import com.c207.drive.system.SysVarAdapter
 import com.c207.drive.system.WifiAdbAdapter

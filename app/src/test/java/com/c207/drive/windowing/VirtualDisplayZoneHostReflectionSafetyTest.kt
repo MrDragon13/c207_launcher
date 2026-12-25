@@ -1,4 +1,4 @@
-﻿package com.c207.drive.windowing
+package com.c207.drive.windowing
 
 import org.junit.Assert.assertNull
 import org.junit.Test

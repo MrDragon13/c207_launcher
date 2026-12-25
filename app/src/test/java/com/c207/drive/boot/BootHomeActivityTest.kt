@@ -1,4 +1,4 @@
-﻿package com.c207.drive.boot
+package com.c207.drive.boot
 
 import android.content.Intent
 import android.content.pm.PackageManager

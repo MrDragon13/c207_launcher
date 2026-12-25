@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.controllers
+package com.c207.drive.ui.controllers
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

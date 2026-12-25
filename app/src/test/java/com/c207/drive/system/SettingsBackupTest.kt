@@ -1,4 +1,4 @@
-﻿package com.c207.drive.system
+package com.c207.drive.system
 
 import com.c207.drive.settings.DriveSettings
 import org.junit.Assert.assertEquals
@@ -71,14 +71,14 @@ class SettingsBackupTest {
         val offFile = File.createTempFile("c207_music_off", ".json").apply { deleteOnExit() }
         val offJson = manager.exportToFile(DriveSettings(musicAutostart = false), offFile)
             .getOrThrow().readText(Charsets.UTF_8)
-        assertFalse(SettingsBackupCodec.importStrictFromJson(offJson).getOrThrow().musicAutostart)
+        assertFalse(BackupCodec.importStrictFromJson(offJson).getOrThrow().musicAutostart)
 
         val onFile = File.createTempFile("c207_music_on", ".json").apply { deleteOnExit() }
         val onJson = manager.exportToFile(DriveSettings(), onFile)
             .getOrThrow().readText(Charsets.UTF_8)
         assertTrue(onJson.contains("\"musicAutostart\":true"))
         assertTrue(
-            SettingsBackupCodec.importStrictFromJson(onJson.replace("\"musicAutostart\":true", "\"musicAutostart\":\"yes\""))
+            BackupCodec.importStrictFromJson(onJson.replace("\"musicAutostart\":true", "\"musicAutostart\":\"yes\""))
                 .isFailure
         )
     }
@@ -88,16 +88,16 @@ class SettingsBackupTest {
         val offFile = File.createTempFile("c207_window_off", ".json").apply { deleteOnExit() }
         val offJson = manager.exportToFile(DriveSettings(windowSmartLogic = false), offFile)
             .getOrThrow().readText(Charsets.UTF_8)
-        assertFalse(SettingsBackupCodec.importStrictFromJson(offJson).getOrThrow().windowSmartLogic)
+        assertFalse(BackupCodec.importStrictFromJson(offJson).getOrThrow().windowSmartLogic)
         val onJson = manager.exportToFile(DriveSettings(), File.createTempFile("c207_window_on", ".json").apply { deleteOnExit() })
             .getOrThrow().readText(Charsets.UTF_8)
         assertTrue(onJson.contains("\"windowSmartLogic\":true"))
         assertTrue(
-            SettingsBackupCodec.importStrictFromJson(onJson.replace("\"windowSmartLogic\":true", "\"windowSmartLogic\":\"yes\""))
+            BackupCodec.importStrictFromJson(onJson.replace("\"windowSmartLogic\":true", "\"windowSmartLogic\":\"yes\""))
                 .isFailure
         )
         // Old backups without the key fall back to the default (smart on).
-        assertTrue(SettingsBackupCodec.importStrictFromJson(onJson.replace("\"windowSmartLogic\":true,", "")).getOrThrow().windowSmartLogic)
+        assertTrue(BackupCodec.importStrictFromJson(onJson.replace("\"windowSmartLogic\":true,", "")).getOrThrow().windowSmartLogic)
     }
 
     @Test
@@ -106,27 +106,27 @@ class SettingsBackupTest {
         val onJson = manager.exportToFile(DriveSettings(debugHttpEnabled = true), onFile)
             .getOrThrow().readText(Charsets.UTF_8)
         assertTrue(onJson.contains("\"debugHttpEnabled\":true"))
-        assertTrue(SettingsBackupCodec.importStrictFromJson(onJson).getOrThrow().debugHttpEnabled)
+        assertTrue(BackupCodec.importStrictFromJson(onJson).getOrThrow().debugHttpEnabled)
 
         val offFile = File.createTempFile("c207_debug_off", ".json").apply { deleteOnExit() }
         val offJson = manager.exportToFile(DriveSettings(debugHttpEnabled = false), offFile)
             .getOrThrow().readText(Charsets.UTF_8)
-        assertFalse(SettingsBackupCodec.importStrictFromJson(offJson).getOrThrow().debugHttpEnabled)
+        assertFalse(BackupCodec.importStrictFromJson(offJson).getOrThrow().debugHttpEnabled)
 
         assertTrue(
-            SettingsBackupCodec.importStrictFromJson(onJson.replace("\"debugHttpEnabled\":true", "\"debugHttpEnabled\":\"yes\""))
+            BackupCodec.importStrictFromJson(onJson.replace("\"debugHttpEnabled\":true", "\"debugHttpEnabled\":\"yes\""))
                 .isFailure
         )
         // Old backups without the key fall back to default (off).
-        assertFalse(SettingsBackupCodec.importStrictFromJson(onJson.replace(",\"debugHttpEnabled\":true", "")).getOrThrow().debugHttpEnabled)
+        assertFalse(BackupCodec.importStrictFromJson(onJson.replace(",\"debugHttpEnabled\":true", "")).getOrThrow().debugHttpEnabled)
     }
 
     @Test
     fun `a missing windowSmartLogic key uses the supplied fallback, not the default`() {
         val json = """{"schemaVersion":4,"vdDpi":300}"""
-        val parsed = SettingsBackupCodec.importStrictFromJson(json, DriveSettings(windowSmartLogic = false)).getOrThrow()
+        val parsed = BackupCodec.importStrictFromJson(json, DriveSettings(windowSmartLogic = false)).getOrThrow()
         assertFalse(parsed.windowSmartLogic)
-        val withTrue = SettingsBackupCodec.importStrictFromJson(
+        val withTrue = BackupCodec.importStrictFromJson(
             json.replace("\"vdDpi\":300", "\"vdDpi\":300,\"windowSmartLogic\":true"),
             DriveSettings(windowSmartLogic = false)
         ).getOrThrow()
@@ -135,32 +135,32 @@ class SettingsBackupTest {
 
     @Test
     fun strictImportRejectsInvalidTypesEnumsSchemaOnlyAndOutOfRangePercent() {
-        assertTrue(SettingsBackupCodec.importStrictFromJson("{}").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":99,"vdDpi":300}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":"240"}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("{}").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":99,"vdDpi":300}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":"240"}""").isFailure)
         // Legacy key from pre-VD-only builds is accepted and ignored.
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"FREEFORM","vdDpi":240}""").isSuccess)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"bad","vdDpi":240}""").isSuccess)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"wifiAdbAutoStart":"true"}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300,"vdDpi":240}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":49}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":81}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":180}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"defaultNavPackage":"bad pkg!"}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"activeProfileId":"unknown_scene"}""").isFailure)
-        assertTrue(SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"scene.city_70_30.nav":"ru.yandex.yandexnavi","scene.city_70_30.order":"nav,bad"}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"FREEFORM","vdDpi":240}""").isSuccess)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"windowHostMode":"bad","vdDpi":240}""").isSuccess)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"wifiAdbAutoStart":"true"}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":300,"vdDpi":240}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":49}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":81}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"vdDpi":180}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"defaultNavPackage":"bad pkg!"}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"activeProfileId":"unknown_scene"}""").isFailure)
+        assertTrue(BackupCodec.importStrictFromJson("""{"schemaVersion":4,"scene.city_70_30.nav":"ru.yandex.yandexnavi","scene.city_70_30.order":"nav,bad"}""").isFailure)
 
         // Exact inclusive bounds 50 and 80 must succeed.
-        assertEquals(50, SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":50}""").getOrThrow().customPrimaryPercent)
-        assertEquals(80, SettingsBackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":80}""").getOrThrow().customPrimaryPercent)
+        assertEquals(50, BackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":50}""").getOrThrow().customPrimaryPercent)
+        assertEquals(80, BackupCodec.importStrictFromJson("""{"schemaVersion":4,"customPrimaryPercent":80}""").getOrThrow().customPrimaryPercent)
     }
 
     @Test
     fun importPreservesFuelToggleAndKeepsWifiAdbForcedOff() {
         val json = """{"schemaVersion":4,"clockShowsSpeed":true,"showFuelLiters":true,"wifiAdbAutoStart":true}"""
-        val imported = SettingsBackupCodec.importStrictFromJson(json, DriveSettings()).getOrThrow()
+        val imported = BackupCodec.importStrictFromJson(json, DriveSettings()).getOrThrow()
         assertTrue(imported.showFuelLiters)
         assertFalse(imported.wifiAdbAutoStart)
     }

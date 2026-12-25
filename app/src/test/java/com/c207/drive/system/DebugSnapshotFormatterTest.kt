@@ -1,4 +1,4 @@
-﻿package com.c207.drive.system
+package com.c207.drive.system
 
 import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState

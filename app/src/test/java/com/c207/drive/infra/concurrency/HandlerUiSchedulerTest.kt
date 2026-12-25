@@ -1,4 +1,4 @@
-﻿package com.c207.drive.infra.concurrency
+package com.c207.drive.infra.concurrency
 
 import android.os.Handler
 import android.os.Looper

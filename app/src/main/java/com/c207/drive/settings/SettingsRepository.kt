@@ -1,4 +1,4 @@
-﻿package com.c207.drive.settings
+package com.c207.drive.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore

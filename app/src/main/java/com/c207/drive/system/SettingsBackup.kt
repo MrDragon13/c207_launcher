@@ -1,4 +1,4 @@
-﻿package com.c207.drive.system
+package com.c207.drive.system
 
 import com.c207.drive.core.model.BuiltInProfiles
 import com.c207.drive.core.model.SceneContent
@@ -20,7 +20,7 @@ import com.c207.drive.ui.theme.CockpitTheme
  * - Preserves schema v3 music placement and drive_80_20 migrations.
  * - Security invariant: NEVER enables wifiAdbAutoStart from an imported file.
  */
-object SettingsBackupCodec {
+object BackupCodec {
     const val MAX_BACKUP_BYTES = 64 * 1024
     const val SUPPORTED_SCHEMA_MIN = 1
     const val SUPPORTED_SCHEMA_MAX = 4
