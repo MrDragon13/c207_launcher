@@ -1,34 +1,17 @@
-package com.c207.drive.system
+﻿package com.c207.drive.system
 
-import android.content.Context
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Environment
 import com.c207.drive.core.model.BuiltInProfiles
 import com.c207.drive.core.model.SceneContent
 import com.c207.drive.settings.AccentTheme
 import com.c207.drive.settings.DriveSettings
-import com.c207.drive.settings.DriveSettingsCodec
 import com.c207.drive.settings.SpeedSource
 import com.c207.drive.settings.StartupMode
 import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.ui.theme.CockpitAppearance
 import com.c207.drive.ui.theme.CockpitTheme
-import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
-
-data class ApkVerificationResult(
-    val file: File,
-    val packageName: String,
-    val versionCode: Long,
-    val versionName: String,
-    val certSha256: String
-)
 
 /**
- * Exports and strictly imports DriveSettings JSON in Download/c207_settings_backup.json.
+ * Pure JSON parse/validate/format helpers for settings backup.
  *
  * Guarantees:
  * - Single-pass typed JSON parser (never re-parses with regex or falls back silently).
@@ -36,10 +19,8 @@ data class ApkVerificationResult(
  *   enums, profile IDs, zone orders, package names, and exact bounds (customPrimaryPercent 50..80, vdDpi 240|300).
  * - Preserves schema v3 music placement and drive_80_20 migrations.
  * - Security invariant: NEVER enables wifiAdbAutoStart from an imported file.
- * - Safe atomic export: fsyncs temp file and never overwrites the existing backup if rename/move fails.
  */
-object SettingsBackup {
-    const val FILE_NAME = "c207_settings_backup.json"
+object SettingsBackupCodec {
     const val MAX_BACKUP_BYTES = 64 * 1024
     const val SUPPORTED_SCHEMA_MIN = 1
     const val SUPPORTED_SCHEMA_MAX = 4
@@ -55,74 +36,13 @@ object SettingsBackup {
         data object Null : JsonValue()
     }
 
-    fun backupFile(): File =
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FILE_NAME)
-
-    fun exportToFile(
-        settings: DriveSettings,
-        target: File,
-        atomicMove: (File, File) -> Boolean = ::defaultAtomicReplace
-    ): Result<File> = runCatching {
-        val parent = target.parentFile ?: target.absoluteFile.parentFile
-            ?: error("Не удалось определить каталог для бэкапа")
-        if (!parent.exists() && !parent.mkdirs()) {
-            error("Не удалось создать каталог: ${parent.absolutePath}")
-        }
-        val payload = DriveSettingsCodec.toJson(settings).toByteArray(Charsets.UTF_8)
-        val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
-        try {
-            FileOutputStream(tmp).use { out ->
-                out.write(payload)
-                out.flush()
-                out.fd.sync()
-            }
-            if (!atomicMove(tmp, target)) {
-                error("Не удалось безопасно заменить файл бэкапа — прежняя копия сохранена")
-            }
-        } catch (err: Throwable) {
-            runCatching { tmp.delete() }
-            throw err
-        }
-        target
-    }
-
-    private fun defaultAtomicReplace(tmp: File, target: File): Boolean {
-        if (tmp.renameTo(target)) return true
-        return runCatching {
-            java.nio.file.Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE
-            )
-            true
-        }.getOrElse {
-            runCatching {
-                java.nio.file.Files.move(
-                    tmp.toPath(),
-                    target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-                true
-            }.getOrDefault(false)
-        }
-    }
-
-    fun importFromFile(target: File, fallback: DriveSettings = DriveSettings()): Result<DriveSettings> = runCatching {
-        require(target.exists() && target.isFile) { "Файл не найден: ${target.name}" }
-        val size = target.length()
-        require(size in 2..MAX_BACKUP_BYTES.toLong()) { "Недопустимый размер файла ($size байт)" }
-        val raw = target.readText(Charsets.UTF_8)
-        importStrictFromJson(raw, fallback).getOrThrow()
-    }
-
     fun importStrictFromJson(rawInput: String, fallback: DriveSettings = DriveSettings()): Result<DriveSettings> = runCatching {
         val raw = rawInput.trim()
-        require(raw.length in 2..MAX_BACKUP_BYTES) { "Пустой или слишком большой JSON" }
+        require(raw.length in 2..MAX_BACKUP_BYTES) { "Невалидный или слишком большой JSON" }
         require(raw.startsWith("{") && raw.endsWith("}")) { "Некорректный формат JSON" }
 
         val entries = parseStrictFlatObject(raw)
-        require(entries.isNotEmpty()) { "Резервная копия пуста ({})" }
+        require(entries.isNotEmpty()) { "Пустой объект JSON" }
 
         val schemaVersion = entries["schemaVersion"]?.let { tok ->
             require(tok is JsonValue.IntNum) { "schemaVersion должен быть целым числом" }
@@ -155,7 +75,7 @@ object SettingsBackup {
 
         fun validatePackage(key: String, value: String) {
             if (value.isNotBlank()) {
-                require(PACKAGE_NAME_REGEX.matches(value)) { "Недопустимое имя пакета в $key: $value" }
+                require(PACKAGE_NAME_REGEX.matches(value)) { "Некорректное имя пакета в $key: $value" }
             }
         }
 
@@ -224,7 +144,7 @@ object SettingsBackup {
                 if (expectedProfile != null) {
                     val expectedIds = expectedProfile.zones.map { it.id }.toSet()
                     require(ids.size == expectedIds.size && ids.toSet() == expectedIds) {
-                        "Некорректный порядок зон $orderKey: $orderRaw"
+                        "Некорректный порядок зон для $orderKey: $orderRaw"
                     }
                 }
                 ids
@@ -266,6 +186,7 @@ object SettingsBackup {
         } else fallback.activeZoneApps
 
         val fullMusicLegacy = reqBool("fullMusicInZone") ?: fallback.fullMusicInZone
+        val showFuelLiters = reqBool("showFuelLiters") ?: fallback.showFuelLiters
 
         DriveSettings(
             startupMode = reqEnumName("startupMode", StartupMode.values())?.let(StartupMode::valueOf) ?: fallback.startupMode,
@@ -309,7 +230,8 @@ object SettingsBackup {
             } ?: fallback.artworkTransitionMs,
             showSteeringArtwork = reqBool("showSteeringArtwork") ?: fallback.showSteeringArtwork,
             windowSmartLogic = reqBool("windowSmartLogic") ?: fallback.windowSmartLogic,
-            debugHttpEnabled = reqBool("debugHttpEnabled") ?: fallback.debugHttpEnabled
+            debugHttpEnabled = reqBool("debugHttpEnabled") ?: fallback.debugHttpEnabled,
+            showFuelLiters = showFuelLiters,
         ).also {
             // Still touch explicit wifiAdbAutoStart key so wrong type like "true" is rejected.
             reqBool("wifiAdbAutoStart")
@@ -324,13 +246,13 @@ object SettingsBackup {
             while (i < end && raw[i].isWhitespace()) i++
         }
         fun readQuotedString(): String {
-            require(i < end && raw[i] == '"') { "Ожидалась строка на позиции $i" }
+            require(i < end && raw[i] == '"') { "Ожидалась строка в позиции $i" }
             i++
             val sb = StringBuilder()
             while (i < end) {
                 val ch = raw[i++]
                 if (ch == '\\') {
-                    require(i < end) { "Незавершённое экранирование" }
+                    require(i < end) { "Незавершённая escape-последовательность" }
                     val esc = raw[i++]
                     when (esc) {
                         '"' -> sb.append('"')
@@ -357,7 +279,7 @@ object SettingsBackup {
             val key = readQuotedString()
             require(key !in result) { "Дубликат ключа JSON: $key" }
             skipWs()
-            require(i < end && raw[i] == ':') { "Ожидалось ':' после ключа $key" }
+            require(i < end && raw[i] == ':') { "Ожидался ':' после ключа $key" }
             i++
             skipWs()
             val value: JsonValue = when {
@@ -368,107 +290,22 @@ object SettingsBackup {
                 i < end && (raw[i].isDigit() || raw[i] == '-') -> {
                     val start = i
                     if (raw[i] == '-') i++
-                    require(i < end && raw[i].isDigit()) { "Некорректное число на позиции $start" }
+                    require(i < end && raw[i].isDigit()) { "Некорректное число в позиции $start" }
                     while (i < end && raw[i].isDigit()) i++
                     require(i == end || raw[i] != '.') { "Дробное число не поддерживается для ключа $key" }
                     val num = raw.substring(start, i).toIntOrNull()
                         ?: error("Число вне диапазона Int для ключа $key")
                     JsonValue.IntNum(num)
                 }
-                else -> error("Недопустимое значение JSON для ключа $key на позиции $i")
+                else -> error("Некорректное значение JSON для ключа $key в позиции $i")
             }
             result[key] = value
             skipWs()
             if (i == end) return result
-            require(raw[i] == ',') { "Ожидалась ',' или '}' на позиции $i" }
+            require(raw[i] == ',') { "Ожидалась ',' или '}' в позиции $i" }
             i++
             skipWs()
             require(i < end) { "Висячая запятая в JSON" }
         }
-    }
-
-    fun findDownloadedApks(): List<File> {
-        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return dir.listFiles()
-            ?.filter {
-                it.isFile &&
-                    it.name.endsWith(".apk", ignoreCase = true) &&
-                    (it.name.contains("C207", ignoreCase = true) ||
-                        it.name.contains("E-Coupe", ignoreCase = true) ||
-                        it.name.contains("ECoupe", ignoreCase = true))
-            }
-            ?.sortedByDescending { it.lastModified() }
-            .orEmpty()
-    }
-
-    fun findLatestDownloadedApk(context: Context): File? = findDownloadedApks().firstOrNull()
-
-    /**
-     * Copies [sourceApk] into a private cache file and verifies packageName,
-     * signing certificate SHA-256, and versionCode (must be >= installed).
-     */
-    @Suppress("DEPRECATION")
-    fun verifyCandidateApk(context: Context, sourceApk: File): Result<ApkVerificationResult> = runCatching {
-        require(sourceApk.exists() && sourceApk.isFile) { "APK не найден" }
-        val cacheDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val safeCopy = File(cacheDir, "candidate.apk")
-        sourceApk.inputStream().use { inp -> safeCopy.outputStream().use { out -> inp.copyTo(out) } }
-
-        val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            PackageManager.GET_SIGNATURES
-        }
-        val candidateInfo = pm.getPackageArchiveInfo(safeCopy.absolutePath, flags)
-            ?: error("Не удалось прочитать APK")
-        val ownInfo = pm.getPackageInfo(context.packageName, flags)
-
-        val candidatePkg = candidateInfo.packageName.orEmpty()
-        require(candidatePkg == context.packageName) {
-            "Чужой пакет: $candidatePkg (ожидался ${context.packageName})"
-        }
-
-        val candidateCert = signingCertSha256(candidateInfo)
-            ?: error("У APK отсутствует подпись")
-        val ownCert = signingCertSha256(ownInfo)
-            ?: error("Не удалось прочитать подпись текущего приложения")
-        require(candidateCert.equals(ownCert, ignoreCase = true)) {
-            "Подпись APK не совпадает с текущей установкой"
-        }
-
-        val candidateCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            candidateInfo.longVersionCode
-        } else {
-            candidateInfo.versionCode.toLong()
-        }
-        val ownCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            ownInfo.longVersionCode
-        } else {
-            ownInfo.versionCode.toLong()
-        }
-        require(candidateCode >= ownCode) {
-            "Версия APK ниже установленной ($candidateCode < $ownCode)"
-        }
-
-        ApkVerificationResult(
-            file = safeCopy,
-            packageName = candidatePkg,
-            versionCode = candidateCode,
-            versionName = candidateInfo.versionName ?: candidateCode.toString(),
-            certSha256 = candidateCert
-        )
-    }
-
-    @Suppress("DEPRECATION")
-    private fun signingCertSha256(info: PackageInfo): String? {
-        val sig = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners?.firstOrNull()
-                ?: info.signingInfo?.signingCertificateHistory?.firstOrNull()
-        } else {
-            info.signatures?.firstOrNull()
-        } ?: return null
-        val digest = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
     }
 }
