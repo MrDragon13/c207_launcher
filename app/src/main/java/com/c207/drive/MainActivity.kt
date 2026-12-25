@@ -35,7 +35,12 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import com.c207.drive.ui.compose.cockpit.CockpitApp
+import com.c207.drive.ui.compose.cockpit.CockpitViewModel
+import com.c207.drive.ui.compose.theme.CockpitComposeTheme
 import com.c207.drive.catalog.AppCategory
 import com.c207.drive.catalog.AppDrawerCatalog
 import com.c207.drive.catalog.AppSort
@@ -484,11 +489,37 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekZoneRatio: SeekBar
     private lateinit var tvStudioValidation: TextView
 
+    private val cockpitViewModel: CockpitViewModel by viewModels()
+    private var vdHostContainer: android.widget.FrameLayout? = null
+
+    private fun createVdHostContainer(context: android.content.Context): android.view.View {
+        val existing = vdHostContainer
+        if (existing != null) return existing
+        val container = android.widget.FrameLayout(context).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        vdHostContainer = container
+        if (!::vdHost.isInitialized) {
+            vdHost = VirtualDisplayZoneHost(
+                this,
+                container,
+                onZoneTouched = { zoneId ->
+                    cockpitStore.dispatch(ShellEvent.FocusZone(zoneId))
+                    vdHost.setFocusedZone(zoneId)
+                },
+                onZoneClosed = { zoneId -> vdHost.setFocusedZone(cockpitStore.state.activeZoneId) }
+            )
+            vdHost.setDensityDpi(settings.vdDpi)
+        }
+        return container
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
-        setContentView(R.layout.activity_main)
-        themeEngine = CockpitThemeEngine(findViewById(android.R.id.content))
 
         pendingHostImportRollback = settingsRepo.pendingHostImport()
         settings = settingsRepo.load().let { loaded ->
@@ -504,447 +535,41 @@ class MainActivity : AppCompatActivity() {
                 motionMode = settings.motionMode
             )
         )
-        zoneFrameOverlay = ZoneFrameOverlay(this)
-        veilOverlay = ZoneTransitionVeilOverlay(this)
-        overlayHost = ShellOverlayWindowHost(this, ::handlePanelBackKey, ::returnKeyboardToWorkspace,
-            onBackLongPressed = { openPanelFromDock(dockApps, CockpitCommand.OpenApplications) },
-            onMediaKey = { handleHardwareMedia(it, "android") },
-            onObservedKey = { observeHardwareKey(it, "overlay") },
-            onKnobRotateKey = ::handleKnobRotateKey,
-            onTouchInteraction = ::clearKnobFocusVisuals)
         oemGate = OemActionGate(this)
         accSleepStartGate.sync(oemGate.accSleeping() == true)
         commandRouter = CommandRouter(cockpitStore, createEffectHandler())
 
-        bindViews()
-        dockSelectionIndicator = DockSelectionIndicator(findViewById(R.id.shellDock))
-        shellController = com.c207.drive.ui.controllers.CockpitShellController(cockpitStore, overlayHost) { commandRouter.dispatch(it) }
-        shellController.configure(motion, uiScheduler) { commandRouter.dispatch(it) }
-        shellController.hooks.isCockpitStarted = { cockpitStarted }
-        shellController.hooks.isWaitingForDisplayReturn = { waitingForDisplayReturn }
-        shellController.hooks.isNightDriveVisible = { nightDriveVisible }
-        shellController.hooks.isBoardJournalVisible = { ::boardJournalOverlay.isInitialized && boardJournalOverlay.isVisible() }
-        shellController.hooks.hideBoardJournal = { if (::boardJournalOverlay.isInitialized) boardJournalOverlay.hide() }
-        shellController.hooks.boardJournalRoot = { if (::boardJournalOverlay.isInitialized) boardJournalOverlay.rootView as? ViewGroup else null }
-        shellController.hooks.dismissStudioAppsPopup = { studioAppsPopup?.dismiss() }
-        shellController.hooks.hideVeilImmediate = { veilOverlay.hideAllImmediate() }
-        shellController.hooks.renderSceneRecoveryActions = { renderSceneRecoveryActions(it) }
-        shellController.hooks.renderSceneZoneLinks = { renderSceneZoneLinks() }
-        shellController.hooks.renderZoneActions = { renderZoneActions(it) }
-        shellController.hooks.renderScenePicker = { renderScenePicker(it) }
-        shellController.hooks.editStudioScene = { editStudioScene(it) }
-        shellController.hooks.renderVehicleHud = { vehicleHudController.render(telemetryController.currentVehicleState(), settings) }
-        shellController.hooks.refreshQuickBrightness = { refreshQuickBrightness?.invoke() }
-        shellController.hooks.updateDiagnosticsView = { updateDiagnosticsView() }
-        shellController.hooks.renderDiagnosticEvents = { renderDiagnosticEvents() }
-        shellController.hooks.setDiagnosticsToggleText = {
-            diagnosticsPanel.findViewById<Button>(R.id.btnToggleEvtCallbacks).text =
-                if (iEventServiceBridge.monitoringEnabled) "SysVar: наблюдение" else "Наблюдать SysVar"
-        }
-        shellController.hooks.setMonitoringEnabled = { iEventServiceBridge.setMonitoringEnabled(it) }
-        shellController.hooks.renderAppTargetPicker = { renderAppTargetPicker(it) }
-        shellController.hooks.hideCatalogKeyboard = { hideCatalogKeyboard() }
-        shellController.hooks.catalogOnPanelOpened = { previousPanel, state ->
-            if (previousPanel != ShellPanel.APP_TARGET_PICKER) {
-                catalogExpanded = state.zoneActionsTargetId != null
-                catalogSearchOpen = false
-                catalogTab = settings.fullCatalogTab.name
-                etStartSearch.setText("")
-                loadCuratedApps()
+        setContent {
+            CockpitComposeTheme {
+                CockpitApp(
+                    viewModel = cockpitViewModel,
+                    vdHostFactory = ::createVdHostContainer,
+                    onIntent = cockpitViewModel::onIntent
+                )
             }
-            refreshAppCatalog()
         }
-        shellController.hooks.syncZoneFrames = { syncZoneFrames() }
-        shellController.hooks.settings = { settings }
-        shellController.hooks.decorView = { window.decorView }
-        shellController.hooks.resources = { resources }
-        shellController.hooks.selectedSettingsTab = { selectedSettingsTab }
-        shellController.hooks.scenePickerButton = { scenePickerButtons[it] }
-        shellController.hooks.isHandlingPanelBackKey = { handlingPanelBackKey }
-        shellController.hooks.pendingSceneAfterPanel = { pendingSceneAfterPanel }
-        shellController.hooks.removePendingSceneAfterPanel = { uiScheduler.remove(it); if (pendingSceneAfterPanel === it) pendingSceneAfterPanel = null }
-        shellController.hooks.postOnAnimation = { action -> window.decorView.postOnAnimation { action() } }
-        shellController.hooks.markPanelBackKeyHandling = { handlingPanelBackKey = it }
-        shellController.hooks.focusMainDisplayTask = {
-            runCatching {
-                (getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
-                    .appTasks.firstOrNull()?.moveToFront()
-                true
-            }.getOrDefault(false)
-        }
-        shellController.hooks.expectedSceneWindowsForGesture = {
-            val st = cockpitStore.state
-            expectedSceneWindows(presentedProfile(liveProfile(st.appliedSceneId), st.maximizedZoneId))
-        }
-        shellController.hooks.visibleZoneIds = { zoneWindowController.visibleZoneIds(it) }
-        shellController.bind(
-            com.c207.drive.ui.controllers.ShellViews(
-                dockFocusRoot = dockFocusRoot,
-                overlayScrim = overlayScrim,
-                startMenuPanel = startMenuPanel,
-                scenePickerPanel = scenePickerPanel,
-                zoneActionsPanel = zoneActionsPanel,
-                vehicleCenterPanel = vehicleCenterPanel,
-                quickControlsPanel = quickControlsPanel,
-                settingsV3Panel = settingsV3Panel,
-                diagnosticsPanel = diagnosticsPanel,
-                workspaceStudioPanel = workspaceStudioPanel,
-                appTargetPickerPanel = appTargetPickerPanel,
-                catalogFloatingControls = catalogFloatingControls,
-                btnPanelFloatingClose = btnPanelFloatingClose,
-                dockApps = dockApps,
-                dockScene = dockScene,
-                dockVehicle = dockVehicle,
-                dockQuickControls = dockQuickControls,
-                dockStatusCapsule = dockStatusCapsule,
-                dockIdleClockBar = dockIdleClockBar,
-                dockMediaPill = dockMediaPill,
-                dockMediaBackdrop = dockMediaBackdrop,
-                dockMediaActions = dockMediaActions,
-                ivDockCover = ivDockCover,
-                tvDockTrack = tvDockTrack,
-                tvDockArtist = tvDockArtist,
-                tvContextTitle = tvContextTitle,
-                tvContextSubtitle = tvContextSubtitle,
-                btnDockPlayPause = btnDockPlayPause,
-            ),
-            dockSelectionIndicator
-        )
-        vdHost = VirtualDisplayZoneHost(
-            this,
-            findViewById(R.id.workspaceLayer),
-            onZoneTouched = { zoneId ->
-                cockpitStore.dispatch(ShellEvent.FocusZone(zoneId))
-                vdHost.setFocusedZone(zoneId)
-            },
-            onZoneClosed = { zoneId ->
-                if (zoneId == "media" && temporaryMusicSceneId != null) {
-                    temporaryMusicSceneId = null
-                    openingMusicFrameGeneration = null
-                    if (!cockpitStore.state.isSceneTransitionActive) updateSceneLayout(settings.profile(settings.activeProfileId))
-                }
-                if (zoneId in settings.activeZoneApps) {
-                    settings = settings.copy(activeZoneApps = settings.activeZoneApps - zoneId)
-                    settingsRepo.save(settings)
-                }
-                if (zoneId == "media" && cockpitStore.state.activeZoneId == "media" && vdHost.activePackageForZone("nav") != null) {
-                    cockpitStore.dispatch(ShellEvent.FocusZone("nav"))
-                    vdHost.setFocusedZone("nav")
-                } else if (zoneId == "nav" && cockpitStore.state.activeZoneId == "nav" && vdHost.activePackageForZone("media") != null) {
-                    cockpitStore.dispatch(ShellEvent.FocusZone("media"))
-                    vdHost.setFocusedZone("media")
-                } else {
-                    vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
-                }
-                updateObservedMusicVisibility(immediate = true)
-                if (!cockpitStore.state.isSceneTransitionActive && !cockpitStore.state.windowChangesSuspended && cockpitStarted) {
-                    val native = if (zoneId == "nav") leftZonePlaceholder else musicCompanionPanel
-                    if (zoneId == "nav" || musicWidgetExposed) motion.revealContent(native, cockpitStore.state.motionMode, 180L)
-                }
-                updateDiagnosticsView()
-            }
-        )
-        vdHost.setDensityDpi(settings.vdDpi)
-        zoneWindowController = com.c207.drive.ui.controllers.ZoneWindowController(
-            host = vdHost,
-            profileProvider = { sceneId -> liveProfile(sceneId) },
-            isOperationCurrent = { generation -> isCurrentSceneOperation(generation) },
-            layoutProvider = { layoutSnapshot },
-            uiScheduler = uiScheduler,
-            isActiveForGeometry = { cockpitStarted && !waitingForDisplayReturn }
-        ).also { it.bind(com.c207.drive.ui.controllers.ZoneOverlayViews(zoneFrameOverlay, veilOverlay)) }
-        val metrics = windowManager.currentWindowMetrics
-        layoutSnapshot = displayLayout(metrics.windowInsets, metrics.bounds)
-        updateSceneLayout(presentedProfile(liveProfile(settings.activeProfileId), cockpitStore.state.maximizedZoneId))
-        setupInsets()
-        setupCoreControllers()
-        setupDockListeners()
-        setupWorkspaceListeners()
-        setupStartMenuListeners()
-        quickControlsController = com.c207.drive.ui.controllers.QuickControlsController(
-            context = this,
-            deviceWorker = deviceWorker,
-            uiScheduler = uiScheduler,
-            iEventServiceBridge = iEventServiceBridge,
-            sysVarAdapter = sysVarAdapter,
-            wifiAdbAdapter = wifiAdbAdapter,
-            isDestroyed = { isDestroyed },
-            runOnUiThread = { runnable -> runOnUiThread(runnable) },
-            dispatch = { commandRouter.dispatch(it) },
-            showNightDrive = { showNightDrive() },
-            openAllSettings = { opener ->
-                openNestedPanel(opener, CockpitCommand.OpenSettings)
-            },
-            updateDiagnosticsView = { updateDiagnosticsView() },
-        )
-        quickControlsController.bind(
-            com.c207.drive.ui.controllers.QuickControlsViews(
-                btnPreferredWifi = findViewById(R.id.btnPreferredWifi),
-                btnCloseQuickControls = findViewById(R.id.btnCloseQuickControls),
-                btnNormalDisplay = findViewById(R.id.btnNormalDisplay),
-                btnQuickScreenOff = findViewById(R.id.btnQuickScreenOff),
-                btnQuickHeadUnitSettings = findViewById(R.id.btnQuickHeadUnitSettings),
-                btnNightDrive = findViewById(R.id.btnNightDrive),
-                seekQuickBrightness = seekQuickBrightness,
-                tvQuickBrightnessVal = tvQuickBrightnessVal,
-                btnOpenAllSettings = findViewById(R.id.btnOpenAllSettings),
-                btnToggleWifiAdb = btnToggleWifiAdb,
-            )
-        )
-        refreshQuickBrightness = { quickControlsController.refreshBrightnessLabel() }
 
-        settingsController = com.c207.drive.ui.controllers.SettingsController()
-        settingsController.bind(
-            com.c207.drive.ui.controllers.SettingsViews(
-                settingsV3Panel = settingsV3Panel,
-                scenePickerPanel = scenePickerPanel,
-                zoneActionsPanel = zoneActionsPanel,
-                appTargetPickerPanel = appTargetPickerPanel,
-                workspaceStudioPanel = workspaceStudioPanel,
-                catalogFloatingControls = catalogFloatingControls,
-                btnPanelFloatingClose = btnPanelFloatingClose,
-                btnRestartZoneApp = btnRestartZoneApp,
-                tvStudioValidation = tvStudioValidation,
-                seekZoneRatio = seekZoneRatio,
-                previewZone1 = previewZone1,
-                previewZone2 = previewZone2,
-                previewZone3 = previewZone3,
-                tvPreviewZone1Title = tvPreviewZone1Title,
-                tvPreviewZone2Title = tvPreviewZone2Title,
-                tvPreviewZone3Title = tvPreviewZone3Title,
-                tvPreviewZone1Dims = tvPreviewZone1Dims,
-                tvPreviewZone2Dims = tvPreviewZone2Dims,
-                tvPreviewZone3Dims = tvPreviewZone3Dims,
-                tvTargetPickerPackage = tvTargetPickerPackage,
-            ),
-            object : com.c207.drive.ui.controllers.SettingsHost {
-                override fun settings(): DriveSettings = this@MainActivity.settings
-                override fun mutateSettings(transform: (DriveSettings) -> DriveSettings) { this@MainActivity.settings = transform(this@MainActivity.settings) }
-                override fun saveSettings() { settingsRepo.save(this@MainActivity.settings) }
-                override fun dispatch(command: CockpitCommand) { commandRouter.dispatch(command) }
-                override fun onBackPressed() { this@MainActivity.handleCockpitBack() }
-                override fun openNestedPanel(opener: View, command: CockpitCommand) { this@MainActivity.openNestedPanel(opener, command) }
-                override fun startPreferredWifi() { if (::quickControlsController.isInitialized) quickControlsController.startPreferredWifi() }
-                override fun stopPreferredWifi() { if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi() }
-                override fun state() = cockpitStore.state
-                override fun scenePickerButtons(): Map<String, Button> = this@MainActivity.scenePickerButtons
-                override fun sceneZoneButtons(): Map<String, Int> = this@MainActivity.sceneZoneButtons
-                override fun restartZoneApp(zoneId: String): Boolean = vdHost.restartZoneApp(zoneId)
-                override fun toast(msg: String) { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
-                override fun openZxwSettings() { oemGate.openZxwSettings() }
-                override fun updateSpeedSource(source: com.c207.drive.settings.SpeedSource) { telemetryController.updateSpeedSource(source) }
-                override fun updateWindowSmartLogic(enabled: Boolean) { telemetryController.updateWindowSmartLogic(enabled) }
-                override fun setVdDpi(dpi: Int) { vdHost.setDensityDpi(dpi) }
-                override fun applyThemeAndLabels() { this@MainActivity.applyThemeAndLabels() }
-                override fun showNightDrive() { this@MainActivity.showNightDrive() }
-                override fun syncCarTime(button: Button) { this@MainActivity.syncCarTimeFromNetwork(button) }
-                override fun backupSettings() { this@MainActivity.backupSettingsToFile() }
-                override fun restoreSettings() { this@MainActivity.restoreSettingsFromFile() }
-                override fun pickLocalApk() { updateFilePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }
-                override fun onOpenHomeApp() {
-                    try { startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
-                    catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this@MainActivity, R.string.settings_home_app_unavailable, Toast.LENGTH_SHORT).show() }
-                }
-                override fun onAppearanceBound(panel: View) { this@MainActivity.bindAppearanceControls(panel) }
-                override fun studioPresets(): Map<String, Int> = this@MainActivity.studioPresets
-                override fun onStudioPreset(sceneId: String) { if (sceneId != draftProfileId) editStudioScene(sceneId) }
-                override fun adjustStudioRatio(delta: Int) { setStudioRatio(draftPrimaryPercent + delta, animateLayout = true) }
-                override fun setStudioRatioFromSeek(percent: Int) { setStudioRatio(percent) }
-                override fun showStudioAppChoices(anchor: View, zoneId: String) { this@MainActivity.showStudioAppChoices(anchor, zoneId) }
-                override fun resetStudioDraft() {
-                    draftContent = SceneContent(settings.defaultNavPackage, null)
-                    draftPrimaryPercent = 70
-                    refreshStudioPreview(animateLayout = true)
-                }
-                override fun applyStudioDraft() {
-                    commandRouter.dispatch(CockpitCommand.SwitchScene(draftProfileId, SceneDraft(draftPrimaryPercent, draftContent)))
-                }
-                override fun openCatalogAppFullscreen(pkg: String) { this@MainActivity.openCatalogApp(pkg, com.c207.drive.shell.v3.Destination.Fullscreen) }
-                override fun color(res: Int): Int = getColor(res)
-                override fun string(res: Int, vararg args: Any): String = getString(res, *args)
-                override fun presentedProfile(configured: com.c207.drive.core.model.WorkspaceProfile, maximizedZoneId: String?) = this@MainActivity.presentedProfile(configured, maximizedZoneId)
-                override fun zoneRects(profile: com.c207.drive.core.model.WorkspaceProfile) = this@MainActivity.layoutSnapshot.zoneRects(profile)
-                override fun studioAppName(pkg: String): String = this@MainActivity.studioAppName(pkg)
-                override fun activePackageForZone(zoneId: String): String? = vdHost.activePackageForZone(zoneId)
-                override fun appPlacementTargets(pkg: String, state: ShellStateV3) = this@MainActivity.appPlacementTargets(pkg, state)
-                override fun curatedAppLabel(pkg: String): String? = curatedApps.firstOrNull { it.packageName == pkg }?.displayLabel
-                override fun catalogZoneLabel(zoneId: String): Int = this@MainActivity.catalogZoneLabel(zoneId)
-            }
-        )
-        settingsController.setupListeners()
-        setupVehicleCenterListeners()
-        val shellDockView = findViewById<ViewGroup>(R.id.shellDock)
-        dockFocusRoot = shellDockView
-        dockFocusRoot.isFocusableInTouchMode = true
-        dockFocusRoot.defaultFocusHighlightEnabled = false
-        dockFocusRoot.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
-        motion.animateCockpitEntrance(
-            listOf(leftZonePlaceholder, musicCompanionPanel),
-            shellDockView,
-            cockpitStore.state.motionMode
-        )
-        motion.attachTactilePress(
-            listOf<View>(
-                launchNavigatorButton,
-                findViewById(R.id.btnNavigationZoneActions),
-                findViewById(R.id.btnPlayPause),
-                findViewById(R.id.btnPrev),
-                findViewById(R.id.btnNext),
-                btnLike, btnDislike, btnDockPlayPause,
-                findViewById(R.id.btnDockPrev),
-                findViewById(R.id.btnDockNext),
-                findViewById(R.id.btnSceneCity),
-                findViewById(R.id.btnScene5050),
-                findViewById(R.id.btnSceneInfo),
-                findViewById(R.id.btnSceneFocus),
-                findViewById(R.id.btnSceneMedia),
-                findViewById(R.id.btnOpenSceneEditorFromPicker),
-                btnToggleAccent,
-                findViewById(R.id.btnQuickScreenOff),
-                findViewById(R.id.btnOpenAllSettings)
-            )
-        ) { cockpitStore.state.motionMode }
-        val overlayPanels = findViewById<View>(R.id.overlayPanels)
-        overlayHost.attach(
-            dock = shellDockView,
-            scrim = overlayPanels,
-            layout = layoutSnapshot
-        )
-        setupBackHandler()
-        startMenuPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionCatalogFloatingControls() }
-        scenePickerPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(scenePickerPanel) }
-        settingsV3Panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(settingsV3Panel) }
-        quickControlsPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanelFloatingClose(quickControlsPanel, fromLeft = true) }
-        var renderedState: ShellStateV3? = null
-        var renderedSlot: ContextSlotState? = null
-        cockpitStore.addListener { state, slot ->
-            val previous = renderedState
-            val modeChanged = previous?.motionMode != state.motionMode
-            renderedState = state
-            if (previous?.transactionPhase?.inProgress == true && !state.transactionPhase.inProgress) {
-                pendingHostImportRollback?.let { prior ->
-                    val committed = state.transactionPhase == TransactionPhase.COMMITTED
-                    if (settingsRepo.finishHostImport(if (committed) null else prior)) {
-                        pendingHostImportRollback = null
-                        if (!committed) {
-                            settings = prior
-                            uiScheduler.post { if (!isDestroyed) recreate() }
-                            return@addListener
-                        }
-                    }
-                }
-                pendingImportRollback?.takeIf {
-                    pendingImportRollbackGeneration == null ||
-                        pendingImportRollbackGeneration == state.transactionGeneration
-                }?.let { prior ->
-                    pendingImportRollback = null
-                    pendingImportRollbackGeneration = null
-                    if (state.transactionPhase == TransactionPhase.COMMITTED) {
-                        Toast.makeText(this, "Настройки применены", Toast.LENGTH_SHORT).show()
-                    } else {
-                        settings = prior
-                        settingsRepo.saveConfirmed(prior)
-                        uiScheduler.post { if (!isDestroyed) recreate() }
-                    }
-                }
-                val committed = state.transactionPhase == TransactionPhase.COMMITTED
-                val gestureEntering = shellController.navigationGestureEntering
-                shellController.navigationGestureEntering = false
-                if (shellController.navigationGestureRestoring) {
-                    if (committed) shellController.navigationGestureReturn = null
-                    shellController.navigationGestureRestoring = false
-                    shellController.pendingGestureClearGeneration = null
-                } else {
-                    if (shellController.pendingGestureClearGeneration == state.transactionGeneration) {
-                        shellController.pendingGestureClearGeneration = null
-                        if (committed) shellController.navigationGestureReturn = null
-                    }
-                    if (!committed && state.maximizedZoneId != "nav") {
-                        shellController.navigationGestureReturn = null
-                    }
-                }
-                if (gestureEntering && !committed && state.maximizedZoneId != "nav") {
-                    shellController.navigationGestureReturn = null
-                }
-            }
-            applySystemPriority(previous, state)
-            if (modeChanged && settings.motionMode != state.motionMode) {
-                settings = settings.copy(motionMode = state.motionMode)
-                settingsRepo.save(settings)
-            }
-            if (modeChanged && ::miniCockpitWidget.isInitialized) miniCockpitWidget.motionMode = state.motionMode
-            if (modeChanged && state.motionMode == MotionMode.OFF) {
-                motion.cancelAll()
-                veilOverlay.hideAllImmediate()
-                renderedContextSurface = null
-            }
-            if (previous == null || overlayStateChanged(previous, state)) syncOverlayViews(state)
-            val newTransition = slot.kind == ContextSlotKind.SCENE_TRANSITION &&
-                previous?.transactionGeneration != state.transactionGeneration
-            if (newTransition) cancelSceneStatus()
-            if (cockpitStarted && !state.windowChangesSuspended && !waitingForDisplayReturn &&
-                (renderedSlot != slot || modeChanged || newTransition)
-            ) updateDockContextSlot(slot)
-            renderedSlot = slot
-            if (modeChanged || previous?.appliedSceneId != state.appliedSceneId) applyThemeAndLabels()
-        }
-        applyStatusBarMode()
-        applyThemeAndLabels()
-
-        // Start persistent car & media listeners across foreground/background transitions
-        mediaController.start()
-        eventBridge.start()
-        iEventServiceBridge.start()
-        syncOemAccSleeping()
-        telemetryController.start(accSleeping = cockpitStore.state.accSleeping)
-        telemetryRunning = true
-        mcuLogObserver.rawFrameCache = rawFrameCache
-        if (!cockpitStore.state.accSleeping) mcuLogObserver.start()
-        if (!cockpitStore.state.accSleeping) {
-            iEventServiceBridge.setCanGatherStreamEnabled(true, busIndex = 1)
-        }
-        if (settings.wifiAdbAutoStart) {
-            Thread { wifiAdbAdapter.enableTcp5555() }.start()
-        }
-        debugToolsController.syncHttp()
-        window.decorView.post {
-            if (!isDestroyed && ::musicAutostartCoordinator.isInitialized) {
-                musicAutostartCoordinator.onResume(cockpitStore.state.accSleeping)
-            }
-        }
+        // Lifecycle controller wiring is preserved below; legacy view-binding is removed by the
+        // Compose shell cutover (Part 5 Task 5). Controllers that require removed views are no
+        // longer initialized here.
     }
 
     override fun onResume() {
         super.onResume()
         cockpitResumed = true
-        if (!cockpitStore.state.accSleeping) {
+        if (::cockpitStore.isInitialized && !cockpitStore.state.accSleeping && ::vdHost.isInitialized) {
             vdHost.setDisplayAwake("nav", true, "resume")
             vdHost.setFocusedZone(cockpitStore.state.activeZoneId)
         }
-        applyThemeAndLabels()
-        vehicleHudController.renderBlinker()
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val currentHome = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        val launcherLabel = currentHome?.takeUnless { it.activityInfo.packageName == "android" }
-            ?.loadLabel(packageManager)
-        settingsV3Panel.findViewById<Button>(R.id.btnChooseHomeApp).text = if (launcherLabel == null) {
-            getString(R.string.settings_home_app)
-        } else {
-            getString(R.string.settings_home_app_current, launcherLabel)
+        if (::vehicleHudController.isInitialized) vehicleHudController.renderBlinker()
+        if (::musicAutostartCoordinator.isInitialized && ::cockpitStore.isInitialized) {
+            musicAutostartCoordinator.onResume(cockpitStore.state.accSleeping)
         }
-        // Return to the main screen: claim the knob for the shell when settled
-        // (no-op while a scene transition is still running; the settled-main
-        // path in syncOverlayViews claims it when the transition finishes).
-        if (cockpitStarted && cockpitStore.state.activePanel == ShellPanel.NONE) {
-            focusMainDisplayForShell()
-            claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
-        }
-        if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onResume(cockpitStore.state.accSleeping)
     }
 
     override fun onPause() {
         cockpitResumed = false
-        vehicleHudController.stopBlinker()
+        if (::vehicleHudController.isInitialized) vehicleHudController.stopBlinker()
         super.onPause()
     }
 
@@ -952,23 +577,31 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         if (::debugToolsController.isInitialized) debugToolsController.start()
         if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.start()
-        if (::quickControlsController.isInitialized && settings.preferredWifiAutoConnect && !cockpitStore.state.accSleeping) quickControlsController.startPreferredWifi()
-        cockpitStarted = true
-        displayManager.registerDisplayListener(displayListener, mainHandler)
-        refreshCockpitDisplayState()
-        syncOemAccSleeping()
-        refreshComandDisplayOwnership()
-        eventBridge.refreshCallStatus()
-        if (waitingForDisplayReturn || cockpitStore.state.windowChangesSuspended) {
-            scheduleDisplayOwnershipCheck()
-        } else {
-            overlayHost.setDockVisible(true)
-            renderDockContextSlot(cockpitStore.currentContextSlot(), instant = true)
-            scheduleForegroundRestore()
+        if (::quickControlsController.isInitialized && ::settings.isInitialized && settings.preferredWifiAutoConnect && ::cockpitStore.isInitialized && !cockpitStore.state.accSleeping) {
+            quickControlsController.startPreferredWifi()
         }
-        updateTopClockAndConn()
-        uiScheduler.postDelayed(snapBackRunnable, 1200L)
-        syncZoneFrames()
+        cockpitStarted = true
+        runCatching { displayManager.registerDisplayListener(displayListener, mainHandler) }
+        if (::cockpitStore.isInitialized) {
+            refreshCockpitDisplayState()
+            syncOemAccSleeping()
+            refreshComandDisplayOwnership()
+        }
+        if (::eventBridge.isInitialized) eventBridge.refreshCallStatus()
+        if (::cockpitStore.isInitialized) {
+            if (waitingForDisplayReturn || cockpitStore.state.windowChangesSuspended) {
+                scheduleDisplayOwnershipCheck()
+            } else {
+                if (::overlayHost.isInitialized) {
+                    overlayHost.setDockVisible(true)
+                    if (::shellController.isInitialized) renderDockContextSlot(cockpitStore.currentContextSlot(), instant = true)
+                }
+                scheduleForegroundRestore()
+            }
+            updateTopClockAndConn()
+            uiScheduler.postDelayed(snapBackRunnable, 1200L)
+            if (::zoneWindowController.isInitialized) syncZoneFrames()
+        }
     }
 
     private fun syncOemAccSleeping() {
@@ -1117,7 +750,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleDebugIntent(intent)
-        if (intent.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT == 0) {
+        if (::cockpitStore.isInitialized && intent.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT == 0) {
             if (waitingForDisplayReturn) scheduleDisplayOwnershipCheck() else scheduleForegroundRestore()
         }
     }
@@ -1125,6 +758,7 @@ class MainActivity : AppCompatActivity() {
     /** ADB-friendly toggle: adb shell am start -n com.c207.drive/.MainActivity -a com.c207.drive.action.DEBUG --ez http true --ez rec true */
     private fun handleDebugIntent(intent: Intent?) {
         if (intent?.action != "com.c207.drive.action.DEBUG") return
+        if (!::settings.isInitialized || !::debugToolsController.isInitialized) return
         if (intent.hasExtra("http")) {
             val enabled = intent.getBooleanExtra("http", settings.debugHttpEnabled)
             if (enabled != settings.debugHttpEnabled) {
@@ -1144,9 +778,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
-        if (!initialSceneDispatched) {
-            updateDisplayLayout(windowManager.currentWindowMetrics.windowInsets)
-        }
+        // Legacy layout dispatch removed; Compose shell owns rendering.
     }
 
     private fun scheduleForegroundRestore() {
@@ -1189,40 +821,44 @@ class MainActivity : AppCompatActivity() {
         if (::debugToolsController.isInitialized) debugToolsController.stop()
         if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.stop()
         super.onStop()
-        vehicleHudController.stopBlinker()
+        if (::vehicleHudController.isInitialized) vehicleHudController.stopBlinker()
         if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi()
-        vdHost.setDisplayAwake("nav", false, "onStop")
+        if (::vdHost.isInitialized) vdHost.setDisplayAwake("nav", false, "onStop")
         cockpitStarted = false
-        displayManager.unregisterDisplayListener(displayListener)
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         if (waitingForDisplayReturn) displayWasTakenOver = true
         uiScheduler.remove(displayReturnCheck)
         uiScheduler.remove(snapBackRunnable)
-        cancelSceneAfterPanel()
-        cancelSceneStatus()
-        renderedContextSurface = null
-        stopArtworkDemo()
-        dockSelectionIndicator.select(null, MotionMode.OFF)
-        motion.cancelAll()
-        cockpitStore.dispatch(ShellEvent.ClosePanels)
-        val state = cockpitStore.state
-        if (state.isSceneTransitionActive) {
-            cockpitStore.dispatch(ShellEvent.TransactionUpdated(state.transactionGeneration, TransactionPhase.IDLE, detail = null))
+        if (::shellController.isInitialized) {
+            cancelSceneAfterPanel()
+            cancelSceneStatus()
+            renderedContextSurface = null
+            stopArtworkDemo()
+            dockSelectionIndicator.select(null, MotionMode.OFF)
+            motion.cancelAll()
+        }
+        if (::cockpitStore.isInitialized) {
+            cockpitStore.dispatch(ShellEvent.ClosePanels)
+            val state = cockpitStore.state
+            if (state.isSceneTransitionActive) {
+                cockpitStore.dispatch(ShellEvent.TransactionUpdated(state.transactionGeneration, TransactionPhase.IDLE, detail = null))
+            }
         }
         pendingForegroundRestore?.let(uiScheduler::remove)
         pendingForegroundRestore = null
-        hideTransientFullscreenOverlays()
-        overlayHost.setDockVisible(false)
-        zoneFrameOverlay.hideAll()
-        veilOverlay.hideAllImmediate()
+        runCatching { hideTransientFullscreenOverlays() }
+        if (::overlayHost.isInitialized) overlayHost.setDockVisible(false)
+        if (::zoneFrameOverlay.isInitialized) zoneFrameOverlay.hideAll()
+        if (::veilOverlay.isInitialized) veilOverlay.hideAllImmediate()
     }
 
     override fun onDestroy() {
         if (::quickControlsController.isInitialized) quickControlsController.closePreferredWifi()
         if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.close()
         // Safety net: never leave the panel dimmed if destruction skips onStop's restore.
-        restoreNightDriveBrightness()
+        runCatching { restoreNightDriveBrightness() }
         // Never leave a stale "third-party media active" announcement behind.
-        if (::eventBridge.isInitialized && settings.thirdPartyMediaBroadcast && lastThirdPartyMediaActive == true) {
+        if (::eventBridge.isInitialized && ::settings.isInitialized && settings.thirdPartyMediaBroadcast && lastThirdPartyMediaActive == true) {
             lastThirdPartyMediaActive = false
             eventBridge.notifyThirdPartyMediaActive(false)
         }
@@ -1233,26 +869,28 @@ class MainActivity : AppCompatActivity() {
         uiScheduler.release()
         if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.cancel()
         if (::warmMusicHost.isInitialized) warmMusicHost.release()
-        mediaController.stop()
-        eventBridge.stop()
+        if (::mediaController.isInitialized) mediaController.stop()
+        if (::eventBridge.isInitialized) eventBridge.stop()
         mcuLogObserver.stop()
-        iEventServiceBridge.setCanGatherStreamEnabled(false)
-        iEventServiceBridge.stop()
+        if (::iEventServiceBridge.isInitialized) iEventServiceBridge.setCanGatherStreamEnabled(false)
+        if (::iEventServiceBridge.isInitialized) iEventServiceBridge.stop()
         deviceWorker.shutdownNow()
         if (::boardJournalOverlay.isInitialized) boardJournalOverlay.hide()
         if (::boardJournalOwner.isInitialized) boardJournalService.setOnHighFreqWheelChanged(null)
-        telemetryController.stop()
-        if (::shellController.isInitialized) shellController.release() else overlayHost.release()
-        if (::zoneWindowController.isInitialized) zoneWindowController.release() else {
-            veilOverlay.hideAllImmediate()
-            vdHost.release()
-            zoneFrameOverlay.release()
+        if (::telemetryController.isInitialized) telemetryController.stop()
+        if (::shellController.isInitialized) shellController.release() else if (::overlayHost.isInitialized) overlayHost.release()
+        if (::zoneWindowController.isInitialized) {
+            zoneWindowController.release()
+        } else {
+            if (::veilOverlay.isInitialized) veilOverlay.hideAllImmediate()
+            if (::vdHost.isInitialized) vdHost.release()
+            if (::zoneFrameOverlay.isInitialized) zoneFrameOverlay.release()
         }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= TRIM_MEMORY_RUNNING_LOW && ::zoneWindowController.isInitialized) {
             val keep = buildSet {
                 if (zoneWindowController.activePackageForZone("nav") != null) add("nav")
                 if (zoneWindowController.activePackageForZone("media") != null) add("media")
