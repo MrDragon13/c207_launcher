@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.compose.mvi
+package com.c207.drive.ui.compose.mvi
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

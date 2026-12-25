@@ -1,4 +1,4 @@
-﻿package com.c207.drive.app
+package com.c207.drive.app
 
 import com.c207.drive.MainActivity
 import com.c207.drive.domain.LifecycleBound

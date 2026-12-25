@@ -1,4 +1,4 @@
-﻿# Redesign Final Results
+# Redesign Final Results
 
 **Branch:** `redesign-techdebt`  
 **Date:** 2026-12-25  

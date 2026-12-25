@@ -1,4 +1,4 @@
-﻿# Findings 2026-12-24 (Xentry photos + HU logs)
+# Findings 2026-12-24 (Xentry photos + HU logs)
 
 ## Sources (local)
 - Xentry photos: `D:\GT7\фото 241226\` (14 files, 2026-12-24 01:25:22–01:56:04 by filename; Xentry screen time ~01:26–01:57). Report `xentry_screens_report.md` exists but is mojibake-encoded; numbers salvaged.

@@ -1,4 +1,4 @@
-﻿# Архитектура C207 Drive
+# Архитектура C207 Drive
 
 **Пакет:** `com.c207.drive` · `minSdk/targetSdk/compileSdk = 34` · `versionCode = 2` · `versionName = "5.29"`  
 **Ветка:** `redesign-techdebt` (многомодульный редизайн поверх v5.29)
