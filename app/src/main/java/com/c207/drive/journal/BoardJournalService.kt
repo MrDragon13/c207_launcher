@@ -33,7 +33,14 @@ class BoardJournalService @Inject constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : LifecycleBound {
-    private val scope = CoroutineScope(SupervisorJob() + defaultDispatcher)
+    // Explicitly serialized: Hilt-provided dispatchers may be multi-thread.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val journalDispatcher: CoroutineDispatcher = try {
+        defaultDispatcher.limitedParallelism(1)
+    } catch (_: UnsupportedOperationException) {
+        defaultDispatcher
+    }
+    private val scope = CoroutineScope(SupervisorJob() + journalDispatcher)
     private val initialized = AtomicBoolean(false)
     private val closing = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
@@ -163,6 +170,7 @@ class BoardJournalService @Inject constructor(
 
     override fun start() {
         if (released.get() || closing.get() || !startRequested.compareAndSet(false, true)) return
+        acceptingSamples = true
         submit {
             if (!initialized.compareAndSet(false, true)) return@submit
             repo.seedOwnerHistoryIfEmpty()
@@ -201,7 +209,7 @@ class BoardJournalService @Inject constructor(
     }
 
     override fun stop() {
-        if (released.get() || closing.get()) return
+        if (released.get() || closing.get() || !startRequested.compareAndSet(true, false)) return
         acceptingSamples = false
         sourceGeneration.incrementAndGet()
         periodicJob.getAndSet(null)?.cancel()
