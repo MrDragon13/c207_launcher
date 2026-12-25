@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $paths = @('app/src/main/java','app/src/main/res/values','app/src/test/java','docs/superpowers/specs','docs/superpowers/plans')
 $bad = @()
 foreach ($p in $paths) {
