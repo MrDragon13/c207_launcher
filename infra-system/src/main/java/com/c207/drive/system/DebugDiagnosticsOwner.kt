@@ -3,7 +3,7 @@ package com.c207.drive.system
 import android.os.Handler
 import android.os.Looper
 import com.c207.drive.infra.concurrency.AppScope
-import com.c207.drive.domain.LifecycleBound
+import com.c207.drive.domain.debug.DebugEndpoint
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 open class DebugDiagnosticsOwner(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : LifecycleBound {
+) : DebugEndpoint {
     private val lock = Any()
     private val scope = AppScope(ioDispatcher)
 
@@ -115,6 +115,8 @@ open class DebugDiagnosticsOwner(
             runCatching { rec.append(line) }
         }
     }
+
+    override fun isRunning(): Boolean = server?.isRunning() == true
 
     open fun recorder(): DebugRecorder? = recorder
 

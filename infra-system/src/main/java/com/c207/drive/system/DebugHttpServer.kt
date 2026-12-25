@@ -1,6 +1,6 @@
 package com.c207.drive.system
 
-import com.c207.drive.domain.LifecycleBound
+import com.c207.drive.domain.debug.DebugEndpoint
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
@@ -23,7 +23,7 @@ class DebugHttpServer(
     private val bindHost: String = BIND_HOST,
     private val snapshot: () -> String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : LifecycleBound {
+) : DebugEndpoint {
     companion object {
         const val DEFAULT_PORT: Int = 8765
         const val BIND_HOST: String = "127.0.0.1"
@@ -81,7 +81,7 @@ class DebugHttpServer(
         scopeToCancel?.cancel()
     }
 
-    fun isRunning(): Boolean = running.get()
+    override fun isRunning(): Boolean = running.get()
 
     fun listeningPort(): Int = actualPort
 

@@ -21,6 +21,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import com.c207.drive.domain.windowing.ZoneWindowHost
 
 /**
  * Hosts real Android apps inside rounded SurfaceViews backed by trusted VirtualDisplays.
@@ -32,7 +33,7 @@ class VirtualDisplayZoneHost(
     private val parentContainer: FrameLayout,
     private val onZoneTouched: (zoneId: String) -> Unit,
     private val onZoneClosed: (zoneId: String) -> Unit = {}
-) {
+) : ZoneWindowHost {
     companion object {
         private const val FLAG_PUBLIC = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
         private const val FLAG_OWN_CONTENT_ONLY = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
@@ -432,7 +433,15 @@ class VirtualDisplayZoneHost(
         return results
     }
 
-    fun hideZone(zoneId: String) {
+    override fun showZone(zoneId: String) {
+        zones[zoneId]?.let { holder ->
+            cancelAnimatedClose(holder)
+            holder.container.visibility = View.VISIBLE
+        }
+        updateBorderVisuals()
+    }
+
+    override fun hideZone(zoneId: String) {
         zones[zoneId]?.let { holder ->
             cancelAnimatedClose(holder)
             holder.container.visibility = View.GONE
@@ -825,7 +834,7 @@ class VirtualDisplayZoneHost(
         }
     }
 
-    fun release() {
+    override fun release() {
         for (holder in zones.values) {
             cancelAnimatedClose(holder)
             holder.backPollToken++
