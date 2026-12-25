@@ -21,6 +21,7 @@ class TelemetryController(
     private val context: Context,
     speedSource: SpeedSource,
     private val onVehicleStateChanged: (VehicleState) -> Unit = {},
+    private val boardJournalService: com.c207.drive.journal.BoardJournalService? = null,
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -40,7 +41,6 @@ class TelemetryController(
     )
     private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
     private val tripFuelTracker = com.c207.drive.vehicle.TripFuelTracker(context)
-    var boardJournalService: com.c207.drive.journal.BoardJournalService? = null
     private var lastObservedFuelLiters: Int? = null
     private val fuelFreshness = com.c207.drive.vehicle.SourceFreshness(FUEL_FRESH_MS)
     private var tripSavePending = false

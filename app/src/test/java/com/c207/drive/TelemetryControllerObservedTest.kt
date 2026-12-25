@@ -33,7 +33,7 @@ class TelemetryControllerObservedTest {
             RuntimeEnvironment.getApplication(),
             SpeedSource.AUTO_CAN_GPS,
             {},
-            { now }
+            clockMs = { now }
         )
         assertFalse(controller.isTurnSignalSourceFresh(now))
 
@@ -56,7 +56,7 @@ class TelemetryControllerObservedTest {
             RuntimeEnvironment.getApplication(),
             SpeedSource.AUTO_CAN_GPS,
             {},
-            { now }
+            clockMs = { now }
         )
         assertFalse(controller.onRawCanObserved(mapOf(0x10c to fuel()), now))
         assertFalse(controller.isTurnSignalSourceFresh(now))
@@ -69,7 +69,7 @@ class TelemetryControllerObservedTest {
             RuntimeEnvironment.getApplication(),
             SpeedSource.AUTO_CAN_GPS,
             {},
-            { now }
+            clockMs = { now }
         )
         controller.setAccSleeping(true)
         assertFalse(controller.onRawCanObserved(mapOf(0x045 to driverControls()), now))

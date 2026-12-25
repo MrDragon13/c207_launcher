@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
 
     @javax.inject.Inject lateinit var settingsRepository: com.c207.drive.settings.SettingsRepository
     @javax.inject.Inject lateinit var settingsBackupManager: SettingsBackupManager
+    @javax.inject.Inject lateinit var boardJournalOwner: com.c207.drive.journal.BoardJournalOwner
 
     private inner class SettingsRepoBridge {
         fun load(): com.c207.drive.settings.DriveSettings = kotlinx.coroutines.runBlocking { settingsRepository.load() }
@@ -158,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) verifyAndInstallSelectedApk(uri)
     }
     private val journalBackupPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && ::boardJournalService.isInitialized) {
+        if (uri != null) {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Восстановить бортжурнал?")
                 .setMessage("История из файла заменит текущую. Перед восстановлением будет сохранена резервная копия текущего журнала.")
@@ -190,7 +191,7 @@ class MainActivity : AppCompatActivity() {
             } else false
         },
         onRawCanObservation = { frames, wheelTimestamp ->
-            if (!isDestroyed && ::boardJournalService.isInitialized) {
+            if (!isDestroyed) {
                 val owned = !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream()
                 boardJournalService.setCanStreamOwned(owned)
                 if (owned && ::telemetryController.isInitialized) {
@@ -201,14 +202,14 @@ class MainActivity : AppCompatActivity() {
             }
         },
         onHighRateWheelSpeeds = { ws, ts ->
-            if (!isDestroyed && !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream() && ::boardJournalService.isInitialized) {
+            if (!isDestroyed && !cockpitStore.state.accSleeping && iEventServiceBridge.ownsCan1Stream()) {
                 boardJournalService.onHighRateWheelSpeeds(
                     ws.frontLeftKmh, ws.frontRightKmh, ws.rearLeftKmh, ws.rearRightKmh, ts
                 )
             }
         }
     )
-    private lateinit var boardJournalService: com.c207.drive.journal.BoardJournalService
+    private val boardJournalService: com.c207.drive.journal.BoardJournalService get() = boardJournalOwner.service
     private lateinit var boardJournalOverlay: com.c207.drive.journal.BoardJournalOverlay
     private var telemetryRunning = false
     private var cockpitResumed = false
@@ -976,7 +977,7 @@ class MainActivity : AppCompatActivity() {
             gearObservationGeneration++
             lastGearSnapshotAt = -10000L
             telemetryController.setAccSleeping(state.accSleeping)
-            if (::boardJournalService.isInitialized) boardJournalService.onAccSleeping(state.accSleeping)
+            boardJournalService.onAccSleeping(state.accSleeping)
             if (telemetryRunning && previous != null) {
                 if (state.accSleeping) mcuLogObserver.stop() else mcuLogObserver.start()
                 iEventServiceBridge.setCanGatherStreamEnabled(!state.accSleeping)
@@ -1234,7 +1235,7 @@ class MainActivity : AppCompatActivity() {
         iEventServiceBridge.stop()
         deviceWorker.shutdownNow()
         if (::boardJournalOverlay.isInitialized) boardJournalOverlay.hide()
-        if (::boardJournalService.isInitialized) boardJournalService.shutdown()
+        if (::boardJournalOwner.isInitialized) boardJournalService.setOnHighFreqWheelChanged(null)
         telemetryController.stop()
         if (::shellController.isInitialized) shellController.release() else overlayHost.release()
         if (::zoneWindowController.isInitialized) zoneWindowController.release() else {
@@ -1486,7 +1487,7 @@ class MainActivity : AppCompatActivity() {
             },
             motionMode = { cockpitStore.state.motionMode },
             boardJournalCurrentTripProvider = {
-                if (::boardJournalService.isInitialized) boardJournalService.currentSnapshot().currentTrip else null
+                boardJournalService.currentSnapshot().currentTrip
             },
             onStateObserved = { state ->
                 latestVehicleState = state
@@ -1720,14 +1721,13 @@ class MainActivity : AppCompatActivity() {
         telemetryController = TelemetryController(
             context = this,
             speedSource = settings.speedSource,
-            onVehicleStateChanged = { vs -> vehicleHudController.render(vs, settings) }
+            onVehicleStateChanged = { vs -> vehicleHudController.render(vs, settings) },
+            boardJournalService = boardJournalService
         )
         telemetryController.updateWindowSmartLogic(settings.windowSmartLogic)
-        boardJournalService = com.c207.drive.journal.BoardJournalService(this, onHighFreqWheelChanged = { highFreq ->
+        boardJournalService.setOnHighFreqWheelChanged { highFreq ->
             mcuLogObserver.highRateWheelEnabled = highFreq
-        })
-        telemetryController.boardJournalService = boardJournalService
-        boardJournalService.start()
+        }
         boardJournalOverlay = com.c207.drive.journal.BoardJournalOverlay(
             context = this,
             service = boardJournalService,
