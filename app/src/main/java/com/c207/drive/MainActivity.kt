@@ -23,10 +23,8 @@ import com.c207.drive.vehicle.*
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity(), MainRuntimeHost {
@@ -55,6 +53,7 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     @Volatile override var latestVehicleState: VehicleState = VehicleState()
 
     private val clockHandler = Handler(Looper.getMainLooper())
+    private val settingsBinding by lazy { RuntimeSettings(this, runtime, session, settingsRepository, settingsState) }
     private val session by lazy { RuntimeSession(this, runtime) }
     private lateinit var runtime: MainActivityRuntime
     private val hasRuntime: Boolean get() = ::runtime.isInitialized
@@ -105,39 +104,19 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     }
 
     private fun observeState() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            refreshAppUsageCaches()
-        }
+        lifecycleScope.launch { refreshAppUsageCaches() }
         lifecycleScope.launch {
             quickControlsStateHolder.state.collect { qc ->
                 shellBinder.quickAndSettings.renderQuickControls(qc.brightnessPercent, lastWifiStatus)
             }
         }
-        lifecycleScope.launch {
-            if (!settingsRepository.recoverHostImport()) {
-                android.widget.Toast.makeText(this@MainActivity, "Не удалось восстановить настройки", 1).show()
-                return@launch
-            }
-            settingsRepository.settingsFlow().distinctUntilChanged().collect { loaded ->
-                val refreshApps = !session.settingsReady || currentSettings.showSystemApps != loaded.showSystemApps
-                settingsState.value = loaded
-                if (refreshApps) shellBinder.catalogController.reloadInstalledApps()
-                runtime.telemetryController.updateSpeedSource(loaded.speedSource)
-                runtime.telemetryController.updateWindowSmartLogic(loaded.windowSmartLogic)
-                runtime.vdHostController.vdHost?.setDensityDpi(loaded.vdDpi)
-                runtime.mediaAutostartCoordinator.onSettingChanged()
-                runtime.debugToolsController.syncHttp()
-                shellBinder.applyTheme(loaded.cockpitTheme, loaded.cockpitAppearance, loaded.accentTheme, loaded.motionMode)
-                shellBinder.quickAndSettings.renderSettings(loaded)
-                session.settingsReady = true
-                onPriorityChanged()
-            }
-        }
+        settingsBinding.observe()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (hasRuntime && shellBinder.inputRouter.onTouchEvent(ev)) {
-            MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }.also { super.dispatchTouchEvent(it); it.recycle() }
+            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+            try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
             return true
         }
         return super.dispatchTouchEvent(ev)
@@ -170,19 +149,30 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
         hideSystemBars()
         if (session.settingsReady && !mediaAndPriority.hasPriorityTakeover()) runtime.mediaAutostartCoordinator.onResume(false)
     }
-    override fun onPause() { if (hasRuntime) shellBinder.setResumed(false); super.onPause() }
-    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() }
+    override fun onPause() {
+        if (hasRuntime) shellBinder.setResumed(false)
+        super.onPause()
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
     private fun hideSystemBars() = WindowInsetsControllerCompat(window, window.decorView).apply {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        show(WindowInsetsCompat.Type.statusBars()); hide(WindowInsetsCompat.Type.navigationBars())
+        show(WindowInsetsCompat.Type.statusBars())
+        hide(WindowInsetsCompat.Type.navigationBars())
     }
     override fun onStop() {
-        isStarted = false; clockHandler.removeCallbacks(clockTick)
+        isStarted = false
+        clockHandler.removeCallbacks(clockTick)
         shellBinder.setForeground(false)
         session.stop()
         shellBinder.quickAndSettings.exitNightDrive(false)
         runtime.platformActions.restoreNightDriveBrightness()
-        journalStateHolder.stop(); runtime.vdHostController.stop(); runtimeControllers.forEach { it.stop() }; super.onStop()
+        journalStateHolder.stop()
+        runtime.vdHostController.stop()
+        runtimeControllers.forEach { it.stop() }
+        super.onStop()
     }
     override fun onConfigurationChanged(config: android.content.res.Configuration) {
         super.onConfigurationChanged(config)
@@ -193,38 +183,41 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
         super.onTrimMemory(level)
         if (level < TRIM_MEMORY_RUNNING_LOW || !hasRuntime) return
         runtime.vdHostController.vdHost?.let { vd ->
-            val keep = setOfNotNull("nav".takeIf { vd.activePackageForZone("nav") != null }, "media".takeIf { vd.activePackageForZone("media") != null })
+            val keep = setOf("nav", "media").filterTo(mutableSetOf()) { vd.activePackageForZone(it) != null }
             vd.releaseInactiveZones(keep)
         }
     }
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent); setIntent(intent); handleSceneIntent(intent)
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSceneIntent(intent)
         if (hasRuntime) runtime.debugToolsController.handleDebugIntent(intent)
     }
     override fun onDestroy() {
-        clockHandler.removeCallbacksAndMessages(null); displayManager?.unregisterDisplayListener(displayListener)
-        if (hasRuntime) { runtime.platformActions.restoreNightDriveBrightness(); mediaAndPriority.release() }
-        runtimeControllers.forEach { it.release() }; super.onDestroy()
+        clockHandler.removeCallbacksAndMessages(null)
+        displayManager?.unregisterDisplayListener(displayListener)
+        if (hasRuntime) {
+            runtime.platformActions.restoreNightDriveBrightness()
+            mediaAndPriority.release()
+        }
+        runtimeControllers.forEach { it.release() }
+        super.onDestroy()
     }
 
-    override fun updateSettings(transform: (DriveSettings) -> DriveSettings) {
-        settingsState.value = transform(settingsState.value)
-        val write = settingsRepository.enqueue(transform)
-        lifecycleScope.launch {
-            if (!write.await()) {
-                settingsState.value = settingsRepository.load()
-                shellBinder.applyActiveProfile(currentSettings.activeProfileId, false)
-                android.widget.Toast.makeText(this@MainActivity, "Настройки не сохранены", 1).show()
-            }
-        }
-    }
+    override fun updateSettings(transform: (DriveSettings) -> DriveSettings) = settingsBinding.updateSettings(transform)
     override suspend fun flushSettings() { settingsRepository.flush() }
     override fun onVehicleStateUpdated(state: VehicleState) {
-        latestVehicleState = state; vehicleStateHolder.update(state)
-        if (isStarted && (currentSettings.clockShowsSpeed || shellBinder.quickAndSettings.isNightDriveActive)) runOnUiThread { clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick) }
+        latestVehicleState = state
+        vehicleStateHolder.update(state)
+        if (isStarted && (currentSettings.clockShowsSpeed || shellBinder.quickAndSettings.isNightDriveActive)) {
+            clockTick.refresh()
+        }
     }
     override fun onRecordRecentApp(pkg: String) {
-        lifecycleScope.launch(Dispatchers.IO) { settingsRepository.recordRecentApp(pkg); refreshAppUsageCaches() }
+        lifecycleScope.launch {
+            settingsRepository.recordRecentApp(pkg)
+            refreshAppUsageCaches()
+        }
     }
     override fun onWifiStatusChanged(status: String) { lastWifiStatus = status }
     override fun onSeedAccSleeping(sleeping: Boolean) { isAccSleeping = sleeping }
@@ -244,30 +237,25 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     }
     override fun onToggleClockSpeed() {
         updateSettings { it.copy(clockShowsSpeed = !it.clockShowsSpeed) }
-        clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick)
+        clockTick.refresh()
     }
     override fun onRequestUpdateApkPicker() = updateFilePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
     override fun onRequestJournalBackupPicker() = journalBackupPicker.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
-    override fun onTransactionalSettingsImport(loaded: DriveSettings, done: (Boolean) -> Unit) {
-        lifecycleScope.launch {
-            val candidate = loaded.copy(wifiAdbAutoStart = false, debugHttpEnabled = currentSettings.debugHttpEnabled)
-            val ok = settingsRepository.importWithPlacement(candidate) {
-                shellBinder.previewImport(candidate)
-            }
-            if (!ok && isStarted && !mediaAndPriority.hasPriorityTakeover() && !runtime.vdHostController.inTransition) {
-                shellBinder.applyActiveProfile(currentSettings.activeProfileId, false)
-            }
-            done(ok)
-        }
-    }
+    override fun onTransactionalSettingsImport(loaded: DriveSettings, done: (Boolean) -> Unit) =
+        settingsBinding.importSettings(loaded, done)
     override fun onAccSleepChanged(sleeping: Boolean) = session.onAccSleepChanged(sleeping)
     override fun onPriorityChanged() { if (hasRuntime) session.reconcile() }
     override fun onFactoryFrame(bytes: ByteArray) {
         val kind = if (FactoryClimate.decode(bytes) != null) "AIR" else "MCU"
-        runtime.iEventServiceBridge.recordExternal(RawEventRecord(kind, 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, SystemClock.elapsedRealtime()))
+        runtime.iEventServiceBridge.recordExternal(
+            RawEventRecord(kind, 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, SystemClock.elapsedRealtime())
+        )
         runtime.telemetryController.updateCanState(CanReading.Raw(bytes))
     }
-    private suspend fun refreshAppUsageCaches() { recentAppsCache = settingsRepository.recentApps(); useCountsCache = settingsRepository.appUseCounts() }
+    private suspend fun refreshAppUsageCaches() {
+        recentAppsCache = settingsRepository.recentApps()
+        useCountsCache = settingsRepository.appUseCounts()
+    }
     private fun handleSceneIntent(intent: Intent?) {
         val id = intent?.getStringExtra("switch_profile") ?: return
         intent.removeExtra("switch_profile")

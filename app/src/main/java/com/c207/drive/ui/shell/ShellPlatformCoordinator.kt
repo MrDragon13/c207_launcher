@@ -65,7 +65,7 @@ internal class ShellPlatformCoordinator(
 
     fun expandSystemShade() {
         runCatching {
-            activity.getSystemService("statusbar")?.let {
+            activity.getSystemService(Class.forName("android.app.StatusBarManager"))?.let {
                 it.javaClass.getMethod("expandNotificationsPanel").invoke(it)
             }
         }
@@ -73,7 +73,7 @@ internal class ShellPlatformCoordinator(
 
     fun expandSystemRecents() {
         val viaStatusBar = runCatching {
-            val sbm = activity.getSystemService("statusbar") ?: return@runCatching false
+            val sbm = activity.getSystemService(Class.forName("android.app.StatusBarManager")) ?: return@runCatching false
             val cls = Class.forName("android.app.StatusBarManager")
             cls.getMethod("expandRecentsPanel").invoke(sbm)
             true

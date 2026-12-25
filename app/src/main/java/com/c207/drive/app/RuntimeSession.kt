@@ -19,18 +19,21 @@ internal class RuntimeSession(
         wifiRunning = false
     }
 
-    fun onAccSleepChanged(sleeping: Boolean) = with(host) { with(runtime) {
-        if (isAccSleeping == sleeping) return
+    fun onAccSleepChanged(sleeping: Boolean) = with(runtime) {
+        if (host.isAccSleeping == sleeping) return
         val sleepStarted = accSleepSessionGate.onOemAccSleepState(sleeping)
-        isAccSleeping = sleeping
+        host.isAccSleeping = sleeping
         mediaAndPriority.accSleeping = sleeping
         runtime.gearSnapshot.invalidate()
         iEventServiceBridge.setCanGatherStreamEnabled(!sleeping, busIndex = 1)
-        if (sleeping) { mcuLogObserver.stop(); rawFrameCache.reset() }
-        telemetryController.setAccSleeping(sleeping)
-        boardJournalService.onAccSleeping(sleeping)
         if (sleeping) {
-            boardJournalService.setCanStreamOwned(false)
+            mcuLogObserver.stop()
+            host.rawFrameCache.reset()
+        }
+        telemetryController.setAccSleeping(sleeping)
+        host.boardJournalService.onAccSleeping(sleeping)
+        if (sleeping) {
+            host.boardJournalService.setCanStreamOwned(false)
             if (sleepStarted) {
                 mediaAutostartCoordinator.onAccSleepStarted()
                 mediaSessionController.pauseForSuspend()
@@ -39,33 +42,34 @@ internal class RuntimeSession(
             mcuLogObserver.start()
             runtime.gearSnapshot.refresh()
             eventCenterBridge.refreshCallStatus()
-            if (isStarted && !mediaAndPriority.hasPriorityTakeover()) mediaAutostartCoordinator.onAccWake()
+            if (host.isStarted && settingsReady && !mediaAndPriority.hasPriorityTakeover()) {
+                mediaAutostartCoordinator.onAccWake()
+            }
         }
         host.onPriorityChanged()
-    } }
+    }
 
-    fun reconcile() = with(host) { with(runtime) {
+    fun reconcile(): Unit = with(runtime) {
         val blocked = mediaAndPriority.hasPriorityTakeover()
         if (blocked) {
-            sceneGate.defer((!isAccSleeping || currentSettings.autoRestoreAfterAcc) &&
-                (!mediaAndPriority.oemCameraActive || currentSettings.autoRestoreAfter360))
+            sceneGate.defer((!host.isAccSleeping || host.currentSettings.autoRestoreAfterAcc) &&
+                (!mediaAndPriority.oemCameraActive || host.currentSettings.autoRestoreAfter360))
             shellBinder.quickAndSettings.exitNightDrive(false)
             iEventServiceBridge.setMonitoringEnabled(false)
             vdHostController.stop()
         }
         shellBinder.setSuspended(blocked)
-        val wifi = isStarted && settingsReady && !isAccSleeping && currentSettings.preferredWifiAutoConnect
+        val wifi = host.isStarted && settingsReady && !host.isAccSleeping && host.currentSettings.preferredWifiAutoConnect
         if (wifi != wifiRunning) {
             wifiRunning = wifi
             if (wifi) preferredWifiController.start() else preferredWifiController.stop()
         }
-        val autoAdb = isStarted && settingsReady && !isAccSleeping && currentSettings.wifiAdbAutoStart
-        if (autoAdb && !adbRequested) scope.launch(Dispatchers.IO) {
-            if (!wifiAdbAdapter.isTcpEnabled()) wifiAdbAdapter.enableTcp5555()
+        val autoAdb = host.isStarted && settingsReady && !host.isAccSleeping && host.currentSettings.wifiAdbAutoStart
+        if (autoAdb && !adbRequested) host.scope.launch(Dispatchers.IO) {
+            if (!host.wifiAdbAdapter.isTcpEnabled()) host.wifiAdbAdapter.enableTcp5555()
         }
         adbRequested = autoAdb
-        sceneGate.take(currentSettings.takeIf { settingsReady }, isStarted, blocked, vdHostController.activeProfileId)
+        sceneGate.take(host.currentSettings.takeIf { settingsReady }, host.isStarted, blocked, vdHostController.activeProfileId)
             ?.let { shellBinder.applyActiveProfile(it.id, it.persist) }
-        Unit
-    } }
+    }
 }

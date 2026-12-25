@@ -19,6 +19,11 @@ internal class CockpitClock(
 ) : Runnable {
     private val format = SimpleDateFormat("HH:mm", Locale.US)
     private var badgeAt = 0L
+    fun refresh() {
+        handler.removeCallbacks(this)
+        if (started()) handler.post(this)
+    }
+
     override fun run() {
         if (!started()) return
         val time = format.format(Date())
