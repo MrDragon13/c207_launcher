@@ -47,18 +47,27 @@ class VdHostController(
 
     fun applyDefaultSceneIfPossible(host: VirtualDisplayZoneHost? = vdHost) {
         val hst = host ?: return
+        val settings = settingsProvider()
+        val profile = BuiltInProfiles.byId(settings.activeProfileId)
         val metrics = context.resources.displayMetrics
         val w = metrics.widthPixels.coerceAtLeast(1)
         val h = metrics.heightPixels.coerceAtLeast(1)
-        val leftW = (w * 0.7f).toInt().coerceIn(1, (w - 1).coerceAtLeast(1))
-        val settings = settingsProvider()
-        val nav = settings.defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }
-        val media = settings.preferredMediaPackage?.takeIf { it.isNotBlank() } ?: "com.yandex.music"
-        val expected = linkedMapOf(
-            "nav" to (nav to Rect(0, 0, leftW, h)),
-            "media" to (media to Rect(leftW, 0, w, h))
-        )
-        runCatching { hst.applyZones(expected) }
+        val expected = linkedMapOf<String, Pair<String, Rect>>()
+        val zones = profile.zones
+        if (zones.size >= 2) {
+            val leftZone = zones[0]
+            val rightZone = zones[1]
+            val leftW = (w * (leftZone.fractionPercent / 100f)).toInt().coerceIn(1, (w - 1).coerceAtLeast(1))
+            val nav = settings.defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }
+            val media = settings.preferredMediaPackage?.takeIf { it.isNotBlank() } ?: "com.yandex.music"
+            expected[leftZone.id] = nav to Rect(0, 0, leftW, h)
+            expected[rightZone.id] = media to Rect(leftW, 0, w, h)
+        } else if (zones.size == 1) {
+            val z = zones[0]
+            val nav = settings.defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }
+            expected[z.id] = nav to Rect(0, 0, w, h)
+        }
+        if (expected.isNotEmpty()) runCatching { hst.applyZones(expected) }
     }
 
     fun release() {
