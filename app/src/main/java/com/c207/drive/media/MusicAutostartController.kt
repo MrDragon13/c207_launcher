@@ -10,6 +10,17 @@ internal interface MusicSessionPort {
     fun requestBackgroundPlay()
 }
 
+/** Small seam for coordinator/UI wiring and tests. */
+internal interface MusicAutostartGateway {
+    fun onLauncherReady()
+    fun onAccSleepStarted()
+    fun onUserPaused()
+    fun onPlaybackStarted()
+    fun onSettingChanged()
+    fun cancel()
+    fun diagnosticsSummary(): String
+}
+
 /** Hidden warm-display host used to launch the target app off-screen. */
 internal interface WarmMusicPort {
     fun ensureLaunched(packageName: String): Boolean
@@ -45,7 +56,7 @@ internal class MusicAutostartController(
     private val sessionWaitMs: Long = 15_000L,
     private val playWaitMs: Long = 12_000L,
     private val log: (String) -> Unit = {}
-) {
+) : MusicAutostartGateway {
     private var attemptInFlightOrDone = false
     private var startScheduled = false
     private var inFlight = false
@@ -55,7 +66,7 @@ internal class MusicAutostartController(
     private var pendingKind = PENDING_NONE
     private var lastOutcome = "idle"
 
-    fun onLauncherReady() {
+    override fun onLauncherReady() {
         if (attemptInFlightOrDone || startScheduled) return
         startScheduled = true
         scheduleNext(startDelayMs, PENDING_START) {
@@ -64,7 +75,7 @@ internal class MusicAutostartController(
         }
     }
 
-    fun onAccSleepStarted() {
+    override fun onAccSleepStarted() {
         policy.onAccSleepStarted()
         scheduler.cancelAll()
         startScheduled = false
@@ -79,7 +90,7 @@ internal class MusicAutostartController(
         log("acc_sleep")
     }
 
-    fun onUserPaused() {
+    override fun onUserPaused() {
         policy.onUserPaused()
         scheduler.cancelAll()
         startScheduled = false
@@ -94,11 +105,11 @@ internal class MusicAutostartController(
         log("user_paused")
     }
 
-    fun onPlaybackStarted() {
+    override fun onPlaybackStarted() {
         policy.onPlaybackStarted()
     }
 
-    fun onSettingChanged() {
+    override fun onSettingChanged() {
         if (settingsEnabled()) return
         scheduler.cancelAll()
         startScheduled = false
@@ -111,7 +122,7 @@ internal class MusicAutostartController(
         log("disabled")
     }
 
-    fun cancel() {
+    override fun cancel() {
         scheduler.cancelAll()
         startScheduled = false
         inFlight = false
@@ -120,7 +131,7 @@ internal class MusicAutostartController(
         log("cancelled")
     }
 
-    fun diagnosticsSummary(): String {
+    override fun diagnosticsSummary(): String {
         val snap = policy.snapshot()
         val attempt = when {
             inFlight -> "in_flight"

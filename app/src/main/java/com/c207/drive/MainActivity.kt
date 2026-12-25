@@ -138,7 +138,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var warmMusicHost: WarmMusicDisplayHost
-    private lateinit var musicAutostart: MusicAutostartController
+    private lateinit var musicAutostartCoordinator: com.c207.drive.ui.controllers.MediaAutostartCoordinator
     private lateinit var eventBridge: EventCenterBridge
     private val accSleepStartGate = AccSleepSessionGate()
     private val updateFilePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -889,7 +889,11 @@ class MainActivity : AppCompatActivity() {
             Thread { WifiAdbController.enableTcp5555() }.start()
         }
         debugToolsController.syncHttp()
-        window.decorView.post { if (!isDestroyed && ::musicAutostart.isInitialized) musicAutostart.onLauncherReady() }
+        window.decorView.post {
+            if (!isDestroyed && ::musicAutostartCoordinator.isInitialized) {
+                musicAutostartCoordinator.onResume(cockpitStore.state.accSleeping)
+            }
+        }
     }
 
     override fun onResume() {
@@ -917,7 +921,7 @@ class MainActivity : AppCompatActivity() {
             focusMainDisplayForShell()
             claimDockKeyboard(panelOpener ?: dockVehicle, fromTouch = true)
         }
-        if (::musicAutostart.isInitialized) musicAutostart.onLauncherReady()
+        if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onResume(cockpitStore.state.accSleeping)
     }
 
     override fun onPause() {
@@ -929,6 +933,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (::debugToolsController.isInitialized) debugToolsController.start()
+        if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.start()
         if (::quickControlsController.isInitialized && settings.preferredWifiAutoConnect && !cockpitStore.state.accSleeping) quickControlsController.startPreferredWifi()
         cockpitStarted = true
         displayManager.registerDisplayListener(displayListener, mainHandler)
@@ -966,8 +971,8 @@ class MainActivity : AppCompatActivity() {
             }
             // Sleep starts are recorded only by AccSleepSessionGate from observed OEM
             // broadcasts, not from startup state reconciliation.
-            if (::musicAutostart.isInitialized && !state.accSleeping) {
-                musicAutostart.onLauncherReady()
+            if (::musicAutostartCoordinator.isInitialized && !state.accSleeping) {
+                musicAutostartCoordinator.onAccWake()
             }
         }
         val wasSuspended = previous?.windowChangesSuspended == true
@@ -1072,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
         renderDockContextSlot(cockpitStore.currentContextSlot(), instant = true)
         syncZoneFrames()
         if (restoreAfterPriority || !initialSceneDispatched) scheduleForegroundRestore()
-        if (::musicAutostart.isInitialized) musicAutostart.onLauncherReady()
+        if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onLauncherReady()
     }
 
     private fun refreshCockpitDisplayState() {
@@ -1164,6 +1169,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (::debugToolsController.isInitialized) debugToolsController.stop()
+        if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.stop()
         super.onStop()
         vehicleHudController.stopBlinker()
         if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi()
@@ -1206,7 +1212,7 @@ class MainActivity : AppCompatActivity() {
         if (::debugToolsController.isInitialized) debugToolsController.release()
         super.onDestroy()
         uiScheduler.release()
-        if (::musicAutostart.isInitialized) musicAutostart.cancel()
+        if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.cancel()
         if (::warmMusicHost.isInitialized) warmMusicHost.release()
         mediaController.stop()
         eventBridge.stop()
@@ -1259,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
             // EventService.mcuAccOff injects KEYCODE_MEDIA_PAUSE on ACC off; that is a
             // suspend pause, not a user pause, and must not latch manualPause.
             android.util.Log.d("C207MediaKey", "suspend pause during ACC sleep")
-            if (::musicAutostart.isInitialized) musicAutostart.onAccSleepStarted()
+            if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onAccSleepStarted()
             mediaController.pauseForSuspend()
             return true
         }
@@ -1637,65 +1643,68 @@ class MainActivity : AppCompatActivity() {
         mediaController = MediaSessionController(
             this,
             onStateChanged = { state -> renderMedia(state) },
-            onUserPaused = { if (::musicAutostart.isInitialized) musicAutostart.onUserPaused() },
-            onPlaybackStarted = { if (::musicAutostart.isInitialized) musicAutostart.onPlaybackStarted() },
+            onUserPaused = { if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onUserPaused() },
+            onPlaybackStarted = { if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onPlaybackStarted() },
             isPauseExempt = { cockpitStore.state.windowChangesSuspended }
         )
         warmMusicHost = WarmMusicDisplayHost(this)
         val autostartStore = MusicAutostartStore(this)
-        musicAutostart = MusicAutostartController(
-            settingsEnabled = { settings.musicAutostart },
-            canAttempt = {
-                cockpitStarted && !isDestroyed &&
-                    !cockpitStore.state.accSleeping && !cockpitStore.state.windowChangesSuspended &&
-                    !waitingForDisplayReturn
-            },
-            session = object : MusicSessionPort {
-                override fun activePackage(): String? = mediaController.activePackage()
-                override fun isPlayingPackage(packageName: String): Boolean = mediaController.isPlayingPackage(packageName)
-                override fun isListenerGranted(): Boolean = mediaController.isListenerGranted()
-                override fun isPackageInstalled(packageName: String): Boolean = runCatching {
-                    packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-                }.isSuccess
-                override fun play() { mediaController.play() }
-                override fun requestBackgroundPlay() { mediaController.requestBackgroundPlay() }
-            },
-            warm = object : WarmMusicPort {
-                override fun ensureLaunched(packageName: String): Boolean {
-                    vdHost.zoneSurfaceSize("media")?.let { (width, height) ->
-                        warmMusicHost.setTargetSize(width, height, settings.vdDpi)
+        musicAutostartCoordinator = com.c207.drive.ui.controllers.MediaAutostartCoordinator(
+            controller = MusicAutostartController(
+                settingsEnabled = { settings.musicAutostart },
+                canAttempt = {
+                    cockpitStarted && !isDestroyed &&
+                        !cockpitStore.state.accSleeping && !cockpitStore.state.windowChangesSuspended &&
+                        !waitingForDisplayReturn
+                },
+                session = object : MusicSessionPort {
+                    override fun activePackage(): String? = mediaController.activePackage()
+                    override fun isPlayingPackage(packageName: String): Boolean = mediaController.isPlayingPackage(packageName)
+                    override fun isListenerGranted(): Boolean = mediaController.isListenerGranted()
+                    override fun isPackageInstalled(packageName: String): Boolean = runCatching {
+                        packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+                    }.isSuccess
+                    override fun play() { mediaController.play() }
+                    override fun requestBackgroundPlay() { mediaController.requestBackgroundPlay() }
+                },
+                warm = object : WarmMusicPort {
+                    override fun ensureLaunched(packageName: String): Boolean {
+                        vdHost.zoneSurfaceSize("media")?.let { (width, height) ->
+                            warmMusicHost.setTargetSize(width, height, settings.vdDpi)
+                        }
+                        val launched = warmMusicHost.ensureLaunched(packageName)
+                        if (launched) {
+                            uiScheduler.postDelayed({
+                                if (!isDestroyed && activeSceneZonesMayBeAwake()) {
+                                    vdHost.reconcileExpectedZonesAwake("post_warm_launch", true)
+                                }
+                            }, 3200L)
+                        }
+                        return launched
                     }
-                    val launched = warmMusicHost.ensureLaunched(packageName)
-                    if (launched) {
-                        uiScheduler.postDelayed({
-                            if (!isDestroyed && activeSceneZonesMayBeAwake()) {
-                                vdHost.reconcileExpectedZonesAwake("post_warm_launch", true)
-                            }
-                        }, 3200L)
+                    override fun release() { warmMusicHost.release() }
+                },
+                policy = MusicAutostartPolicy(autostartStore, clockMs = System::currentTimeMillis),
+                scheduler = object : AutostartScheduler {
+                    private var pending: Runnable? = null
+                    override fun schedule(delayMs: Long, task: () -> Unit) {
+                        pending?.let { uiScheduler.remove(it) }
+                        val r = Runnable {
+                            pending = null
+                            task()
+                        }
+                        pending = r
+                        uiScheduler.postDelayed(r, delayMs)
                     }
-                    return launched
-                }
-                override fun release() { warmMusicHost.release() }
-            },
-            policy = MusicAutostartPolicy(autostartStore, clockMs = System::currentTimeMillis),
-            scheduler = object : AutostartScheduler {
-                private var pending: Runnable? = null
-                override fun schedule(delayMs: Long, task: () -> Unit) {
-                    pending?.let { uiScheduler.remove(it) }
-                    val r = Runnable {
+                    override fun cancelAll() {
+                        pending?.let { uiScheduler.remove(it) }
                         pending = null
-                        task()
                     }
-                    pending = r
-                    uiScheduler.postDelayed(r, delayMs)
-                }
-                override fun cancelAll() {
-                    pending?.let { uiScheduler.remove(it) }
-                    pending = null
-                }
-            },
-            bootCount = { autostartStore.currentBootCount() },
-            log = { message -> android.util.Log.d("C207AutoStart", message) }
+                },
+                bootCount = { autostartStore.currentBootCount() },
+                log = { message -> android.util.Log.d("C207AutoStart", message) }
+            ),
+            getState = { cockpitStore.state }
         )
         telemetryController = TelemetryController(
             context = this,
@@ -1732,8 +1741,8 @@ class MainActivity : AppCompatActivity() {
             },
             onCanUpdated = ::receiveVehicleReading,
             onAccSleepChanged = { sleeping ->
-                if (accSleepStartGate.onOemAccSleepState(sleeping) && ::musicAutostart.isInitialized) {
-                    musicAutostart.onAccSleepStarted()
+                if (accSleepStartGate.onOemAccSleepState(sleeping) && ::musicAutostartCoordinator.isInitialized) {
+                    musicAutostartCoordinator.onAccSleepStarted()
                 }
                 cockpitStore.dispatch(ShellEvent.AccSleepChanged(sleeping))
             },
@@ -2705,7 +2714,7 @@ class MainActivity : AppCompatActivity() {
         texture.setOnClickListener { saveMusicOptions(settings.copy(musicBackgroundTexture = texture.isChecked)) }
         musicAutostartSwitch.setOnClickListener {
             saveMusicOptions(settings.copy(musicAutostart = musicAutostartSwitch.isChecked))
-            if (::musicAutostart.isInitialized) musicAutostart.onSettingChanged()
+            if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onSettingChanged()
         }
         val artworkSeek = panel.findViewById<SeekBar>(R.id.seekArtworkMotion)
         val artworkValue = panel.findViewById<TextView>(R.id.tvArtworkMotionVal)
@@ -3140,6 +3149,9 @@ class MainActivity : AppCompatActivity() {
         val stable = if (immediate || widgetExposed) musicVisibilityHysteresis.forceImmediate(observed, now)
             else musicVisibilityHysteresis.update(observed, now)
         cockpitStore.dispatch(ShellEvent.MusicVisibilityObserved(stable))
+        if (::musicAutostartCoordinator.isInitialized) {
+            musicAutostartCoordinator.onMusicVisibilityChanged(stable == ObservedVisibility.VISIBLE)
+        }
     }
 
     private fun scenePresentation(profile: WorkspaceProfile, maximizedZoneId: String? = null): ScenePresentation {
@@ -3709,6 +3721,7 @@ class MainActivity : AppCompatActivity() {
                         presentation = scenePresentation(profile, maximizeZone)
                     ))
                     updateObservedMusicVisibility(immediate = true)
+                    if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onSceneApplied(profile.id)
                     updateDiagnosticsView()
                 },
                 onRollback = { recovered ->
@@ -4710,7 +4723,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Scene: ${st.appliedSceneId} (${st.transactionPhase}) | NavZone: $navZoneBounds | Dock: ${layoutSnapshot.topCommandBarBounds()}")
             appendLine("Snapshot: ${layoutSnapshot.widthPx}x${layoutSnapshot.heightPx} insetTop=${layoutSnapshot.effectiveInsetTop} | MusicVis: ${st.musicZoneVisibility}")
             appendLine("Active Media: ${mediaController.activePackage() ?: "none"}")
-            if (::musicAutostart.isInitialized) appendLine("Автозапуск музыки: " + musicAutostart.diagnosticsSummary())
+            if (::musicAutostartCoordinator.isInitialized) appendLine("Автозапуск музыки: " + musicAutostartCoordinator.diagnosticsSummary())
             appendLine("Motion: ${st.motionMode} (manual)")
             appendLine("ACC sleep: ${st.accSleeping} | OEM 360: ${st.oemCameraActive} | Camera request: ${st.cameraLaunchPending} | Call audio: ${st.systemCallActive}")
             appendLine("COMAND display: ${st.comandDisplayActive} | COMAND request: ${st.comandLaunchPending}")
@@ -4772,7 +4785,7 @@ class MainActivity : AppCompatActivity() {
         }
         settings = loaded
         if (::telemetryController.isInitialized) telemetryController.updateWindowSmartLogic(settings.windowSmartLogic)
-        if (::musicAutostart.isInitialized) musicAutostart.onSettingChanged()
+        if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.onSettingChanged()
         vdHost.setDensityDpi(settings.vdDpi)
         cockpitStore.dispatch(ShellEvent.MotionModeChanged(settings.motionMode))
         applyThemeAndLabels()
