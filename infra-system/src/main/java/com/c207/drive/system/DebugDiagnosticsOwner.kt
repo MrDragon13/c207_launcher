@@ -3,7 +3,7 @@ package com.c207.drive.system
 import android.os.Handler
 import android.os.Looper
 import com.c207.drive.infra.concurrency.AppScope
-import com.c207.drive.infra.concurrency.LifecycleBound
+import com.c207.drive.domain.LifecycleBound
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

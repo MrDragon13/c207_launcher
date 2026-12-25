@@ -3,11 +3,43 @@ package com.c207.drive.windowing
 import android.content.ComponentName
 import android.util.Log
 
+interface ReflectionGateway {
+    fun taskManagerService(): Any?
+}
+
+object PlatformReflectionGateway : ReflectionGateway {
+    override fun taskManagerService(): Any? = runCatching {
+        Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
+    }.getOrNull()
+}
+
+class FakeReflectionGateway(private val service: Any?) : ReflectionGateway {
+    override fun taskManagerService(): Any? = service
+}
+
 /**
  * Moves existing root tasks between displays through the hidden ActivityTaskManager service.
  * Requires android.uid.system (UID 1000), matching [VirtualDisplayZoneHost].
  */
-internal object TaskDisplayMover {
+internal class TaskDisplayMover(
+    private val gateway: ReflectionGateway = PlatformReflectionGateway
+) {
+    /**
+     * Simple move by taskId (used by reflection-safety boundary tests).
+     * Returns failure when the task manager service is unavailable.
+     */
+    fun move(taskId: Int, displayId: Int): Result<Boolean> = runCatching {
+        val service = gateway.taskManagerService()
+            ?: return Result.failure(IllegalStateException("ActivityTaskManager service unavailable"))
+        val moveMethod = service.javaClass.getMethod(
+            "moveRootTaskToDisplay",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType
+        )
+        moveMethod.invoke(service, taskId, displayId)
+        true
+    }
+
     /**
      * Moves an existing root task for [packageName] to [targetDisplayId]; when [fromDisplayId] is
      * non-null only tasks currently on that display are considered. Removes stale freeform tasks
@@ -20,8 +52,7 @@ internal object TaskDisplayMover {
         targetDisplayId: Int,
         fromDisplayId: Int? = null
     ): Boolean = runCatching {
-        val atmClass = Class.forName("android.app.ActivityTaskManager")
-        val service = atmClass.getMethod("getService").invoke(null) ?: return@runCatching false
+        val service = gateway.taskManagerService() ?: return@runCatching false
         val getTasks = runCatching {
             service.javaClass.getMethod(
                 "getTasks",
@@ -67,4 +98,15 @@ internal object TaskDisplayMover {
         }
         true
     }.getOrDefault(false)
+
+    companion object {
+        private val default = TaskDisplayMover()
+
+        @Suppress("UNUSED") // preserves object-style call sites
+        fun moveExistingTaskToDisplay(
+            packageName: String,
+            targetDisplayId: Int,
+            fromDisplayId: Int? = null
+        ): Boolean = default.moveExistingTaskToDisplay(packageName, targetDisplayId, fromDisplayId)
+    }
 }

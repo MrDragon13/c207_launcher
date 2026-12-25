@@ -270,7 +270,16 @@ class ZoneFrameOverlay(private val context: Context) {
                 rect.inset(1f, 1f)
                 val accent = trim
                 borderPaint.color = if (accent == null) frame.border
-                    else androidx.core.graphics.ColorUtils.blendARGB(frame.border, accent, 0.16f)
+                    else {
+                        val ratio = 0.16f
+                        val inverse = 1f - ratio
+                        android.graphics.Color.argb(
+                            (android.graphics.Color.alpha(frame.border) * inverse + android.graphics.Color.alpha(accent) * ratio).toInt(),
+                            (android.graphics.Color.red(frame.border) * inverse + android.graphics.Color.red(accent) * ratio).toInt(),
+                            (android.graphics.Color.green(frame.border) * inverse + android.graphics.Color.green(accent) * ratio).toInt(),
+                            (android.graphics.Color.blue(frame.border) * inverse + android.graphics.Color.blue(accent) * ratio).toInt()
+                        )
+                    }
                 canvas.drawRoundRect(rect, frame.radius, frame.radius, borderPaint)
             }
         }

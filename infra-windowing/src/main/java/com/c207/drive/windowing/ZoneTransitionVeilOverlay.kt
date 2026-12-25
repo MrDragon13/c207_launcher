@@ -16,8 +16,6 @@ import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.core.view.drawToBitmap
-import androidx.core.view.doOnAttach
 import com.c207.drive.shell.v3.MotionMode
 
 /**
@@ -96,7 +94,12 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
         onReady: (Boolean) -> Unit
     ): Boolean {
         if (mode == MotionMode.OFF || !widget.isShown || widget.width <= 0 || widget.height <= 0) return false
-        val bitmap = runCatching { widget.drawToBitmap() }.getOrNull() ?: return false
+        val bitmap = runCatching {
+            val b = android.graphics.Bitmap.createBitmap(widget.width, widget.height, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b)
+            widget.draw(c)
+            b
+        }.getOrNull() ?: return false
         val location = IntArray(2)
         widget.getLocationOnScreen(location)
         val bounds = Rect(location[0], location[1], location[0] + bitmap.width, location[1] + bitmap.height)
@@ -115,22 +118,26 @@ class ZoneTransitionVeilOverlay(private val context: Context) {
                 onReady(false)
             }
         }
-        snapshot.doOnAttach {
-            it.viewTreeObserver.registerFrameCommitCallback {
-                handler.post {
-                    if (waitingForFrame && activeVeils[zoneId] === snapshot) {
-                        waitingForFrame = false
-                        handler.removeCallbacks(timeout)
-                        Trace.beginSection("C207.widgetHandoff.frameCommitted")
-                        try {
-                            onReady(true)
-                        } finally {
-                            Trace.endSection()
+        snapshot.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                snapshot.removeOnAttachStateChangeListener(this)
+                snapshot.viewTreeObserver.registerFrameCommitCallback {
+                    handler.post {
+                        if (waitingForFrame && activeVeils[zoneId] === snapshot) {
+                            waitingForFrame = false
+                            handler.removeCallbacks(timeout)
+                            Trace.beginSection("C207.widgetHandoff.frameCommitted")
+                            try {
+                                onReady(true)
+                            } finally {
+                                Trace.endSection()
+                            }
                         }
                     }
                 }
             }
-        }
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
         if (!attachVeil(zoneId, bounds, snapshot, touchable = true)) return false
         handler.postDelayed(timeout, 220L)
         // Safety cap only: the caller dismisses the snapshot as soon as the

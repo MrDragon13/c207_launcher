@@ -1,7 +1,7 @@
 package com.c207.drive.vehicle
 
 import android.util.Log
-import com.c207.drive.infra.concurrency.LifecycleBound
+import com.c207.drive.domain.LifecycleBound
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

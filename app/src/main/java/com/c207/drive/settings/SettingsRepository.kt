@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import com.c207.drive.catalog.AppDrawerCatalog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -50,7 +49,7 @@ class SettingsRepository @Inject constructor(
             val key = SettingsKeys.useCount(packageName)
             prefs[key] = ((prefs[key] ?: 0L) + 1L).coerceAtMost(1_000_000L)
             val current = (prefs[SettingsKeys.RECENT_APPS].orEmpty()).split('|').filter(String::isNotBlank)
-            val next = AppDrawerCatalog.recordRecent(current, packageName)
+            val next = (listOf(packageName) + current).distinct().take(4)
             prefs[SettingsKeys.RECENT_APPS] = next.joinToString("|")
         }
     }

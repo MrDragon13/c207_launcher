@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
-import com.c207.drive.infra.concurrency.LifecycleBound
+import com.c207.drive.domain.LifecycleBound
 import java.util.ArrayDeque
 
 object EventCenterActions {

@@ -7,7 +7,7 @@ package com.c207.drive.vehicle
  * Urgent readings (VIN fragments and blinker edges) are delivered immediately, while every
  * pending reading still reaches [observe] on flush so freshness consumers see repeated values.
  */
-internal class CanFrameCoalescer(
+class CanFrameCoalescer(
     private val deliver: (Map<Int, RawCanC207Decoder.Reading>) -> Boolean,
     private val observe: (Map<Int, RawCanC207Decoder.Reading>, Long?) -> Unit,
     private val schedule: (delayMs: Long, task: () -> Unit) -> Unit,

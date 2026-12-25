@@ -1,6 +1,6 @@
 package com.c207.drive.system
 
-import com.c207.drive.infra.concurrency.LifecycleBound
+import com.c207.drive.domain.LifecycleBound
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader

@@ -16,12 +16,6 @@ enum class ShellPanel {
     APP_TARGET_PICKER
 }
 
-enum class ObservedVisibility {
-    VISIBLE,
-    HIDDEN,
-    UNKNOWN
-}
-
 enum class TransactionPhase {
     IDLE,
     PREPARING,
@@ -33,12 +27,6 @@ enum class TransactionPhase {
 
     val inProgress: Boolean
         get() = this == PREPARING || this == APPLYING || this == VERIFYING
-}
-
-enum class MotionMode {
-    FULL,
-    REDUCED,
-    OFF
 }
 
 data class VerifiedVehicleAlert(

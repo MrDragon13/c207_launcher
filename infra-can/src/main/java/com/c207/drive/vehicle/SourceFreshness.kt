@@ -4,7 +4,7 @@ package com.c207.drive.vehicle
  * Freshness clock for a CAN source. A source is fresh from its last observation
  * through [ttlMs] inclusive; it never counts as fresh before the first [mark].
  */
-internal class SourceFreshness(val ttlMs: Long) {
+class SourceFreshness(val ttlMs: Long) {
     var lastObservedAtMs: Long = Long.MIN_VALUE
         private set
 

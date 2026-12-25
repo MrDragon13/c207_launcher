@@ -33,7 +33,7 @@ private val Context.driveSettingsStore by preferencesDataStore(
 
 fun driveSettingsDataStore(context: Context): DataStore<Preferences> = context.driveSettingsStore
 
-internal fun testDataStore(context: Context, name: String): DataStore<Preferences> =
+fun testDataStore(context: Context, name: String): DataStore<Preferences> =
     androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
         migrations = listOf(LegacyPrefsMigration(context)),
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),

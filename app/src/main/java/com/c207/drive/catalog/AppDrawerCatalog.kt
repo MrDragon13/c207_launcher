@@ -20,7 +20,6 @@ data class CuratedAppEntry(
     val category: AppCategory
 )
 
-enum class AppSort { ALPHABET, RECENT, FREQUENT }
 
 object AppDrawerCatalog {
     fun sortApps(apps: List<CuratedAppEntry>, sort: AppSort, recent: List<String>, counts: Map<String, Long>, defaults: List<String>): List<CuratedAppEntry> {
