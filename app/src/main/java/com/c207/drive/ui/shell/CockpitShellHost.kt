@@ -294,6 +294,7 @@ class CockpitShellHost(
     }
 
     fun release() {
+        motion.cancelAll()
         bootVeil?.let { v ->
             bootSafetyRunnable?.let(v::removeCallbacks)
             bootSettleRunnable?.let(v::removeCallbacks)

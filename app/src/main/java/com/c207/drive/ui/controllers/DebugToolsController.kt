@@ -77,27 +77,28 @@ class DebugToolsController(
         return isRecording()
     }
 
-    override fun start() {
-        // Bind UI / refresh status; does NOT create server.
-        diagnosticsOwner.attachUi {
-            runOnUi {
-                if (!isUiAlive()) return@runOnUi
-                publishSnapshot(stateSupplier(), android.os.SystemClock.elapsedRealtime())
-                updateDebugButtons()
-                refreshInfoText()
-            }
+    private val uiCallback: () -> Unit = {
+        runOnUi {
+            if (!isUiAlive()) return@runOnUi
+            publishSnapshot(stateSupplier(), android.os.SystemClock.elapsedRealtime())
+            updateDebugButtons()
+            refreshInfoText()
         }
+    }
+
+    override fun start() {
+        diagnosticsOwner.attachUi(uiCallback)
         refreshUi()
     }
 
     override fun stop() {
         // detach UI callbacks only
-        diagnosticsOwner.detachUi()
+        diagnosticsOwner.detachIfCurrent(uiCallback, releasing = false)
     }
 
     override fun release() {
         // detach UI callbacks only; NEVER stop diagnostics owner
-        diagnosticsOwner.detachCallbacks()
+        diagnosticsOwner.detachIfCurrent(uiCallback, releasing = true)
         bgExecutor.shutdownNow()
     }
 

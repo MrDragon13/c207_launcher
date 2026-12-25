@@ -208,6 +208,11 @@ internal object MainRuntimeWiring {
             { mediaAndPriority.hasPriorityTakeover() || !isStarted() },
             isAccSleeping,
         ).apply { this.accSleeping = initialAcc }
+        val musicVisible = {
+            val vd = vdHostController.vdHost
+            shellBinder.stageController.musicCompanionPanel.visibility == android.view.View.VISIBLE ||
+                listOf("nav", "media").any { vd?.isZoneVisible(it, "ru.yandex.music") == true }
+        }
         mediaAutostartCoordinator = factory.createMediaAutostartCoordinator(
             activity,
             getSettings,
@@ -215,6 +220,7 @@ internal object MainRuntimeWiring {
                 ShellStateV3(
                     accSleeping = isAccSleeping(),
                     oemCameraActive = mediaAndPriority.oemCameraActive,
+                    cameraLaunchPending = mediaAndPriority.cameraLaunchPending,
                     systemCallActive = mediaAndPriority.systemCallActive,
                     comandDisplayActive = mediaAndPriority.comandDisplayActive,
                 )
@@ -222,6 +228,7 @@ internal object MainRuntimeWiring {
             { isStarted() && !activity.isDestroyed && !mediaAndPriority.hasPriorityTakeover() },
             mediaSessionController,
             warmMusicHost,
+            readVisible = musicVisible,
         )
         val platformActions = PlatformActionsController(
             activity, scope, oemGate, sysVarAdapter, wifiAdbAdapter,
@@ -286,7 +293,7 @@ internal object MainRuntimeWiring {
             onRequestUpdateApkPicker, onRequestJournalBackupPicker, getLastWifiStatus, { rawFrameCache },
             onTransactionalSettingsImport,
             { id -> mediaAutostartCoordinator.onSceneApplied(id) },
-            { vis -> mediaAutostartCoordinator.onMusicVisibilityChanged(vis) },
+            { mediaAutostartCoordinator.onMusicVisibilityChanged(musicVisible()) },
             telemetryController::isTurnSignalSourceFresh,
         )
         return MainActivityRuntime(

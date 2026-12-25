@@ -175,6 +175,7 @@ internal class CockpitShellBinder(
             themeEngine = shellHost.themeEngine,
             appLabelProvider = platformCoordinator::resolveAppLabel,
             motion = shellHost.motion,
+            sceneContent = { settingsProvider().sceneContent(it) },
             appChoicesProvider = {
                 if (catalogController.installedAppEntries().isEmpty()) catalogController.reloadInstalledApps()
                 catalogController.installedAppEntries()
@@ -266,7 +267,7 @@ internal class CockpitShellBinder(
             zoneSceneCoordinator.launchAppInZone(pkg, "nav")
         }
         override fun onOpenNavigationZoneActions() { openZoneActions("nav") }
-        override fun onOpenMediaPlayer() { zoneSceneCoordinator.openPreferredMedia(latestMedia?.activePackage) }
+        override fun onOpenMediaPlayer() { zoneSceneCoordinator.openPreferredMedia(ZoneSceneCoordinator.DEFAULT_MEDIA_PACKAGE) }
         override fun onMediaPrev() { if (!suspended) mediaSessionController.prev() }
         override fun onMediaPlayPause() { if (!suspended) mediaSessionController.togglePlayPause() }
         override fun onMediaNext() { if (!suspended) mediaSessionController.next() }
@@ -372,7 +373,7 @@ internal class CockpitShellBinder(
         }
         override fun onZoneChooseApp(zoneId: String) { pendingAppAssignZoneId = zoneId; openFullCatalog() }
         override fun onZoneRestartApp(zoneId: String) {
-            vdHostController.vdHost?.restartZoneApp(zoneId)
+            if (vdHostController.vdHost?.restartZoneApp(zoneId) != true) toast("Не удалось перезапустить приложение")
             shellHost.dismissOverlays()
         }
         override fun onZoneSwap(zoneId: String, otherZoneId: String) {
@@ -495,7 +496,8 @@ internal class CockpitShellBinder(
     private fun openScenePicker(showRecovery: Boolean) {
         val s = settingsProvider()
         val profile = zoneSceneCoordinator.buildProfile(s.activeProfileId, s.customPrimaryPercent)
-        sceneMenuController.bindActiveScene(profile, s.defaultNavPackage, s.preferredMediaPackage ?: "Мини-плеер", s.customPrimaryPercent)
+        val content = s.sceneContent(s.activeProfileId)
+        sceneMenuController.bindActiveScene(profile, content.navPackage, content.mediaPackage ?: "Мини-плеер", s.customPrimaryPercent)
         sceneMenuController.setRecoveryVisible(visible = showRecovery, showRetry = showRecovery)
         shellHost.showOverlay(sceneMenuController.scenePickerPanel, shellHost.dockScene, floatingCloseFromLeft = false)
     }
@@ -503,7 +505,8 @@ internal class CockpitShellBinder(
     private fun openWorkspaceStudio() {
         val s = settingsProvider()
         val profile = zoneSceneCoordinator.buildProfile(s.activeProfileId, s.customPrimaryPercent)
-        sceneMenuController.bindActiveScene(profile, s.defaultNavPackage, s.preferredMediaPackage ?: "Мини-плеер", s.customPrimaryPercent)
+        val content = s.sceneContent(s.activeProfileId)
+        sceneMenuController.bindActiveScene(profile, content.navPackage, content.mediaPackage ?: "Мини-плеер", s.customPrimaryPercent)
         shellHost.showOverlay(sceneMenuController.workspaceStudioPanel, shellHost.dockScene, floatingCloseFromLeft = null)
     }
 
@@ -524,12 +527,14 @@ internal class CockpitShellBinder(
 
     private fun openZoneActions(zoneId: String) {
         val profile = zoneSceneCoordinator.buildProfile(settingsProvider().activeProfileId, settingsProvider().customPrimaryPercent)
+        if (profile.zones.none { it.id == zoneId }) return
         sceneMenuController.bindZoneActions(
             zoneId,
             zoneSceneCoordinator.friendlyZoneName(zoneId),
             profile.title,
             zoneSceneCoordinator.maximizedZoneId == zoneId,
             profile.zones.filter { it.id != zoneId }.map { it.id to zoneSceneCoordinator.friendlyZoneName(it.id) },
+            canRestart = vdHostController.vdHost?.activePackageForZone(zoneId) != null,
         )
         shellHost.showOverlay(sceneMenuController.zoneActionsPanel, shellHost.dockScene, floatingCloseFromLeft = null)
     }

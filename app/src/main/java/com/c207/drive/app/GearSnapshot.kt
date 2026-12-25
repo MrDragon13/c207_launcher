@@ -13,6 +13,8 @@ internal class GearSnapshot(
     private val connected: () -> Boolean,
     private val query: () -> Int?,
     private val accept: (CanReading) -> Unit,
+    private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private var generation = 0L
     private var nextRead = 0L
@@ -20,12 +22,12 @@ internal class GearSnapshot(
     fun invalidate() { generation++; nextRead = 0L }
 
     fun refresh() {
-        val now = SystemClock.elapsedRealtime()
+        val now = clock()
         if (!connected() || now < nextRead) return
         nextRead = now + 2000L
         val token = ++generation
         scope.launch {
-            val value = withContext(Dispatchers.IO) { query() }
+            val value = withContext(io) { query() }
             if (token == generation && connected() && value != null && value in 0..3) {
                 accept(CanReading.Gear(value))
             }

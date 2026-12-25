@@ -264,11 +264,9 @@ class BoardJournalService(
 
     fun currentSnapshot(): JournalSummarySnapshot = lastSnapshot
 
+    // PREPARE can be followed by a cancelled sleep. Checkpoint without ending the trip.
     fun prepareForSuspend() {
-        submit {
-            flushActiveTripLocked(System.currentTimeMillis())
-            persistCountersLocked()
-        }
+        submit { persistCountersLocked() }
     }
 
     fun onAccSleeping(sleeping: Boolean) {

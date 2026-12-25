@@ -11,6 +11,7 @@ internal class MediaAutostartCoordinator(
     private val controller: MusicAutostartGateway,
     private val getState: () -> ShellStateV3,
     private val visibilityHysteresis: VisibilityHysteresis = VisibilityHysteresis(holdMs = 220L),
+    private val readVisible: (() -> Boolean)? = null,
     private val schedule: (Runnable, Long) -> Unit = { _, _ -> },
     private val cancelTask: (Runnable) -> Unit = {},
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
@@ -38,7 +39,7 @@ internal class MediaAutostartCoordinator(
     }
 
     fun onSceneApplied(@Suppress("UNUSED_PARAMETER") sceneId: String) {
-        if (getState().accSleeping) return
+        if (getState().windowChangesSuspended) return
         controller.onLauncherReady()
     }
 
@@ -51,13 +52,13 @@ internal class MediaAutostartCoordinator(
         }
         val previous = visibilityHysteresis.current()
         val stable = visibilityHysteresis.update(observed, nowMs)
-        if (previous != stable && stable == ObservedVisibility.HIDDEN && !getState().accSleeping) {
+        if (previous != stable && stable == ObservedVisibility.HIDDEN && !getState().windowChangesSuspended) {
             controller.onLauncherReady()
         }
-        if (stable != observed && pending == null && !getState().accSleeping) {
+        if (stable != observed && pending == null && !getState().windowChangesSuspended) {
             pending = Runnable {
                 pending = null
-                if (candidate == visible) onMusicVisibilityChanged(visible)
+                if (candidate == visible) onMusicVisibilityChanged(readVisible?.invoke() ?: visible)
             }.also { schedule(it, 220L) }
         }
         return stable
@@ -71,12 +72,12 @@ internal class MediaAutostartCoordinator(
     }
 
     fun onAccWake() {
-        if (getState().accSleeping) return
+        if (getState().windowChangesSuspended) return
         controller.onLauncherReady()
     }
 
     fun onLauncherReady() {
-        if (getState().accSleeping) return
+        if (getState().windowChangesSuspended) return
         controller.onLauncherReady()
     }
 

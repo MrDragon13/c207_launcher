@@ -37,7 +37,9 @@ class SettingsBackupManager @Inject constructor(
         if (!parent.exists() && !parent.mkdirs()) {
             error("Не удалось создать каталог: ${parent.absolutePath}")
         }
-        val payload = DriveSettingsCodec.toJson(settings).toByteArray(Charsets.UTF_8)
+        val json = DriveSettingsCodec.toJson(settings)
+        BackupCodec.importStrictFromJson(json).getOrThrow()
+        val payload = json.toByteArray(Charsets.UTF_8)
         val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
         try {
             FileOutputStream(tmp).use { out ->

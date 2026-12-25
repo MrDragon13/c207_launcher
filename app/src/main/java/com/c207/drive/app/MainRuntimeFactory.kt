@@ -166,6 +166,7 @@ internal class MainRuntimeFactory {
         canAttempt: () -> Boolean,
         mediaSessionController: MediaSessionController,
         warmMusicHost: WarmMusicDisplayHost,
+        readVisible: (() -> Boolean)? = null,
     ): MediaAutostartCoordinator {
         val store = MusicAutostartStore(activity)
         val mainHandler = Handler(Looper.getMainLooper())
@@ -205,7 +206,7 @@ internal class MainRuntimeFactory {
             }
         )
         val visibilityHandler = Handler(Looper.getMainLooper())
-        return MediaAutostartCoordinator(controller, getShellState, schedule = { task, delay ->
+        return MediaAutostartCoordinator(controller, getShellState, readVisible = readVisible, schedule = { task, delay ->
             visibilityHandler.postDelayed(task, delay)
         }, cancelTask = { visibilityHandler.removeCallbacks(it) })
     }

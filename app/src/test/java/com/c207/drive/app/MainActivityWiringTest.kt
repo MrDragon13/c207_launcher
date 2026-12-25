@@ -36,6 +36,7 @@ class MainActivityWiringTest {
         val session = File("src/main/java/com/c207/drive/app/RuntimeSession.kt").readText()
         val lineCount = source.lines().size
         assertTrue("MainActivity.kt must be <= 280 LOC, got $lineCount", lineCount <= 280)
+        assertTrue("Keep lifecycle code readable", source.lineSequence().all { it.length <= 160 })
         assertFalse("MainActivity must not create raw Thread directly", Regex("""\bThread\s*\(""").containsMatchIn(source))
         listOf(
             "iEventServiceBridge",

@@ -46,6 +46,7 @@ class SceneMenuController(
         }
     },
     private val motion: MotionChoreographer? = null,
+    private val sceneContent: ((String) -> com.c207.drive.core.model.SceneContent)? = null,
     private val appChoicesProvider: () -> List<CuratedAppEntry> = { emptyList() },
 ) {
     interface Callbacks {
@@ -153,7 +154,12 @@ class SceneMenuController(
         btnCloseWorkspaceStudio.setOnClickListener { callbacks.onCloseSceneMenu() }
         studioPresets.forEach { (sceneId, button) ->
             button.setOnClickListener {
-                val pct = if (sceneId == BuiltInProfiles.ID_CUSTOM) draftLeftPercent.coerceIn(50, 80) else defaultPercent(sceneId)
+                val pct = if (sceneId == BuiltInProfiles.ID_CUSTOM) customLeftPercent.coerceIn(50, 80) else defaultPercent(sceneId)
+                if (sceneId != draftProfileId) sceneContent?.invoke(sceneId)?.let {
+                    draftNavPackage = it.navPackage
+                    draftMediaPackage = it.mediaPackage
+                    updateStudioAppButtons()
+                }
                 updateStudioDraft(sceneId, pct, animateLayout = true)
             }
         }
@@ -178,10 +184,6 @@ class SceneMenuController(
         btnStudioApply.setOnClickListener {
             callbacks.onApplyCustomSplitWithApps(draftProfileId, draftLeftPercent, draftNavPackage, draftMediaPackage)
         }
-
-        previewZone1.setOnLongClickListener { callbacks.onOpenZoneActions("nav"); true }
-        previewZone2.setOnLongClickListener { callbacks.onOpenZoneActions("media"); true }
-        previewZone3.setOnLongClickListener { callbacks.onOpenZoneActions("vehicle"); true }
 
         btnCloseZoneActions.setOnClickListener { callbacks.onCloseSceneMenu() }
         btnZonePresentation.setOnClickListener { callbacks.onZoneMaximizeToggle(activeZoneActionId) }
@@ -315,7 +317,7 @@ class SceneMenuController(
 
     fun updateStudioDraft(profileId: String, leftPercent: Int, animateLayout: Boolean = false) {
         draftProfileId = profileId
-        draftLeftPercent = leftPercent.coerceIn(30, 100)
+        draftLeftPercent = if (profileId == BuiltInProfiles.ID_CUSTOM) leftPercent.coerceIn(50, 80) else leftPercent
         if (profileId == BuiltInProfiles.ID_CUSTOM) {
             customLeftPercent = leftPercent.coerceIn(50, 80)
         }
@@ -337,8 +339,11 @@ class SceneMenuController(
                 )
             )
         }
+        val order = sceneContent?.invoke(profileId)?.zoneOrder.orEmpty()
+        val zones = base.zones.associateBy { it.id }
+        val ordered = if (order.size == zones.size && order.toSet() == zones.keys) order.map(zones::getValue) else base.zones
         return base.copy(
-            zones = base.zones.map { z ->
+            zones = ordered.map { z ->
                 when (z.id) {
                     "nav" -> if (z.content is ContentSpec.AndroidApp) z.copy(content = ContentSpec.AndroidApp(draftNavPackage)) else z
                     "media" -> if (draftMediaPackage != null && base.supportsMediaApp) z.copy(content = ContentSpec.AndroidApp(draftMediaPackage ?: "ru.yandex.music")) else z
@@ -374,6 +379,7 @@ class SceneMenuController(
             val z = profile.zones.getOrNull(idx)
             if (r != null && z != null) {
                 view.visibility = View.VISIBLE
+                view.setOnLongClickListener { callbacks.onOpenZoneActions(z.id); true }
                 (view.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                     lp.weight = z.fractionPercent.toFloat()
                     view.layoutParams = lp
@@ -417,12 +423,12 @@ class SceneMenuController(
         btnStudioApply.isEnabled = !tooSmall
     }
 
-    fun bindZoneActions(zoneId: String, title: String, details: String, maximized: Boolean, swapTargets: List<Pair<String, String>>) {
+    fun bindZoneActions(zoneId: String, title: String, details: String, maximized: Boolean, swapTargets: List<Pair<String, String>>, canRestart: Boolean = false) {
         activeZoneActionId = zoneId
         tvZoneActionTitle.text = tvZoneActionTitle.context.getString(R.string.zone_action_title, title)
         tvZoneActionDetails.text = details
         btnZoneChooseApp.visibility = if (zoneId == "vehicle") View.GONE else View.VISIBLE
-        btnRestartZoneApp.visibility = btnZoneChooseApp.visibility
+        btnRestartZoneApp.visibility = if (canRestart && zoneId != "vehicle") View.VISIBLE else View.GONE
         btnZonePresentation.setText(if (maximized) R.string.zone_action_restore else R.string.zone_action_maximize)
         val firstSwap = swapTargets.getOrNull(0)
         val secondSwap = swapTargets.getOrNull(1)

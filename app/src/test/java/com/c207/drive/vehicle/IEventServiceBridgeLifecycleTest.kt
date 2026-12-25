@@ -72,10 +72,17 @@ class IEventServiceBridgeLifecycleTest {
         val shadow = Shadows.shadowOf(context)
         val main = Shadows.shadowOf(Looper.getMainLooper())
         val capture = java.util.concurrent.atomic.AtomicInteger(0)
+        val factoryObserved = CountDownLatch(1)
         val provider = object : LatchSysVarProvider(CountDownLatch(0)) {
             override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
                 selectionArgs: Array<out String>?, sortOrder: String?): Cursor =
-                MatrixCursor(arrayOf("keyvalue")).apply { addRow(arrayOf(capture.get().toString())) }
+                MatrixCursor(arrayOf("keyvalue")).apply {
+                    val value = capture.get()
+                    addRow(arrayOf(value.toString()))
+                    if (value == 2 && selectionArgs?.firstOrNull() == "KSW_COLLECT_CAN_DATA_SWITCH_INDEX") {
+                        factoryObserved.countDown()
+                    }
+                }
         }
         provider.attachInfo(context, null)
         ShadowContentResolver.registerProviderInternal("com.szchoiceway.eventcenter.SysVarProvider", provider)
@@ -108,6 +115,7 @@ class IEventServiceBridgeLifecycleTest {
             awaitRequests(listOf(1, 0))
             capture.set(2)
             acc(false)
+            assertTrue(factoryObserved.await(3, TimeUnit.SECONDS))
             acc(true)
             org.junit.Assert.assertEquals(listOf(1, 0), requests())
             capture.set(0)

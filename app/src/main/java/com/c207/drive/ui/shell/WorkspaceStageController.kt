@@ -245,14 +245,16 @@ class WorkspaceStageController(
         showNavStandby: Boolean,
         navAppLabel: String = "Yandex Navi",
         showMediaWidget: Boolean = true,
+        mode: MotionMode = MotionMode.OFF,
     ) {
         val rects = layout.zoneRects(profile)
         val zonesById = profile.zones.associateBy { it.id }
         val topOffset = layout.effectiveInsetTop
 
-        leftZonePlaceholder.visibility = View.GONE
-        musicCompanionPanel.visibility = View.GONE
-        vehicleZoneCard.visibility = View.GONE
+        val panels = listOf(leftZonePlaceholder, musicCompanionPanel, vehicleZoneCard)
+        val layoutMotion = motion?.layoutMotion
+        val before = panels.associateWith { layoutMotion?.bounds(it) }
+        val visible = mutableSetOf<View>()
 
         for (r in rects) {
             val spec = zonesById[r.zoneId] ?: continue
@@ -262,11 +264,11 @@ class WorkspaceStageController(
                     if (spec.id == "media" && showMediaWidget) {
                         placeView(musicCompanionPanel, r.left, localTop, r.widthPx, r.heightPx)
                         grandTouringMedia.resize(r.widthPx)
-                        musicCompanionPanel.visibility = View.VISIBLE
+                        visible += musicCompanionPanel
                     }
                     if (showNavStandby && spec.id == "nav") {
                         placeView(leftZonePlaceholder, r.left, localTop, r.widthPx, r.heightPx)
-                        leftZonePlaceholder.visibility = View.VISIBLE
+                        visible += leftZonePlaceholder
                         btnLaunchNavigator.text = btnLaunchNavigator.context.getString(
                             R.string.navigation_standby_open_app,
                             navAppLabel
@@ -277,14 +279,24 @@ class WorkspaceStageController(
                     if (showMediaWidget) {
                         placeView(musicCompanionPanel, r.left, localTop, r.widthPx, r.heightPx)
                         grandTouringMedia.resize(r.widthPx)
-                        musicCompanionPanel.visibility = View.VISIBLE
+                        visible += musicCompanionPanel
                     }
                 }
                 is ContentSpec.VehicleWidget -> {
                     placeView(vehicleZoneCard, r.left, localTop, r.widthPx, r.heightPx)
-                    vehicleZoneCard.visibility = View.VISIBLE
+                    visible += vehicleZoneCard
                 }
                 else -> Unit
+            }
+        }
+        for (panel in panels) {
+            if (panel in visible) {
+                panel.visibility = View.VISIBLE
+                layoutMotion?.move(panel, before[panel], mode, maxTranslationPx = 180f)
+            } else if (motion != null) {
+                motion.toggleNative(panel, false, mode)
+            } else {
+                panel.visibility = View.GONE
             }
         }
     }

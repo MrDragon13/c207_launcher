@@ -43,4 +43,22 @@ class DebugDiagnosticsOwnerTest {
             owner.release()
         }
     }
+
+    @Test fun oldActivityCannotDetachOrReceiveUpdatesAfterReplacement() {
+        val pending = mutableListOf<Runnable>()
+        val owner = DebugDiagnosticsOwner(mainPoster = { pending.add(it) }, httpPort = 0)
+        val old = { error("released activity") }
+        var deliveries = 0
+        try {
+            owner.attachUi(old)
+            owner.startHttpIfEnabled(true, { "{}" })
+            owner.attachUi { deliveries++ }
+            owner.detachIfCurrent(old, releasing = true)
+            owner.stopHttp()
+            pending.forEach { it.run() }
+            assertEquals(1, deliveries)
+        } finally {
+            owner.release()
+        }
+    }
 }

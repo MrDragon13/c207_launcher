@@ -139,7 +139,7 @@ internal class ZoneSceneCoordinator(
         val mediaActive = vd?.activePackageForZone("media") != null
         val pkg = settings.sceneContent(profile.id).navPackage.ifBlank { DEFAULT_NAV_PACKAGE }
         stageController.layoutForProfile(profile, layoutProvider(), vd?.activePackageForZone("nav") == null,
-            appLabelResolver(pkg), !mediaActive)
+            appLabelResolver(pkg), !mediaActive, settings.motionMode)
         shellHost.updateSceneIcon(profile)
         vd?.setFocusedZone(activeZoneId)
         onMusicVisibilityChanged(mediaActive)
@@ -245,6 +245,7 @@ internal class ZoneSceneCoordinator(
             showNavStandby = !navActive,
             navAppLabel = appLabelResolver(navPkg),
             showMediaWidget = !mediaVdActive,
+            mode = s.motionMode,
         )
         onMusicVisibilityChanged(mediaVdActive)
         onChanged()
