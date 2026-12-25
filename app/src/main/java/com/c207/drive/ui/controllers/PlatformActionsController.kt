@@ -44,7 +44,7 @@ internal class PlatformActionsController(
 
     fun dimForNightDrive() { applyBrightness(10) }
 
-    fun toggleWifiAdb() {
+    fun toggleWifiAdb(onFinished: (() -> Unit)? = null) {
         scope.launch(Dispatchers.IO) {
             val res = if (wifiAdbAdapter.isTcpEnabled()) wifiAdbAdapter.disableTcp() else wifiAdbAdapter.enableTcp5555()
             val enabled = wifiAdbAdapter.isTcpEnabled()
@@ -52,6 +52,7 @@ internal class PlatformActionsController(
             val msg = res.getOrElse { "ADB error: ${it.message}" }
             withContext(Dispatchers.Main) {
                 showToast(msg, Toast.LENGTH_LONG)
+                onFinished?.invoke()
             }
         }
     }

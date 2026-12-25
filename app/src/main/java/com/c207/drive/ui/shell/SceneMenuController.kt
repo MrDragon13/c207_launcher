@@ -170,7 +170,11 @@ class SceneMenuController(
         btnStudioNavApp.setOnClickListener { showStudioAppChoices(it, "nav") }
         btnStudioMediaApp.setOnClickListener { showStudioAppChoices(it, "media") }
         btnStudioCancel.setOnClickListener { callbacks.onCloseSceneMenu() }
-        btnStudioReset.setOnClickListener { updateStudioDraft(BuiltInProfiles.ID_CITY_70_30, 70, animateLayout = true) }
+        btnStudioReset.setOnClickListener {
+            draftNavPackage = "ru.yandex.yandexnavi"
+            draftMediaPackage = null
+            updateStudioDraft(BuiltInProfiles.ID_CITY_70_30, 70, animateLayout = true)
+        }
         btnStudioApply.setOnClickListener {
             callbacks.onApplyCustomSplitWithApps(draftProfileId, draftLeftPercent, draftNavPackage, draftMediaPackage)
         }

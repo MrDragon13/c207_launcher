@@ -103,6 +103,7 @@ class DebugToolsController(
 
     fun onSettingsChanged(@Suppress("UNUSED_PARAMETER") settings: DriveSettings) {
         refreshUi()
+        syncHttp()
     }
 
     fun publishSnapshot(state: VehicleState, nowMs: Long = android.os.SystemClock.elapsedRealtime()) {

@@ -80,6 +80,7 @@ class AppCatalogController(
     private var allItems: List<Item> = emptyList()
     private var activeFilter: CatalogFilter = CatalogFilter.FREQUENT
     private var expanded: Boolean = false
+    private var assignMode: Boolean = false
     private var pendingTargetPackage: String? = null
     private var searchQuery: String = ""
     private val compactTabButtons = mutableListOf<Pair<CatalogFilter, Button>>()
@@ -88,7 +89,10 @@ class AppCatalogController(
     private val cardAdapter = CatalogCardAdapter(
         context,
         themeEngine = themeEngine,
-        onLaunch = { callbacks.onLaunchFullscreen(it.entry.packageName) },
+        onLaunch = {
+            if (assignMode) callbacks.onLaunchInZone(it.entry.packageName, null)
+            else callbacks.onLaunchFullscreen(it.entry.packageName)
+        },
         onPlace = { callbacks.onOpenTargetPicker(it.entry.packageName, it.shortLabel) },
         onPin = { callbacks.onTogglePinned(it.entry.packageName) }
     )
@@ -238,6 +242,10 @@ class AppCatalogController(
 
     fun installedAppEntries(): List<CuratedAppEntry> = allItems.map { it.entry }
 
+    fun setAssignMode(enabled: Boolean) {
+        assignMode = enabled
+    }
+
     fun toggleSearchVisibility() {
         val next = if (etStartSearch.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         etStartSearch.visibility = next
@@ -361,7 +369,10 @@ class AppCatalogController(
                         } else {
                             setBackgroundResource(R.drawable.bg_tile_oem)
                         }
-                        setOnClickListener { callbacks.onLaunchFullscreen(item.entry.packageName) }
+                        setOnClickListener {
+                            if (assignMode) callbacks.onLaunchInZone(item.entry.packageName, null)
+                            else callbacks.onLaunchFullscreen(item.entry.packageName)
+                        }
                         setOnLongClickListener {
                             callbacks.onOpenTargetPicker(item.entry.packageName, item.shortLabel)
                             true

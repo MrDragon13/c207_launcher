@@ -2,9 +2,9 @@
 
 - **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
 - **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
-- **Signed APK SHA-256:** `E1C134352BD993C92B71D281C3687C4047E21224EEEE0ECAD74BCA28F25BA6F2`
+- **Signed APK SHA-256:** `2E2F4C635040F39B115FFF8902D84F2D131D9FBFEBB973C4608AA9DCA35B3ACC`
 - **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
-- **Architecture:** `MainActivity.kt` = **252 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
+- **Architecture:** `MainActivity.kt` = **253 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
 - **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 210 files)
 - **Unit tests:** `:app:testDebugUnitTest --offline` — **487/487 passed** + `:infra-windowing:testDebugUnitTest --offline` — **5/5 passed** (`ZoneAwakePolicyTest.explicitUserBackClosesEmptyExpectedZoneAfterTwoMisses`)
 - **Crash check:** `AndroidRuntime errors: 0`
@@ -94,5 +94,11 @@ Fixed & verified (`474/474` unit tests, live `DEBUG` intent `/state` envelope `{
   - **#1/#2/#5/#7** Ported `onKnobAction` routing (`CockpitInputRouter`), `workspaceFocusTargets`, `claimDockKeyboard`, `moveWorkspaceFocus`, `rotateFocus` (incl. `seekArtworkMotion` SeekBar tilt, wrap-around, 15s timer & `clearKnobFocusVisuals`) in `CockpitShellBinder`, plus unit test in `CockpitInputRouterTest`.
   - **#3** `hideSystemBars()` keeps `statusBars()` visible (matching `8b17617` `applyStatusBarMode()`) and hides only `navigationBars()`.
   - **#4** `onPostResume()` calls `shellBinder.ensureInitialLayout()` when `!initialSceneApplied`.
+- **Fresh-context independent audit fixes (`5a29a9b1`, 9/9 resolved):**
+  - **#1** `VdHostController` `profileResolver` now uses `shellBinder.resolveVdProfile(id)` (respects `maximizedZoneId` & `customLeftPercentOverride`).
+  - **#2/#6** `AppCatalogController.setAssignMode(true)` routes tap directly to `onLaunchInZone` only when choosing an app for a zone; normal catalog keeps fullscreen tap + long-press zone picker; `dismissShellOverlays()` clears `pendingAppAssignZoneId` & `assignMode`.
+  - **#3** `DebugToolsController.syncHttp()` runs from `MainActivity.observeState()` & `onSettingsChanged()` (keeping `start()` contract pure); `MainRuntimeFactory` wires `diagnosticsSummarySupplier`, `onStatusChanged`, and `onBeforeShare`.
+  - **#4** `PlatformActionsController.toggleWifiAdb(onFinished)` disables `btnToggleWifiAdb` during IO and refreshes diagnostics only after completion.
+  - **#5/#7/#8/#9** Passed `navAppLabel` in `launchAppInZone`, wired `onBusyChanged` to `btnCheckLocalApk`, awaited `saveConfirmed(prev)` before `done(false)`, and reset `draftNavPackage`/`draftMediaPackage` on `btnStudioReset`.
 
 Still tracked for follow-up / live HU verification: `#11` (generation-tagged `activities`/`rollbackActivities` + `reconcileSceneGeometry`), `#16` (removing unused Compose/`CockpitStore`/`CommandRouter`/`ShellOverlayWindowHost` stacks), `#17` (`hideStatusBar` HU check), `#19` (scene-change `MediaAutostartCoordinator` hysteresis).

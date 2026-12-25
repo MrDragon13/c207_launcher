@@ -54,6 +54,7 @@ internal class MainRuntimeFactory {
         getSettings: () -> DriveSettings,
         setSettings: (DriveSettings) -> Unit,
         stateSupplier: () -> VehicleState,
+        diagnosticsSummarySupplier: () -> String = { "" },
         diagnosticsEventsSupplier: () -> String,
         vdSummarySupplier: () -> String,
         eventServiceStatusSupplier: () -> String,
@@ -61,6 +62,8 @@ internal class MainRuntimeFactory {
         sysVarAdapter: SysVarAdapter,
         wifiAdbAdapter: WifiAdbAdapter,
         rawFrameCache: LiveFrameCache = LiveFrameCache(),
+        onStatusChanged: () -> Unit = {},
+        onBeforeShare: () -> Unit = {},
     ): DebugToolsController = DebugToolsController(
         context = activity,
         diagnosticsOwner = diagnosticsOwner,
@@ -69,6 +72,7 @@ internal class MainRuntimeFactory {
         onMessage = { msg -> Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show() },
         stateSupplier = stateSupplier,
         candidatesSupplier = { nowMs -> runCatching { CandidateSignals.build(rawFrameCache, nowMs) }.getOrDefault(emptyList()) },
+        diagnosticsSummarySupplier = diagnosticsSummarySupplier,
         diagnosticsEventsSupplier = diagnosticsEventsSupplier,
         vdSummarySupplier = vdSummarySupplier,
         eventServiceStatusSupplier = eventServiceStatusSupplier,
@@ -78,7 +82,9 @@ internal class MainRuntimeFactory {
         memorySnapshotSupplier = { com.c207.drive.system.SensorProbe.memorySummary(activity) },
         adbStatusSupplier = { wifiAdbAdapter.probeStatus(checkSocket = true).formatLine() },
         runOnUi = { r -> activity.runOnUiThread(r) },
-        isUiAlive = { !activity.isDestroyed && !activity.isFinishing }
+        isUiAlive = { !activity.isDestroyed && !activity.isFinishing },
+        onStatusChanged = onStatusChanged,
+        onBeforeShare = onBeforeShare
     )
 
     fun createMediaSessionController(

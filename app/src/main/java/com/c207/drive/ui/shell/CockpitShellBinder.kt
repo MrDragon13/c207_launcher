@@ -366,7 +366,13 @@ internal class CockpitShellBinder(
                 override fun onBackupSettings() { runExportBackup() }
                 override fun onRestoreSettings() { runRestoreBackup() }
                 override fun onOpenDiagnostics() { refreshDiagnosticsPanel(); shellHost.showOverlay(quickAndSettings.diagnosticsPanel, shellHost.dockQuickControls, floatingCloseFromLeft = false) }
-                override fun onToggleWifiAdb() { platformActions.toggleWifiAdb(); refreshDiagnosticsPanel() }
+                override fun onToggleWifiAdb() {
+                    quickAndSettings.setWifiAdbBusy(true)
+                    platformActions.toggleWifiAdb {
+                        quickAndSettings.setWifiAdbBusy(false)
+                        refreshDiagnosticsPanel()
+                    }
+                }
                 override fun onOpenWireGuard() {
                     activity.packageManager.getLaunchIntentForPackage("com.wireguard.android")?.let { activity.startActivity(it) }
                         ?: toast("WireGuard не установлен")
@@ -639,12 +645,15 @@ internal class CockpitShellBinder(
 
     fun openApplicationsOverlay() {
         pendingAppAssignZoneId = null
+        catalogController.setAssignMode(false)
         catalogController.setExpanded(false)
         catalogController.reloadInstalledApps()
         shellHost.showOverlay(catalogController.startMenuPanel, shellHost.dockApps, floatingCloseFromLeft = null, showCatalogControls = true, showCatalogSearch = false)
     }
 
     private fun dismissShellOverlays() {
+        pendingAppAssignZoneId = null
+        catalogController.setAssignMode(false)
         vehicleCenterController.stopBlinker()
         if (shellHost.activeOverlay === quickAndSettings.settingsV3Panel) {
             quickAndSettings.revertUnsavedAppearance()
@@ -826,6 +835,7 @@ internal class CockpitShellBinder(
     }
 
     private fun openFullCatalog() {
+        catalogController.setAssignMode(pendingAppAssignZoneId != null)
         catalogController.setExpanded(true)
         catalogController.reloadInstalledApps()
         shellHost.showOverlay(catalogController.startMenuPanel, shellHost.dockApps, showCatalogControls = true, showCatalogSearch = true)
@@ -840,6 +850,31 @@ internal class CockpitShellBinder(
         }
     }
 
+    private var customLeftPercentOverride: Int? = null
+
+    fun resolveVdProfile(profileId: String): WorkspaceProfile =
+        buildProfile(profileId, customLeftPercentOverride ?: settingsProvider().customPrimaryPercent)
+
+    fun refreshDiagnosticsIfVisible() {
+        if (::quickAndSettings.isInitialized && shellHost.activeOverlay === quickAndSettings.diagnosticsPanel) {
+            refreshDiagnosticsPanel()
+        }
+    }
+
+    fun buildDiagnosticsSummary(): String {
+        val probe = runCatching { wifiAdbAdapter.probeStatus(checkSocket = true) }.getOrNull()
+        val vs = latestVehicleState()
+        val s = settingsProvider()
+        return buildString {
+            appendLine("UID: ${Process.myUid()} | Host: VD (DPI ${s.vdDpi}) | ${probe?.formatLine() ?: "ADB: n/a"} | NL: ${mediaSessionController.isListenerGranted()}")
+            appendLine(debugToolsController.debugStatusLine())
+            appendLine(iEventServiceBridge.summaryStatus())
+            appendLine("Gear: ${vs.gearLabel.value} [${vs.gearLabel.quality}] | VIN: ${vs.vinMasked.value ?: "—"}")
+            appendLine(vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized")
+            append("Scene: ${s.activeProfileId} | Media: ${mediaSessionController.activePackage() ?: "none"}")
+        }
+    }
+
     private fun buildProfile(profileId: String, customLeftPercent: Int): WorkspaceProfile {
         val base = settingsProvider().profile(profileId, primaryPercent = customLeftPercent)
         val maxId = maximizedZoneId ?: return base
@@ -848,6 +883,7 @@ internal class CockpitShellBinder(
     }
 
     fun applyActiveProfile(profileId: String, persist: Boolean, customLeftPercent: Int = settingsProvider().customPrimaryPercent) {
+        customLeftPercentOverride = customLeftPercent
         if (temporaryMusicSceneId != null && temporaryMusicSceneId != profileId) {
             temporaryMusicSceneId = null
         }
@@ -937,7 +973,8 @@ internal class CockpitShellBinder(
             }
             val navActive = "nav" in nextZones
             val mediaVdActive = "media" in nextZones
-            stageController.layoutForProfile(profile, layout, showNavStandby = !navActive, showMediaWidget = !mediaVdActive)
+            val navPkg = settingsProvider().defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }
+            stageController.layoutForProfile(profile, layout, showNavStandby = !navActive, navAppLabel = resolveAppLabel(navPkg), showMediaWidget = !mediaVdActive)
         } else {
             activity.packageManager.getLaunchIntentForPackage(packageName)?.let { activity.startActivity(it) }
         }

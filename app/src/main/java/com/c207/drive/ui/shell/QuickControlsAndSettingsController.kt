@@ -633,4 +633,12 @@ class QuickControlsAndSettingsController(
     fun renderDiagnosticEvents(events: String) {
         tvDiagnosticEvents.text = events.ifBlank { "Событий пока нет" }
     }
+
+    fun setWifiAdbBusy(busy: Boolean) {
+        btnToggleWifiAdb.isEnabled = !busy
+    }
+
+    fun setUpdateApkBusy(busy: Boolean) {
+        btnCheckLocalApk.isEnabled = !busy
+    }
 }
