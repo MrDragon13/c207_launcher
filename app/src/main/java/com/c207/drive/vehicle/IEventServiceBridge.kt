@@ -28,6 +28,7 @@ data class RawEventRecord(
  */
 class IEventServiceBridge(
     private val context: Context,
+    private val sysVarAdapter: com.c207.drive.system.SysVarAdapter,
     private val onConnectionChanged: (Boolean) -> Unit = {}
 ) {
     companion object {
@@ -91,7 +92,7 @@ class IEventServiceBridge(
             val generation = monitorGeneration
             worker.execute {
                 if (!monitoringEnabled || generation != monitorGeneration) return@execute
-                val values = watchedSysVars.associateWith { SysVarProbe.readInt(context, it) }
+                val values = watchedSysVars.associateWith { sysVarAdapter.readInt(context, it) }
                 main.post {
                     if (!running || !monitoringEnabled || generation != monitorGeneration) return@post
                     for ((key, value) in values) {
@@ -109,7 +110,7 @@ class IEventServiceBridge(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var running = false
     private var waitMs = 1000L
-    @Volatile private var info = "подключение"
+    @Volatile private var info = "РїРѕРґРєР»СЋС‡РµРЅРёРµ"
     private val retry = Runnable {
         if (running && !isConnected()) {
             if (bound) runCatching { context.unbindService(connection) }
@@ -171,7 +172,7 @@ class IEventServiceBridge(
     }
 
     private fun reconcileCanStream() {
-        val factoryCapture = SysVarProbe.canCaptureIndex(context) ?: return
+        val factoryCapture = sysVarAdapter.canCaptureIndex(context) ?: return
         if (factoryCapture != 0) {
             ownedCanBus = 0
             return
@@ -368,12 +369,12 @@ class IEventServiceBridge(
     }
 
     fun refreshInfo() {
-        info = "MCU=" + (readMcuVersion() ?: "—") + " · TFT=" + (readTftVersion() ?: "—") +
-            " · gearType=" + (readGearType()?.toString() ?: "—")
+        info = "MCU=" + (readMcuVersion() ?: "вЂ”") + " В· TFT=" + (readTftVersion() ?: "вЂ”") +
+            " В· gearType=" + (readGearType()?.toString() ?: "вЂ”")
     }
 
     fun summaryStatus(): String =
-        if (isConnected()) "IEventService (Binder+колбэки) · подключён · " + info else "IEventService · нет связи"
+        if (isConnected()) "IEventService (Binder+РєРѕР»Р±СЌРєРё) В· РїРѕРґРєР»СЋС‡С‘РЅ В· " + info else "IEventService В· РЅРµС‚ СЃРІСЏР·Рё"
 
     private fun transactString(txCode: Int): String? {
         val svc = binder ?: return null
@@ -426,3 +427,4 @@ class IEventServiceBridge(
         }.getOrNull()
     }
 }
+

@@ -1,13 +1,14 @@
-package com.c207.drive.vehicle
+﻿package com.c207.drive.system
 
 import android.content.Context
 import android.net.Uri
+import javax.inject.Inject
 
 /**
  * Strictly read-only probe for content://com.szchoiceway.eventcenter.SysVarProvider/SysVar.
  * Never writes values — used to inspect firmware config, brightness, and bar auto-hide keys.
  */
-object SysVarProbe {
+class SysVarAdapter @Inject constructor() {
     private val SYSVAR_URI: Uri = Uri.parse("content://com.szchoiceway.eventcenter.SysVarProvider/SysVar")
 
     val INTERESTING_KEYS = listOf(

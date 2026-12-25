@@ -1,4 +1,4 @@
-package com.c207.drive.ui.controllers
+﻿package com.c207.drive.ui.controllers
 
 import android.content.Context
 import android.content.Intent
@@ -14,17 +14,17 @@ import com.c207.drive.settings.DriveSettings
 import com.c207.drive.shell.v3.CockpitCommand
 import com.c207.drive.shell.v3.Destination
 import com.c207.drive.system.PreferredWifiController
-import com.c207.drive.system.WifiAdbController
+import com.c207.drive.system.WifiAdbAdapter
 import com.c207.drive.vehicle.IEventServiceBridge
-import com.c207.drive.vehicle.SysVarProbe
+import com.c207.drive.system.SysVarAdapter
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 object QuickControlsDefaults {
     fun clampBrightnessPercent(value: Int): Int = value.coerceIn(0, 100)
     fun brightnessLabel(activeLight: Int?, value: Int): String = when (activeLight) {
-        0 -> "День: $value%"
-        1 -> "Ночь: $value%"
+        0 -> "Р”РµРЅСЊ: $value%"
+        1 -> "РќРѕС‡СЊ: $value%"
         else -> "$value%"
     }
 }
@@ -47,6 +47,8 @@ internal class QuickControlsController(
     private val deviceWorker: ExecutorService,
     private val uiScheduler: UiScheduler,
     private val iEventServiceBridge: IEventServiceBridge,
+    private val sysVarAdapter: SysVarAdapter,
+    private val wifiAdbAdapter: WifiAdbAdapter,
     private val isDestroyed: () -> Boolean,
     private val runOnUiThread: (Runnable) -> Unit,
     private val dispatch: (CockpitCommand) -> Unit,
@@ -92,9 +94,9 @@ internal class QuickControlsController(
         val seek = views?.seekQuickBrightness ?: return
         val tv = views?.tvQuickBrightnessVal ?: return
         deviceWorker.execute {
-            val day = SysVarProbe.readInt(context, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
-            val night = SysVarProbe.readInt(context, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
-            val light = SysVarProbe.readInt(context, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
+            val day = sysVarAdapter.readInt(context, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
+            val night = sysVarAdapter.readInt(context, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+            val light = sysVarAdapter.readInt(context, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
             val sysRaw = runCatching {
                 android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
             }.getOrNull()
@@ -120,8 +122,8 @@ internal class QuickControlsController(
     fun applyNightDriveDim() {
         if (nightDriveSavedDay != null) return
         deviceWorker.execute {
-            val day = SysVarProbe.readInt(context, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
-            val night = SysVarProbe.readInt(context, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+            val day = sysVarAdapter.readInt(context, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
+            val night = sysVarAdapter.readInt(context, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
             val system = runCatching {
                 android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
             }.getOrNull()
@@ -154,7 +156,7 @@ internal class QuickControlsController(
     }
 
     fun applyBacklightValues(day: Int, night: Int) {
-        val light = SysVarProbe.readInt(context, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
+        val light = sysVarAdapter.readInt(context, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
         val active = if (light == 0) day else night
         runCatching {
             android.provider.Settings.System.putInt(
@@ -197,7 +199,7 @@ internal class QuickControlsController(
 
     fun updateWifiAdbLabel() {
         val v = views ?: return
-        v.btnToggleWifiAdb.text = if (WifiAdbController.isTcpEnabled()) "Wi-Fi ADB: ВКЛ" else "Wi-Fi ADB: 5555"
+        v.btnToggleWifiAdb.text = if (wifiAdbAdapter.isTcpEnabled()) "Wi-Fi ADB: Р’РљР›" else "Wi-Fi ADB: 5555"
     }
 
     private fun setupPreferredWifi(views: QuickControlsViews) {
@@ -208,7 +210,7 @@ internal class QuickControlsController(
             wifiButton.text = "Wi-Fi -> iPhone 16 pro - $status"
         }
         wifiButton.setOnClickListener {
-            if (preferredWifiStatus == "Подключен" || preferredWifiStatus == "Уже подключен" || preferredWifiStatus == "Включаю Wi-Fi" || preferredWifiStatus == "Wi-Fi отключен") {
+            if (preferredWifiStatus == "РџРѕРґРєР»СЋС‡РµРЅ" || preferredWifiStatus == "РЈР¶Рµ РїРѕРґРєР»СЋС‡РµРЅ" || preferredWifiStatus == "Р’РєР»СЋС‡Р°СЋ Wi-Fi" || preferredWifiStatus == "Wi-Fi РѕС‚РєР»СЋС‡РµРЅ") {
                 runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             } else preferredWifi.connect()
         }
@@ -259,9 +261,9 @@ internal class QuickControlsController(
                                 .putExtra("ZXW_ACTION_CHANGE_BRIGHTNESS_EXTRA", value)
                         )
                     }
-                    val light = SysVarProbe.readInt(context, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
-                    val curDay = SysVarProbe.readInt(context, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
-                    val curNight = SysVarProbe.readInt(context, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+                    val light = sysVarAdapter.readInt(context, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
+                    val curDay = sysVarAdapter.readInt(context, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
+                    val curNight = sysVarAdapter.readInt(context, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
                     val nextDay = if (light == 0) value else curDay
                     val nextNight = if (light == 1) value else curNight
                     val key = when (light) { 0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"; 1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"; else -> null }
@@ -275,7 +277,7 @@ internal class QuickControlsController(
                         else if (seek.progress == value) {
                             seek.progress = lastApplied
                             tv.text = brightnessLabel(lastApplied)
-                            Toast.makeText(context, "ГУ не приняло яркость", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Р“РЈ РЅРµ РїСЂРёРЅСЏР»Рѕ СЏСЂРєРѕСЃС‚СЊ", Toast.LENGTH_SHORT).show()
                         }
                     })
                 }
@@ -303,11 +305,11 @@ internal class QuickControlsController(
             views.btnToggleWifiAdb.isEnabled = false
             runCatching {
                 bgExecutor.execute {
-                    val res = if (WifiAdbController.isTcpEnabled()) WifiAdbController.disableTcp() else WifiAdbController.enableTcp5555()
+                    val res = if (wifiAdbAdapter.isTcpEnabled()) wifiAdbAdapter.disableTcp() else wifiAdbAdapter.enableTcp5555()
                     runOnUiThread(Runnable {
                         if (isDestroyed()) return@Runnable
                         views.btnToggleWifiAdb.isEnabled = true
-                        val msg = res.getOrElse { "Ошибка ADB: ${it.message}" }
+                        val msg = res.getOrElse { "РћС€РёР±РєР° ADB: ${it.message}" }
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         updateWifiAdbLabel()
                         updateDiagnosticsView()
@@ -332,4 +334,5 @@ internal class QuickControlsController(
 
     private fun brightnessLabel(value: Int): String = QuickControlsDefaults.brightnessLabel(activeLight, value)
 }
+
 

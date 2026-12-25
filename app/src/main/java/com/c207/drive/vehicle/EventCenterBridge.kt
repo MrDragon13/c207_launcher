@@ -1,11 +1,50 @@
-package com.c207.drive.vehicle
+﻿package com.c207.drive.vehicle
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import com.c207.drive.infra.concurrency.LifecycleBound
 import java.util.ArrayDeque
+
+object EventCenterActions {
+    const val ACTION_SWITCH_ORIGINACAR = BroadcastSanitizer.ACTION_SWITCH_ORIGINACAR
+    const val ACTION_SHOW_BLACK_SCREEN = BroadcastSanitizer.ACTION_SHOW_BLACK_SCREEN
+    const val ACTION_ACC_SLEEP = BroadcastSanitizer.ACTION_ACC_SLEEP
+    const val ACTION_360_CAM = BroadcastSanitizer.ACTION_360_CAM
+    const val ACTION_MCU_CAN = BroadcastSanitizer.ACTION_MCU_CAN
+    const val ACTION_CAN_SPEED = BroadcastSanitizer.ACTION_CAN_SPEED
+    const val ACTION_CAN_RPM = BroadcastSanitizer.ACTION_CAN_RPM
+    const val ACTION_CAN_SEATBELT = BroadcastSanitizer.ACTION_CAN_SEATBELT
+    const val ACTION_KNOB_MOVE = BroadcastSanitizer.ACTION_KNOB_MOVE
+    const val ACTION_WYD_CAR_INFO = BroadcastSanitizer.ACTION_WYD_CAR_INFO
+
+    const val ACTION_ENTER_THIRD_MEDIA = "com.szchoiceway.eventcenter.EventUtils.ZXW_ACTION_ENTER_THIRD_MEDIA"
+    const val EXTRA_ENTER_THIRD_MEDIA = "com.szchoiceway.eventcenter.EventUtils.ZXW_ACTION_ENTER_THIRD_MEDIA_EXTRA"
+
+    fun switchToComand(context: Context) {
+        runCatching { context.sendBroadcast(Intent(ACTION_SWITCH_ORIGINACAR)) }
+    }
+
+    fun triggerScreenOff(context: Context) {
+        runCatching {
+            context.sendBroadcast(
+                Intent("com.android.quicksetting.BROADCAST")
+                    .setPackage("com.szchoiceway.eventcenter")
+                    .putExtra("msg", "backlight")
+            )
+        }
+    }
+
+    fun notifyThirdPartyMediaActive(context: Context, active: Boolean) {
+        runCatching {
+            context.sendBroadcast(
+                Intent(ACTION_ENTER_THIRD_MEDIA).putExtra(EXTRA_ENTER_THIRD_MEDIA, if (active) 1 else 0)
+            )
+        }
+    }
+}
 
 class EventCenterBridge(
     private val context: Context,
@@ -25,43 +64,20 @@ class EventCenterBridge(
     private val onMediaPlayPause: () -> Unit = {},
     private val onMediaPlay: () -> Unit = {},
     private val onMediaPause: () -> Unit = {}
-) {
+) : LifecycleBound {
     companion object {
-        const val ACTION_SWITCH_ORIGINACAR = BroadcastSanitizer.ACTION_SWITCH_ORIGINACAR
-        const val ACTION_SHOW_BLACK_SCREEN = BroadcastSanitizer.ACTION_SHOW_BLACK_SCREEN
-        const val ACTION_ACC_SLEEP = BroadcastSanitizer.ACTION_ACC_SLEEP
-        const val ACTION_360_CAM = BroadcastSanitizer.ACTION_360_CAM
-        const val ACTION_MCU_CAN = BroadcastSanitizer.ACTION_MCU_CAN
-        const val ACTION_CAN_SPEED = BroadcastSanitizer.ACTION_CAN_SPEED
-        const val ACTION_CAN_RPM = BroadcastSanitizer.ACTION_CAN_RPM
-        const val ACTION_CAN_SEATBELT = BroadcastSanitizer.ACTION_CAN_SEATBELT
-        const val ACTION_KNOB_MOVE = BroadcastSanitizer.ACTION_KNOB_MOVE
-        const val ACTION_WYD_CAR_INFO = BroadcastSanitizer.ACTION_WYD_CAR_INFO
-
-        const val ACTION_ENTER_THIRD_MEDIA = "com.szchoiceway.eventcenter.EventUtils.ZXW_ACTION_ENTER_THIRD_MEDIA"
-        const val EXTRA_ENTER_THIRD_MEDIA = "com.szchoiceway.eventcenter.EventUtils.ZXW_ACTION_ENTER_THIRD_MEDIA_EXTRA"
-
-        fun switchToComand(context: Context) {
-            runCatching { context.sendBroadcast(Intent(ACTION_SWITCH_ORIGINACAR)) }
-        }
-
-        fun triggerScreenOff(context: Context) {
-            runCatching {
-                context.sendBroadcast(
-                    Intent("com.android.quicksetting.BROADCAST")
-                        .setPackage("com.szchoiceway.eventcenter")
-                        .putExtra("msg", "backlight")
-                )
-            }
-        }
-
-        fun notifyThirdPartyMediaActive(context: Context, active: Boolean) {
-            runCatching {
-                context.sendBroadcast(
-                    Intent(ACTION_ENTER_THIRD_MEDIA).putExtra(EXTRA_ENTER_THIRD_MEDIA, if (active) 1 else 0)
-                )
-            }
-        }
+        const val ACTION_SWITCH_ORIGINACAR = EventCenterActions.ACTION_SWITCH_ORIGINACAR
+        const val ACTION_SHOW_BLACK_SCREEN = EventCenterActions.ACTION_SHOW_BLACK_SCREEN
+        const val ACTION_ACC_SLEEP = EventCenterActions.ACTION_ACC_SLEEP
+        const val ACTION_360_CAM = EventCenterActions.ACTION_360_CAM
+        const val ACTION_MCU_CAN = EventCenterActions.ACTION_MCU_CAN
+        const val ACTION_CAN_SPEED = EventCenterActions.ACTION_CAN_SPEED
+        const val ACTION_CAN_RPM = EventCenterActions.ACTION_CAN_RPM
+        const val ACTION_CAN_SEATBELT = EventCenterActions.ACTION_CAN_SEATBELT
+        const val ACTION_KNOB_MOVE = EventCenterActions.ACTION_KNOB_MOVE
+        const val ACTION_WYD_CAR_INFO = EventCenterActions.ACTION_WYD_CAR_INFO
+        const val ACTION_ENTER_THIRD_MEDIA = EventCenterActions.ACTION_ENTER_THIRD_MEDIA
+        const val EXTRA_ENTER_THIRD_MEDIA = EventCenterActions.EXTRA_ENTER_THIRD_MEDIA
     }
 
     private var registered = false
@@ -221,7 +237,7 @@ class EventCenterBridge(
         }
     }
 
-    fun start() {
+    override fun start() {
         if (registered) return
         val filter = IntentFilter().apply {
             BroadcastSanitizer.ALLOWED_INCOMING_ACTIONS.forEach { addAction(it) }
@@ -239,7 +255,7 @@ class EventCenterBridge(
         refreshCallStatus()
     }
 
-    fun stop() {
+    override fun stop() {
         if (!registered) return
         runCatching { context.unregisterReceiver(receiver) }
         registered = false
@@ -247,12 +263,16 @@ class EventCenterBridge(
         observingAudio = false
     }
 
+    override fun release() {
+        stop()
+    }
+
     @Suppress("DEPRECATION")
     private fun readStatus(intent: Intent): Boolean? =
         runCatching { intent.extras?.get("status") as? Boolean }.getOrNull()
 
     fun notifyThirdPartyMediaActive(active: Boolean) {
-        Companion.notifyThirdPartyMediaActive(context, active)
+        EventCenterActions.notifyThirdPartyMediaActive(context, active)
     }
 
     fun getRecentLogs(): List<String> = listOf("received=$receivedEvents repeated=$repeatedEvents lastElapsed=$lastEventAt") + recentLogs.toList()
