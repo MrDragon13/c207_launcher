@@ -37,6 +37,23 @@ if (!(Test-Path $settingsPath)) {
     }
 }
 
+$architecturePath = 'docs/ARCHITECTURE.md'
+if (!(Test-Path $architecturePath)) {
+    $missing += "missing docs/ARCHITECTURE.md"
+} else {
+    $architecture = Get-Content -Raw $architecturePath
+    foreach ($m in $required) {
+        if ($architecture -notmatch [regex]::Escape($m)) {
+            $missing += "docs/ARCHITECTURE.md missing module name: $m"
+        }
+    }
+}
+
+$releaseChecklistPath = 'docs/RELEASE_CHECKLIST.md'
+if (!(Test-Path $releaseChecklistPath)) {
+    $missing += "missing docs/RELEASE_CHECKLIST.md"
+}
+
 if ($missing.Count -gt 0) {
     Write-Host "FAIL: module skeleton check failed:"
     $missing | ForEach-Object { Write-Host " - $_" }
