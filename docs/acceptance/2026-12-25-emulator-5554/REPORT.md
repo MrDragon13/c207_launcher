@@ -18,6 +18,9 @@ Screenshots in `docs/acceptance/2026-12-25-emulator-5554/`:
 - `05-settings.png` ? Settings panel
 - `06-diagnostics.png` ? Diagnostics panel
 - `07-after-restore.png` ? after force-stop + relaunch (restore)
+- `08-scene-city-70-30.png` ? scene applied (city_70_30)
+- `09-scene-switch-split-50-50.png` ? scene switched to split_50_50 via intent
+- `10-scene-restored-after-restart.png` ? restart without extra restores split_50_50
 
 ## Logcat
 - `logcat -b crash`: no entries
@@ -26,4 +29,5 @@ Screenshots in `docs/acceptance/2026-12-25-emulator-5554/`:
 
 ## Notes
 - Legacy board-journal overlay could appear over Compose on first frame; after close, Compose shell is visible and interactive.
-- VD scene restore on relaunch verified by restart smoke (app process restarted cleanly).
+- VD scene switch+restore verified: switched city_70_30 -> split_50_50 (intent delivered to running activity), then force-stop + relaunch without extra restored persisted split_50_50.
+- No FATAL EXCEPTION / ANR / Process crash for com.c207.drive in logcat.

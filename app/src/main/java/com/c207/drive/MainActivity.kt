@@ -149,6 +149,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+        handleSceneIntent(intent)
     }
 
     override fun onStart() {
@@ -165,9 +166,23 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSceneIntent(intent)
+    }
+
     override fun onDestroy() {
         runtimeControllers.forEach { it.release() }
         super.onDestroy()
+    }
+
+    private fun handleSceneIntent(intent: android.content.Intent?) {
+        val profileId = intent?.getStringExtra("switch_profile") ?: return
+        if (::vdHostController.isInitialized) vdHostController.applyProfile(profileId)
+        val updated = settings.copy(activeProfileId = profileId)
+        settings = updated
+        lifecycleScope.launch(Dispatchers.IO) { settingsRepository.save(updated) }
     }
 
     private fun handleIntent(intent: CockpitIntent) {
