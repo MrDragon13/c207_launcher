@@ -244,4 +244,13 @@ class DriveSettingsTest {
         assertEquals(240, settings.vdDpi)
         assertFalse(DriveSettingsCodec.toJson(settings).contains("windowHostMode"))
     }
+
+    @Test
+    fun fuelToggleDefaultsToPercentAndRoundTrips() {
+        val decoded = DriveSettingsCodec.fromJson("""{"schemaVersion":4}""")
+        assertFalse(decoded.showFuelLiters)
+        val encoded = DriveSettingsCodec.toJson(decoded.copy(showFuelLiters = true))
+        assertTrue(encoded.contains("\"showFuelLiters\":true"))
+        assertTrue(DriveSettingsCodec.fromJson(encoded).showFuelLiters)
+    }
 }
