@@ -107,35 +107,32 @@ class MainActivity : AppCompatActivity() {
 
         vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { settings }
 
-        telemetryController = TelemetryController(
-            context = this,
+        val runtimeFactory = com.c207.drive.app.MainRuntimeFactory()
+        telemetryController = runtimeFactory.createTelemetry(
+            activity = this,
             speedSource = settings.speedSource,
+            boardJournalService = boardJournalServiceInjected,
             onVehicleStateChanged = { state ->
                 latestVehicleState = state
                 vehicleStateHolder.update(state)
-            },
-            boardJournalService = boardJournalServiceInjected
+            }
         )
 
-        debugToolsController = DebugToolsController(
-            context = this,
+        debugToolsController = runtimeFactory.createDebugTools(
+            activity = this,
             diagnosticsOwner = (application as com.c207.drive.app.C207DriveApp).debugDiagnosticsOwner,
             getSettings = { settings },
             setSettings = { updated ->
                 settings = updated
                 runBlocking { settingsRepository.save(updated) }
             },
-            onMessage = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() },
             stateSupplier = { latestVehicleState },
             diagnosticsEventsSupplier = { "" },
             vdSummarySupplier = { vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized" },
             eventServiceStatusSupplier = { iEventServiceBridge.summaryStatus() },
             eventServiceEventsSupplier = { iEventServiceBridge.recentEventsDump(120) },
-            sysVarSnapshotSupplier = { sysVarAdapter.dumpSnapshot(this) },
-            memorySnapshotSupplier = { com.c207.drive.system.SensorProbe.memorySummary(this) },
-            adbStatusSupplier = { wifiAdbAdapter.probeStatus(checkSocket = true).formatLine() },
-            runOnUi = { r -> runOnUiThread(r) },
-            isUiAlive = { !isDestroyed && !isFinishing }
+            sysVarAdapter = sysVarAdapter,
+            wifiAdbAdapter = wifiAdbAdapter
         )
 
         setContent {
