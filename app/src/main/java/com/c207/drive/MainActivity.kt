@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
 
     private val vehicleStateHolder = CockpitVehicleStateHolder()
     private val quickControlsStateHolder = com.c207.drive.ui.controllers.QuickControlsStateHolder()
+    private lateinit var journalStateHolder: com.c207.drive.ui.controllers.JournalStateHolder
     private val cockpitViewModel: CockpitViewModel by viewModels {
         object : androidx.lifecycle.ViewModelProvider.Factory {
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
@@ -54,7 +55,8 @@ class MainActivity : AppCompatActivity() {
                         override val settings = settingsRepository.settingsFlow()
                         override suspend fun update(transform: (DriveSettings) -> DriveSettings) = settingsRepository.update(transform)
                     },
-                    quickControlsStateHolder
+                    quickControlsStateHolder,
+                    journalStateHolder
                 ) as T
             }
         }
@@ -105,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         settings = runBlocking { settingsRepository.load() }
         iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
         oemGate = OemActionGate(this)
+        journalStateHolder = com.c207.drive.ui.controllers.JournalStateHolder(boardJournalServiceInjected)
         platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
 
         vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { settings }
@@ -152,9 +155,11 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         runtimeControllers.forEach { it.start() }
         if (::platformActions.isInitialized) platformActions.refreshQuickControlsState()
+        if (::journalStateHolder.isInitialized) journalStateHolder.start()
     }
 
     override fun onStop() {
+        if (::journalStateHolder.isInitialized) journalStateHolder.stop()
         runtimeControllers.forEach { it.stop() }
         super.onStop()
     }

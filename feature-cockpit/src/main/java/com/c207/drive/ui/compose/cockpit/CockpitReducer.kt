@@ -4,7 +4,7 @@ import com.c207.drive.core.model.VehicleState
 import com.c207.drive.settings.DriveSettings
 
 object CockpitReducer {
-    fun reduce(vehicle: VehicleState, settings: DriveSettings, panel: CockpitPanel?, journalTab: String = "OVERVIEW", quickControls: QuickControlsUiState = QuickControlsUiState()): CockpitUiState {
+    fun reduce(vehicle: VehicleState, settings: DriveSettings, panel: CockpitPanel?, journalTab: String = "OVERVIEW", quickControls: QuickControlsUiState = QuickControlsUiState(), journalSnapshot: com.c207.drive.journal.JournalSummarySnapshot = com.c207.drive.journal.JournalSummarySnapshot()): CockpitUiState {
         val showLiters = settings.showFuelLiters
         val fuelLabel = if (showLiters) "л" else "%"
         val fuelValueText = if (showLiters) {
@@ -63,7 +63,7 @@ object CockpitReducer {
             settings = SettingsUiState(showFuelLiters = showLiters),
             driveSettings = settings,
             quickControls = quickControls,
-            journal = JournalUiState(visible = panel == CockpitPanel.JOURNAL, selectedTab = journalTab),
+            journal = JournalUiState(visible = panel == CockpitPanel.JOURNAL, selectedTab = journalTab, snapshot = journalSnapshot),
             showFuelLiters = showLiters,
             openPanel = panel,
             ecoupe = ecoupe

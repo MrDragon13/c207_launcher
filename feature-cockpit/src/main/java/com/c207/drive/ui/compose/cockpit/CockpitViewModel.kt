@@ -25,11 +25,18 @@ interface CockpitQuickControlsSource {
     val state: StateFlow<QuickControlsUiState>
 }
 
+interface CockpitJournalSource {
+    val state: StateFlow<com.c207.drive.journal.JournalSummarySnapshot>
+}
+
 class CockpitViewModel(
     private val vehicleStateStore: CockpitVehicleStateSource,
     private val settingsRepository: CockpitSettingsSource,
     private val quickControlsSource: CockpitQuickControlsSource = object : CockpitQuickControlsSource {
         override val state: StateFlow<QuickControlsUiState> = MutableStateFlow(QuickControlsUiState())
+    },
+    private val journalSource: CockpitJournalSource = object : CockpitJournalSource {
+        override val state: StateFlow<com.c207.drive.journal.JournalSummarySnapshot> = MutableStateFlow(com.c207.drive.journal.JournalSummarySnapshot())
     }
 ) : ViewModel() {
 
@@ -41,9 +48,16 @@ class CockpitViewModel(
         settingsRepository.settings,
         selectedPanelState,
         journalTabState,
-        quickControlsSource.state
-    ) { vehicle, settings, panel, journalTab, quickControls ->
-        CockpitReducer.reduce(vehicle, settings, panel, journalTab, quickControls)
+        quickControlsSource.state,
+        journalSource.state
+    ) { values ->
+        val vehicle = values[0] as com.c207.drive.core.model.VehicleState
+        val settings = values[1] as DriveSettings
+        val panel = values[2] as CockpitPanel?
+        val journalTab = values[3] as String
+        val quickControls = values[4] as QuickControlsUiState
+        val journal = values[5] as com.c207.drive.journal.JournalSummarySnapshot
+        CockpitReducer.reduce(vehicle, settings, panel, journalTab, quickControls, journal)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
