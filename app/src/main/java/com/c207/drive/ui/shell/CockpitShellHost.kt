@@ -151,8 +151,7 @@ class CockpitShellHost(
                 }
                 override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
                     if (clockShadeTriggered) return false
-                    callbacks.onClockToggleSpeed()
-                    return true
+                    return dockIdleClockBar.performClick()
                 }
                 override fun onScroll(
                     e1: android.view.MotionEvent?,

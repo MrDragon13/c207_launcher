@@ -16,9 +16,14 @@ import com.c207.drive.media.MediaSessionController
 import com.c207.drive.media.MediaUiState
 import com.c207.drive.settings.AccentTheme
 import com.c207.drive.settings.DriveSettings
+import com.c207.drive.shell.v3.AdaptiveSurfacePolicy
+import com.c207.drive.shell.v3.ContextSlotKind
 import com.c207.drive.shell.v3.MotionMode
+import com.c207.drive.shell.v3.ShellStateV3
+import com.c207.drive.shell.v3.VerifiedVehicleAlert
 import com.c207.drive.system.SettingsBackupManager
 import com.c207.drive.system.WifiAdbAdapter
+import com.c207.drive.ui.VehicleStatusChips
 import com.c207.drive.ui.controllers.DebugToolsController
 import com.c207.drive.ui.controllers.PlatformActionsController
 import com.c207.drive.ui.controllers.VdHostController
@@ -100,6 +105,7 @@ internal class CockpitShellBinder(
 
     private var pendingAppAssignZoneId: String? = null
     private var lastThirdPartyMediaActive: Boolean? = null
+    private var lastContextSlotKind: ContextSlotKind = ContextSlotKind.EMPTY
     private val isDebuggable: Boolean
         get() = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
@@ -598,6 +604,43 @@ internal class CockpitShellBinder(
         stageController.renderVehicle(status, settingsProvider())
         vehicleCenterController.render(status, settingsProvider())
         journalHost.updateLiveState(state, rawFrameCacheProvider())
+        updateVehicleAlertCapsule(status)
+    }
+
+    private fun updateVehicleAlertCapsule(status: VehicleStatus) {
+        if (!::shellHost.isInitialized || !::zoneSceneCoordinator.isInitialized) return
+        val dangerChip = VehicleStatusChips.build(status).firstOrNull { it.level >= 3 }
+        val alert = dangerChip?.let {
+            VerifiedVehicleAlert(id = it.label, title = it.label, subtitle = "Автомобиль", critical = true)
+        }
+        val shellState = ShellStateV3(
+            verifiedVehicleAlert = alert,
+            sceneRetry = if (zoneSceneCoordinator.sceneApplyFailed) {
+                com.c207.drive.shell.v3.CockpitCommand.SwitchScene(settingsProvider().activeProfileId)
+            } else null,
+        )
+        val slot = AdaptiveSurfacePolicy.select(shellState)
+        if (slot.kind == lastContextSlotKind && slot.kind != ContextSlotKind.VERIFIED_VEHICLE_ALERT) return
+        lastContextSlotKind = slot.kind
+        when (slot.kind) {
+            ContextSlotKind.VERIFIED_VEHICLE_ALERT -> {
+                shellHost.updateStatusCapsule(slot.title, slot.subtitle, showChevron = true, dotColor = 0xFFE5534B.toInt())
+                shellHost.setContextSlot(CockpitShellHost.ContextSlotMode.STATUS_CAPSULE)
+            }
+            ContextSlotKind.SCENE_RECOVERY -> {
+                shellHost.updateStatusCapsule(slot.title, slot.subtitle, showChevron = true, dotColor = 0xFFE6AD58.toInt())
+                shellHost.setContextSlot(CockpitShellHost.ContextSlotMode.STATUS_CAPSULE)
+            }
+            else -> if (shellHost.currentContextSlot == CockpitShellHost.ContextSlotMode.STATUS_CAPSULE) {
+                val s = settingsProvider()
+                val profile = zoneSceneCoordinator.buildProfile(s.activeProfileId, s.customPrimaryPercent)
+                val singleNav = profile.zones.size == 1 && profile.zones.first().id == "nav"
+                shellHost.setContextSlot(
+                    if (singleNav) CockpitShellHost.ContextSlotMode.MEDIA_PILL
+                    else CockpitShellHost.ContextSlotMode.CLOCK
+                )
+            }
+        }
     }
 
     fun handleBackAction(): Boolean {
