@@ -32,9 +32,10 @@ object CockpitReducer {
                     source = vehicle.coolantSecondaryC.source
                 ),
                 DiagnosticsItem(
-                    label = "Диаг. 0x355.b1 (не КПП)",
+                    label = "Темп. 0x355.b1 (не КПП)",
                     value = vehicle.temp355B1C.value?.toString() ?: "--",
-                    source = "0x355.b1"
+                    source = "0x355.b1",
+                    diagnosticOnly = true
                 )
             )
         )
@@ -59,6 +60,10 @@ object CockpitReducer {
             fuelValueText = fuelValueText,
             limLabel = limLabel,
             diagnostics = diagnostics,
+            settings = SettingsUiState(showFuelLiters = showLiters),
+            driveSettings = settings,
+            quickControls = QuickControlsUiState(),
+            journal = JournalUiState(visible = panel == CockpitPanel.JOURNAL),
             showFuelLiters = showLiters,
             openPanel = panel,
             ecoupe = ecoupe

@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,13 +16,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.settings.DriveSettings
 import com.c207.drive.ui.compose.cockpit.components.ECoupeWidget
+import com.c207.drive.ui.compose.diagnostics.DiagnosticsScreen
 import com.c207.drive.ui.compose.interop.VdZoneHostView
+import com.c207.drive.ui.compose.journal.JournalOverlay
+import com.c207.drive.ui.compose.quickcontrols.QuickControlsSheet
+import com.c207.drive.ui.compose.settings.SettingsScreen
 
 fun previewState(): CockpitUiState = CockpitReducer.reduce(
     vehicle = VehicleState(),
@@ -70,11 +70,46 @@ fun CockpitApp(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Spacer(modifier = Modifier.weight(1f))
+                Button(onClick = { onIntent(CockpitIntent.OpenPanel(CockpitPanel.QUICK_CONTROLS)) }) {
+                    Text("Быстро")
+                }
+                Button(onClick = { onIntent(CockpitIntent.OpenPanel(CockpitPanel.SETTINGS)) }) {
+                    Text("Настройки")
+                }
+                Button(onClick = { onIntent(CockpitIntent.OpenPanel(CockpitPanel.JOURNAL)) }) {
+                    Text("Журнал")
+                }
                 Button(onClick = { onIntent(CockpitIntent.OpenPanel(CockpitPanel.DIAGNOSTICS)) }) {
                     Text("Диагностика")
                 }
+            }
+
+            when (state.openPanel) {
+                CockpitPanel.DIAGNOSTICS -> DiagnosticsScreen(
+                    state = state.diagnostics,
+                    onClose = { onIntent(CockpitIntent.ClosePanel) }
+                )
+
+                CockpitPanel.SETTINGS -> SettingsScreen(
+                    settings = state.driveSettings,
+                    onIntent = onIntent,
+                    onClose = { onIntent(CockpitIntent.ClosePanel) }
+                )
+
+                CockpitPanel.QUICK_CONTROLS -> QuickControlsSheet(
+                    state = state.quickControls,
+                    onIntent = onIntent
+                )
+
+                CockpitPanel.JOURNAL -> JournalOverlay(
+                    state = state.journal,
+                    onIntent = onIntent
+                )
+
+                null, CockpitPanel.NONE -> Unit
             }
 
             if (vdHostFactory != null) {
@@ -86,43 +121,6 @@ fun CockpitApp(
                 )
             } else {
                 Spacer(modifier = Modifier.weight(1f, fill = true))
-            }
-
-            DiagnosticsPanel(
-                state = state.diagnostics,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("panel_diagnostics")
-            )
-        }
-    }
-}
-
-@Composable
-private fun DiagnosticsPanel(
-    state: DiagnosticsUiState,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "Диагностика",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(state.items) { item ->
-                    Text(
-                        text = "${item.label}: ${item.value} (${item.source})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }

@@ -53,6 +53,22 @@ class CockpitViewModel @Inject constructor(
 
             is CockpitIntent.OpenPanel -> selectedPanelState.value = intent.panel
             CockpitIntent.ClosePanel -> selectedPanelState.value = null
+
+            // Quick controls / journal actions are dispatched by Compose screens.
+            // Platform-side effects are wired by the host; VM accepts them to keep
+            // the intent contract stable (no direct XML inflation in UI layer).
+            CockpitIntent.QuickActionScreenOff,
+            CockpitIntent.QuickActionOpenHeadUnitSettings,
+            CockpitIntent.QuickActionNightDrive,
+            CockpitIntent.QuickActionOpenAllSettings,
+            CockpitIntent.QuickActionToggleWifiAdb,
+            CockpitIntent.QuickActionConnectPreferredWifi,
+            is CockpitIntent.QuickActionSetBrightness,
+            is CockpitIntent.JournalSelectTab,
+            CockpitIntent.JournalAddMarker,
+            CockpitIntent.JournalResetSmartJourney,
+            CockpitIntent.JournalCalibrateTpms,
+            CockpitIntent.JournalRequestRefresh -> Unit
         }
     }
 }
