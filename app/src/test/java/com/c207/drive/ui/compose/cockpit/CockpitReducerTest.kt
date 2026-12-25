@@ -22,18 +22,19 @@ class CockpitReducerTest {
         val vehicle = VehicleState(
             coolantTempC = VehicleSignal.valid(90, "0x355.b0", 1),
             coolantSecondaryC = VehicleSignal.valid(88, "0x231.b1", 1),
-            temp355B1C = VehicleSignal.unavailable("0x355.b1_candidate"), // diagnostic-only; never gearbox
+            temp355B1C = VehicleSignal.valid(77, "0x355.b1", 1), // diagnostic-only; never gearbox
             limActive = VehicleSignal.valid(true, "0x0045_lim_mode", 1)
         )
         val ui = CockpitReducer.reduce(vehicle, DriveSettings(), null)
         assertTrue(ui.diagnostics.items.any { it.source.contains("0x355.b1") && !it.label.contains("gearbox", ignoreCase = true) && !it.label.contains("АКПП", ignoreCase = true) })
-        assertEquals("mode LIM", ui.limLabel) // UI may localize; semantic contract is mode (not active)
+        assertEquals("Режим LIM", ui.limLabel)
+        assertEquals(null, ui.ecoupe.gearboxTempC)
         assertTrue(ui.diagnostics.items.none { it.label.contains("gearbox", ignoreCase = true) && it.source.contains("0x355.b1") })
     }
 
     @Test
     fun reducer_stillMarksLimAsMode_afterLegacyRemoval() {
         val ui = CockpitReducer.reduce(VehicleState(limActive = VehicleSignal.valid(false, "0x0045_tempo", 1)), DriveSettings(), null)
-        assertEquals("mode TEMPO", ui.limLabel)
+        assertEquals("Режим TEMPO", ui.limLabel)
     }
 }

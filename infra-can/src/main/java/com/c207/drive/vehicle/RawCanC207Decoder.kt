@@ -63,8 +63,9 @@ object RawCanC207Decoder {
         data class CoolantTemp(val tempC: Int?) : Reading
 
         /**
-         * 0x0355 (CAN1): b0−40 = secondary coolant/head temperature, b1−40 = gearbox (ATF)
-         * temperature, b2−40 = engine oil temperature (confirmed live; all-FF before start).
+         * 0x0355 (CAN1): b0−40 = secondary coolant/head temperature, b1−40 = provisional diagnostic
+         * temperature candidate (`temp355B1C`, never mapped to gearbox/ATF), b2−40 = engine oil
+         * temperature (confirmed live; all-FF before start).
          */
         data class EngineTemperatures(val oilTempC: Int?, val coolantSecondaryC: Int?, val temp355B1C: Int? = null) : Reading
 

@@ -18,7 +18,7 @@ class BoardJournalServiceLifecycleTest {
     @Test
     fun serviceImplementsLifecycleBoundAndStopsAfterRelease() {
         val context = RuntimeEnvironment.getApplication()
-        val db = BoardJournalDatabase.open(context, "test_journal_lifecycle.db")
+        val db = BoardJournalDatabase.open(context, "test_journal_lifecycle.db", allowMainThreadQueries = true)
         try {
             val repo = JournalRepository(db, db.journalDao())
             val service = BoardJournalService(

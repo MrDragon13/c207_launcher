@@ -781,22 +781,33 @@ class VirtualDisplayZoneHost(
         return toRestore
     }
 
+    private fun buildLaunchIntent(
+        holder: ZoneHolder,
+        packageName: String,
+        activityName: String?,
+        errorPrefix: String = ""
+    ): Intent? {
+        return if (!activityName.isNullOrBlank()) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setClassName(packageName, activityName)
+            }
+        } else {
+            context.packageManager.getLaunchIntentForPackage(packageName)
+                ?: run {
+                    holder.lastError = "${errorPrefix}noLaunchIntent:$packageName"
+                    null
+                }
+        }
+    }
+
     fun restartZoneApp(zoneId: String): Boolean {
         val holder = zones[zoneId] ?: return false
         cancelAnimatedClose(holder)
         val pkg = holder.activePackage ?: return false
         val vdId = holder.displayId
         if (vdId <= 0) return false
-        val activity = holder.activeActivity
-        val intent = if (!activity.isNullOrBlank()) {
-            Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-                setClassName(pkg, activity)
-            }
-        } else {
-            holder.lastError = "restart:noActivity"
-            return false
-        }
+        val intent = buildLaunchIntent(holder, pkg, holder.activeActivity, errorPrefix = "restart:") ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val options = ActivityOptions.makeBasic()
         options.launchDisplayId = vdId
@@ -903,18 +914,7 @@ class VirtualDisplayZoneHost(
             holder.pendingLaunch = true
             return true
         }
-        val intent = if (!activityName.isNullOrBlank()) {
-            Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-                setClassName(packageName, activityName)
-            }
-        } else {
-            context.packageManager.getLaunchIntentForPackage(packageName)
-                ?: run {
-                    holder.lastError = "noLaunchIntent:$packageName"
-                    return false
-                }
-        }
+        val intent = buildLaunchIntent(holder, packageName, activityName) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
 
         // If the app already has a task on display 0 or another display, attempt to move it first

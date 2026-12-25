@@ -15,8 +15,8 @@ object CockpitReducer {
 
         val limLabel = when {
             !vehicle.limActive.isUsable() -> ""
-            vehicle.limActive.value == true -> "mode LIM"
-            else -> "mode TEMPO"
+            vehicle.limActive.value == true -> "Режим LIM"
+            else -> "Режим TEMPO"
         }
 
         val diagnostics = DiagnosticsUiState(

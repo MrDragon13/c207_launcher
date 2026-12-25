@@ -4,16 +4,15 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 @Singleton
 class SettingsRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val dataStore: DataStore<Preferences>
 ) {
     val settings: Flow<DriveSettings>
@@ -36,10 +35,9 @@ class SettingsRepository @Inject constructor(
     }
 
     // Durable/awaited commit-equivalent; no fire-and-forget.
-    suspend fun saveConfirmed(settings: DriveSettings): Boolean = runCatching {
+    suspend fun saveConfirmed(settings: DriveSettings): Boolean = runSuspendBool {
         dataStore.edit { it[SettingsKeys.SETTINGS_JSON] = DriveSettingsCodec.toJson(settings) }
-        true
-    }.getOrDefault(false)
+    }
 
     suspend fun recordRecentApp(packageName: String) {
         // Migrate logic from DriveSettingsStore.recordRecentApp.
@@ -78,27 +76,34 @@ class SettingsRepository @Inject constructor(
 
     suspend fun pendingHostImportJson(): String? = hostImportRollbackJson()
 
-    suspend fun finishHostImport(): Boolean = runCatching {
+    suspend fun finishHostImport(): Boolean = runSuspendBool {
         clearHostImportRollback()
-        true
-    }.getOrDefault(false)
+    }
 
-    suspend fun finishHostImport(rollback: DriveSettings?): Boolean = runCatching {
+    suspend fun finishHostImport(rollback: DriveSettings?): Boolean = runSuspendBool {
         dataStore.edit { prefs ->
             prefs.remove(SettingsKeys.HOST_IMPORT_ROLLBACK)
             if (rollback != null) {
                 prefs[SettingsKeys.SETTINGS_JSON] = DriveSettingsCodec.toJson(rollback)
             }
         }
-        true
-    }.getOrDefault(false)
+    }
+
+    private inline fun runSuspendBool(block: () -> Unit): Boolean =
+        try {
+            block()
+            true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            false
+        }
 
     companion object {
         private val testSeq = java.util.concurrent.atomic.AtomicInteger(0)
 
         fun createForTest(context: Context): SettingsRepository =
             SettingsRepository(
-                context,
                 testDataStore(context, "c207_drive_settings_ds_test_${testSeq.incrementAndGet()}")
             )
     }

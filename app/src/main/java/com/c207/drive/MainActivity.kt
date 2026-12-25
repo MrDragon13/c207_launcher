@@ -40,10 +40,10 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var sysVarAdapter: SysVarAdapter
     @Inject lateinit var wifiAdbAdapter: WifiAdbAdapter
     @Inject lateinit var boardJournalServiceInjected: com.c207.drive.journal.BoardJournalService
-
-    private val vehicleStateHolder = CockpitVehicleStateHolder()
-    private val quickControlsStateHolder = com.c207.drive.ui.controllers.QuickControlsStateHolder()
-    private lateinit var journalStateHolder: com.c207.drive.ui.controllers.JournalStateHolder
+    @Inject lateinit var vehicleStateHolder: CockpitVehicleStateHolder
+    @Inject lateinit var quickControlsStateHolder: com.c207.drive.ui.controllers.QuickControlsStateHolder
+    @Inject lateinit var journalStateHolder: com.c207.drive.ui.controllers.JournalStateHolder
+    @Inject lateinit var debugDiagnosticsOwner: com.c207.drive.system.DebugDiagnosticsOwner
     private val cockpitViewModel: CockpitViewModel by viewModels {
         object : androidx.lifecycle.ViewModelProvider.Factory {
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
@@ -106,7 +106,6 @@ class MainActivity : AppCompatActivity() {
 
         iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
         oemGate = OemActionGate(this)
-        journalStateHolder = com.c207.drive.ui.controllers.JournalStateHolder(boardJournalServiceInjected)
         platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
 
         vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { currentSettings }
@@ -124,7 +123,7 @@ class MainActivity : AppCompatActivity() {
 
         debugToolsController = runtimeFactory.createDebugTools(
             activity = this,
-            diagnosticsOwner = (application as com.c207.drive.app.C207DriveApp).debugDiagnosticsOwner,
+            diagnosticsOwner = debugDiagnosticsOwner,
             getSettings = { currentSettings },
             setSettings = { updated ->
                 updateSettings { it.copy(debugHttpEnabled = updated.debugHttpEnabled) }

@@ -24,8 +24,8 @@ internal class PlatformActionsController(
 ) {
     fun screenOff() {
         val res = oemGate.triggerScreenOff()
-        if (!res.success && !activity.isDestroyed) {
-            Toast.makeText(activity, "Screen off failed", Toast.LENGTH_SHORT).show()
+        if (!res.success) {
+            showToast("Screen off failed")
         }
     }
 
@@ -33,7 +33,7 @@ internal class PlatformActionsController(
         runCatching {
             activity.startActivity(activity.packageManager.getLaunchIntentForPackage("com.szchoiceway.settings"))
         }.onFailure {
-            Toast.makeText(activity, "Settings app not found", Toast.LENGTH_SHORT).show()
+            showToast("Settings app not found")
         }
     }
 
@@ -50,13 +50,19 @@ internal class PlatformActionsController(
             quickControlsStateHolder?.update { it.copy(wifiAdbEnabled = enabled) }
             val msg = res.getOrElse { "ADB error: ${it.message}" }
             withContext(Dispatchers.Main) {
-                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+                showToast(msg, Toast.LENGTH_LONG)
             }
         }
     }
 
     fun connectPreferredWifi() {
-        Toast.makeText(activity, "Wi-Fi: auto-connect unavailable", Toast.LENGTH_SHORT).show()
+        showToast("Wi-Fi: auto-connect unavailable")
+    }
+
+    private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
+        if (!activity.isDestroyed && !activity.isFinishing) {
+            Toast.makeText(activity, message, duration).show()
+        }
     }
 
     fun refreshQuickControlsState() {

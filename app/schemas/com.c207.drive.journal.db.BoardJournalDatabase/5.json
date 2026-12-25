@@ -1,0 +1,1174 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "7c5cbd9b573466f9e60509007b439c85",
+    "entities": [
+      {
+        "tableName": "trips",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `started_at_ms` INTEGER NOT NULL, `ended_at_ms` INTEGER, `start_odo_km` REAL, `end_odo_km` REAL, `distance_km` REAL NOT NULL DEFAULT 0, `duration_sec` INTEGER NOT NULL DEFAULT 0, `moving_sec` INTEGER NOT NULL DEFAULT 0, `idle_sec` INTEGER NOT NULL DEFAULT 0, `avg_speed_kmh` REAL, `max_speed_kmh` REAL, `avg_rpm` REAL, `max_rpm` INTEGER, `max_coolant_c` INTEGER, `min_battery_v` REAL, `fuel_start_l` INTEGER, `fuel_end_l` INTEGER, `fuel_used_l` REAL NOT NULL DEFAULT 0, `avg_l100` REAL, `outside_temp_avg_c` REAL, `ac_share` REAL NOT NULL DEFAULT 0, `mean_gas_pct` REAL NOT NULL DEFAULT 0, `heavy_gas_share` REAL NOT NULL DEFAULT 0, `high_rpm_share` REAL NOT NULL DEFAULT 0, `coast_share` REAL NOT NULL DEFAULT 0, `cold_drive_km` REAL NOT NULL DEFAULT 0, `is_short_cold` INTEGER NOT NULL DEFAULT 0, `is_weekend` INTEGER NOT NULL DEFAULT 0, `hard_accel_count` INTEGER NOT NULL DEFAULT 0, `hard_brake_count` INTEGER NOT NULL DEFAULT 0, `wheel_slip_count` INTEGER NOT NULL DEFAULT 0, `lat_g_max` REAL, `speed_bins_json` TEXT, `elev_gain_m` REAL, `elev_loss_m` REAL, `start_lat` REAL, `start_lon` REAL, `end_lat` REAL, `end_lon` REAL, `route_cluster_id` INTEGER, `calc_version` INTEGER NOT NULL DEFAULT 2, `ac_observed` INTEGER NOT NULL DEFAULT 0, `gas_observed` INTEGER NOT NULL DEFAULT 0, `started_after_boot_delay` INTEGER NOT NULL DEFAULT 0)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtMs",
+            "columnName": "started_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAtMs",
+            "columnName": "ended_at_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "startOdoKm",
+            "columnName": "start_odo_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "endOdoKm",
+            "columnName": "end_odo_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "distanceKm",
+            "columnName": "distance_km",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "durationSec",
+            "columnName": "duration_sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "movingSec",
+            "columnName": "moving_sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "idleSec",
+            "columnName": "idle_sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "avgSpeedKmh",
+            "columnName": "avg_speed_kmh",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "maxSpeedKmh",
+            "columnName": "max_speed_kmh",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "avgRpm",
+            "columnName": "avg_rpm",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "maxRpm",
+            "columnName": "max_rpm",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "maxCoolantC",
+            "columnName": "max_coolant_c",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "minBatteryV",
+            "columnName": "min_battery_v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "fuelStartL",
+            "columnName": "fuel_start_l",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "fuelEndL",
+            "columnName": "fuel_end_l",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "fuelUsedL",
+            "columnName": "fuel_used_l",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "avgL100",
+            "columnName": "avg_l100",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "outsideTempAvgC",
+            "columnName": "outside_temp_avg_c",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "acShare",
+            "columnName": "ac_share",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "meanGasPct",
+            "columnName": "mean_gas_pct",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "heavyGasShare",
+            "columnName": "heavy_gas_share",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "highRpmShare",
+            "columnName": "high_rpm_share",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "coastShare",
+            "columnName": "coast_share",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "coldDriveKm",
+            "columnName": "cold_drive_km",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isShortCold",
+            "columnName": "is_short_cold",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isWeekend",
+            "columnName": "is_weekend",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "hardAccelCount",
+            "columnName": "hard_accel_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "hardBrakeCount",
+            "columnName": "hard_brake_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "wheelSlipCount",
+            "columnName": "wheel_slip_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "latGMax",
+            "columnName": "lat_g_max",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "speedBinsJson",
+            "columnName": "speed_bins_json",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "elevGainM",
+            "columnName": "elev_gain_m",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "elevLossM",
+            "columnName": "elev_loss_m",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "startLat",
+            "columnName": "start_lat",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "startLon",
+            "columnName": "start_lon",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "endLat",
+            "columnName": "end_lat",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "endLon",
+            "columnName": "end_lon",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "routeClusterId",
+            "columnName": "route_cluster_id",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "calcVersion",
+            "columnName": "calc_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "2"
+          },
+          {
+            "fieldPath": "acObserved",
+            "columnName": "ac_observed",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "gasObserved",
+            "columnName": "gas_observed",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "startedAfterBootDelay",
+            "columnName": "started_after_boot_delay",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_trips_started",
+            "unique": false,
+            "columnNames": [
+              "started_at_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_trips_started` ON `${TABLE_NAME}` (`started_at_ms`)"
+          },
+          {
+            "name": "idx_trips_cluster",
+            "unique": false,
+            "columnNames": [
+              "route_cluster_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_trips_cluster` ON `${TABLE_NAME}` (`route_cluster_id`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "refuels",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `odometer_km` REAL NOT NULL, `liters_before` INTEGER NOT NULL, `liters_after` INTEGER NOT NULL, `liters_added` INTEGER NOT NULL, `distance_since_prev_km` REAL, `tank_l100` REAL, `price_per_liter` REAL, `total_cost` REAL, `note` TEXT, `calc_version` INTEGER NOT NULL DEFAULT 2)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "odometerKm",
+            "columnName": "odometer_km",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "litersBefore",
+            "columnName": "liters_before",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "litersAfter",
+            "columnName": "liters_after",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "litersAdded",
+            "columnName": "liters_added",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "distanceSincePrevKm",
+            "columnName": "distance_since_prev_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "tankL100",
+            "columnName": "tank_l100",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "pricePerLiter",
+            "columnName": "price_per_liter",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "totalCost",
+            "columnName": "total_cost",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "calcVersion",
+            "columnName": "calc_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "2"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_refuels_ts",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_refuels_ts` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "crank_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `rest_voltage_v` REAL, `min_crank_voltage_v` REAL, `crank_duration_ms` INTEGER, `alt_recovery_ms` INTEGER, `idle_load_min_v` REAL, `outside_temp_c` REAL, `coolant_start_c` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restVoltageV",
+            "columnName": "rest_voltage_v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "minCrankVoltageV",
+            "columnName": "min_crank_voltage_v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "crankDurationMs",
+            "columnName": "crank_duration_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "altRecoveryMs",
+            "columnName": "alt_recovery_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "idleLoadMinV",
+            "columnName": "idle_load_min_v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "outsideTempC",
+            "columnName": "outside_temp_c",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "coolantStartC",
+            "columnName": "coolant_start_c",
+            "affinity": "INTEGER",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "parking_sessions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `parked_at_ms` INTEGER NOT NULL, `woke_at_ms` INTEGER, `voltage_park_v` REAL, `voltage_wake_v` REAL, `duration_hours` REAL, `drain_mv_per_hour` REAL, `outside_temp_c` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parkedAtMs",
+            "columnName": "parked_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wokeAtMs",
+            "columnName": "woke_at_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "voltageParkV",
+            "columnName": "voltage_park_v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "voltageWakeV",
+            "columnName": "voltage_wake_v",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "durationHours",
+            "columnName": "duration_hours",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "drainMvPerHour",
+            "columnName": "drain_mv_per_hour",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "outsideTempC",
+            "columnName": "outside_temp_c",
+            "affinity": "REAL",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "warmup_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `start_coolant_c` INTEGER NOT NULL, `outside_temp_c` REAL, `sec_to_70c` INTEGER, `sec_to_85c` INTEGER, `km_to_85c` REAL, `steady_coolant_median_c` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startCoolantC",
+            "columnName": "start_coolant_c",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "outsideTempC",
+            "columnName": "outside_temp_c",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "secTo70c",
+            "columnName": "sec_to_70c",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "secTo85c",
+            "columnName": "sec_to_85c",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "kmTo85c",
+            "columnName": "km_to_85c",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "steadyCoolantMedianC",
+            "columnName": "steady_coolant_median_c",
+            "affinity": "REAL",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "accel_runs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `run_type` TEXT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `manual` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `split_30_ms` INTEGER, `split_60_ms` INTEGER, `split_80_ms` INTEGER, `distance_m` REAL, `peak_g` REAL, `outside_temp_c` REAL, `coolant_c` INTEGER, `fuel_l` INTEGER, `max_rpm` INTEGER, `avg_gas_pct` REAL, `ac_on` INTEGER, `slope_pct` REAL, `wheel_slip` INTEGER NOT NULL DEFAULT 0, `is_valid` INTEGER NOT NULL DEFAULT 1, `trace` TEXT)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "runType",
+            "columnName": "run_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "manual",
+            "columnName": "manual",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "split30Ms",
+            "columnName": "split_30_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "split60Ms",
+            "columnName": "split_60_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "split80Ms",
+            "columnName": "split_80_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "distanceM",
+            "columnName": "distance_m",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "peakG",
+            "columnName": "peak_g",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "outsideTempC",
+            "columnName": "outside_temp_c",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "coolantC",
+            "columnName": "coolant_c",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "fuelL",
+            "columnName": "fuel_l",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "maxRpm",
+            "columnName": "max_rpm",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "avgGasPct",
+            "columnName": "avg_gas_pct",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "acOn",
+            "columnName": "ac_on",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "slopePct",
+            "columnName": "slope_pct",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "wheelSlip",
+            "columnName": "wheel_slip",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isValid",
+            "columnName": "is_valid",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "trace",
+            "columnName": "trace",
+            "affinity": "TEXT",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_accel_best",
+            "unique": false,
+            "columnNames": [
+              "run_type",
+              "is_valid",
+              "duration_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_accel_best` ON `${TABLE_NAME}` (`run_type`, `is_valid`, `duration_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "service_items",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `last_date_ms` INTEGER, `last_odo_km` REAL, `last_engine_hours` REAL, `interval_km` REAL, `interval_hours` REAL, `interval_days` INTEGER, `use_assyst` INTEGER NOT NULL DEFAULT 0)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastDateMs",
+            "columnName": "last_date_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "lastOdoKm",
+            "columnName": "last_odo_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "lastEngineHours",
+            "columnName": "last_engine_hours",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "intervalKm",
+            "columnName": "interval_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "intervalHours",
+            "columnName": "interval_hours",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "intervalDays",
+            "columnName": "interval_days",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "useAssyst",
+            "columnName": "use_assyst",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "journal_entries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `odometer_km` REAL, `category` TEXT NOT NULL, `code` TEXT, `title` TEXT NOT NULL, `details` TEXT, `cost` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "odometerKm",
+            "columnName": "odometer_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "code",
+            "columnName": "code",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "details",
+            "columnName": "details",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "cost",
+            "columnName": "cost",
+            "affinity": "REAL",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_entries_ts",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_entries_ts` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "route_clusters",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `label` TEXT, `start_lat` REAL NOT NULL, `start_lon` REAL NOT NULL, `end_lat` REAL NOT NULL, `end_lon` REAL NOT NULL, `trip_count` INTEGER NOT NULL DEFAULT 0, `avg_duration_sec` REAL, `best_duration_sec` INTEGER, `avg_l100` REAL, `winter_l100` REAL, `summer_l100` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "startLat",
+            "columnName": "start_lat",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startLon",
+            "columnName": "start_lon",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endLat",
+            "columnName": "end_lat",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endLon",
+            "columnName": "end_lon",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tripCount",
+            "columnName": "trip_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "avgDurationSec",
+            "columnName": "avg_duration_sec",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "bestDurationSec",
+            "columnName": "best_duration_sec",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "avgL100",
+            "columnName": "avg_l100",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "winterL100",
+            "columnName": "winter_l100",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "summerL100",
+            "columnName": "summer_l100",
+            "affinity": "REAL",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "wheel_ratio_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `odometer_km` REAL NOT NULL, `is_calibration` INTEGER NOT NULL DEFAULT 0, `ratio_fl` REAL NOT NULL, `ratio_fr` REAL NOT NULL, `ratio_rl` REAL NOT NULL, `ratio_rr` REAL NOT NULL, `front_rear_ratio` REAL NOT NULL, `gps_speed_ratio` REAL, `sample_count` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "odometerKm",
+            "columnName": "odometer_km",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCalibration",
+            "columnName": "is_calibration",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "ratioFl",
+            "columnName": "ratio_fl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ratioFr",
+            "columnName": "ratio_fr",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ratioRl",
+            "columnName": "ratio_rl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ratioRr",
+            "columnName": "ratio_rr",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "frontRearRatio",
+            "columnName": "front_rear_ratio",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gpsSpeedRatio",
+            "columnName": "gps_speed_ratio",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "sampleCount",
+            "columnName": "sample_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_wheel_odo",
+            "unique": false,
+            "columnNames": [
+              "odometer_km"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_wheel_odo` ON `${TABLE_NAME}` (`odometer_km`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "contour_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `odometer_km` REAL, `contour` TEXT NOT NULL, `is_open` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "odometerKm",
+            "columnName": "odometer_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "contour",
+            "columnName": "contour",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOpen",
+            "columnName": "is_open",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_contour_ts",
+            "unique": false,
+            "columnNames": [
+              "contour",
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_contour_ts` ON `${TABLE_NAME}` (`contour`, `timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "kv_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7c5cbd9b573466f9e60509007b439c85')"
+    ]
+  }
+}

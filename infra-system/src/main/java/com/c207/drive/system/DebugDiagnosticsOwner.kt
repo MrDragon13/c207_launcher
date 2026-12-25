@@ -11,6 +11,11 @@ import kotlinx.coroutines.launch
 
 open class DebugDiagnosticsOwner(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mainPoster: (Runnable) -> Unit = ::defaultMainPoster,
+    private val httpPort: Int = DebugHttpServer.DEFAULT_PORT,
+    private val onError: (String, Throwable) -> Unit = { msg, err ->
+        runCatching { android.util.Log.w(TAG, msg, err) }
+    },
 ) : DebugEndpoint {
     private val lock = Any()
     private val scope = AppScope(ioDispatcher)
@@ -37,11 +42,10 @@ open class DebugDiagnosticsOwner(
         snapshot: () -> String,
         onStateChanged: () -> Unit = NOOP,
     ) {
-        if (onStateChanged !== NOOP) uiCallback = onStateChanged
         snapshotProvider = snapshot
         if (!enabled) {
             val changed = stopHttpInternal()
-            if (changed) notifyStateChanged()
+            if (changed) notifyStateChanged(onStateChanged)
             return
         }
         val changed = synchronized(lock) {
@@ -49,10 +53,10 @@ open class DebugDiagnosticsOwner(
             if (current != null && current.isRunning()) {
                 false
             } else {
-                server?.let { runCatching { it.stop() } }
+                server?.let { runCatching { it.stop() }.onFailure { err -> onError("stop previous http server", err) } }
                 server = null
                 val created = DebugHttpServer(
-                    port = 8765,
+                    port = httpPort,
                     bindHost = "127.0.0.1",
                     snapshot = { snapshotProvider() },
                     ioDispatcher = ioDispatcher,
@@ -61,20 +65,20 @@ open class DebugDiagnosticsOwner(
                     created.start()
                     server = created
                     true
-                } catch (_: Throwable) {
-                    runCatching { created.stop() }
+                } catch (t: Throwable) {
+                    onError("start debug http server", t)
+                    runCatching { created.stop() }.onFailure { err -> onError("cleanup failed http server", err) }
                     server = null
                     false
                 }
             }
         }
-        if (changed) notifyStateChanged()
+        if (changed) notifyStateChanged(onStateChanged)
     }
 
     open fun stopHttp(onStateChanged: () -> Unit = NOOP) {
-        if (onStateChanged !== NOOP) uiCallback = onStateChanged
         val changed = stopHttpInternal()
-        if (changed) notifyStateChanged()
+        if (changed) notifyStateChanged(onStateChanged)
     }
 
     private fun stopHttpInternal(): Boolean {
@@ -83,7 +87,7 @@ open class DebugDiagnosticsOwner(
             server = null
             current
         }
-        runCatching { toStop.stop() }
+        runCatching { toStop.stop() }.onFailure { onError("stop debug http server", it) }
         return true
     }
 
@@ -94,7 +98,7 @@ open class DebugDiagnosticsOwner(
             recorder = created
             prev
         }
-        old?.let { runCatching { it.stop() } }
+        old?.let { runCatching { it.stop() }.onFailure { err -> onError("stop previous recorder", err) } }
         created.start()
         return created
     }
@@ -105,14 +109,14 @@ open class DebugDiagnosticsOwner(
             recorder = null
             current
         }
-        runCatching { toStop.stop() }
+        runCatching { toStop.stop() }.onFailure { onError("stop debug recorder", it) }
     }
 
     open fun appendRecorderLine(line: String) {
         val rec = recorder ?: return
         if (!rec.isRunning()) return
         scope.coroutineScope.launch {
-            runCatching { rec.append(line) }
+            runCatching { rec.append(line) }.onFailure { onError("append recorder line", it) }
         }
     }
 
@@ -130,21 +134,35 @@ open class DebugDiagnosticsOwner(
         scope.release()
     }
 
-    private fun notifyStateChanged() {
-        val callback = uiCallback ?: return
-        runCatching {
-            val looper = Looper.getMainLooper()
-            if (Looper.myLooper() == looper) {
-                callback()
-            } else {
-                Handler(looper).post { runCatching { callback() } }
+    private fun notifyStateChanged(onStateChanged: () -> Unit = NOOP) {
+        val uiCb = uiCallback
+        val hasAction = uiCb != null || onStateChanged !== NOOP
+        if (!hasAction) return
+        mainPoster(Runnable {
+            uiCb?.let { cb ->
+                runCatching { cb() }.onFailure { onError("uiCallback failed", it) }
             }
-        }.onFailure {
-            runCatching { callback() }
-        }
+            if (onStateChanged !== NOOP) {
+                runCatching { onStateChanged() }.onFailure { onError("onStateChanged failed", it) }
+            }
+        })
     }
 
     private companion object {
+        private const val TAG = "DebugDiagnosticsOwner"
         private val NOOP: () -> Unit = {}
+
+        private fun defaultMainPoster(action: Runnable) {
+            runCatching {
+                val looper = Looper.getMainLooper()
+                if (Looper.myLooper() == looper) {
+                    action.run()
+                } else {
+                    Handler(looper).post(action)
+                }
+            }.onFailure {
+                action.run()
+            }
+        }
     }
 }

@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 class BoardJournalDbRobolectricTest {
 
     private fun openRepo(context: Context, name: String): JournalRepository {
-        val db = BoardJournalDatabase.open(context, name)
+        val db = BoardJournalDatabase.open(context, name, allowMainThreadQueries = true)
         return JournalRepository(db, db.journalDao())
     }
 

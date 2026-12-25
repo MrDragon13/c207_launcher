@@ -2,6 +2,7 @@ package com.c207.drive.ui.compose.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.c207.drive.settings.AccentTheme
@@ -32,7 +33,7 @@ private val DayAccent = argb(0x765B34)
 
 @Composable
 fun CockpitComposeTheme(
-    theme: CockpitTheme = CockpitTheme.CLASSIC,
+    theme: CockpitTheme = CockpitTheme.MODERN,
     appearance: CockpitAppearance = CockpitAppearance.NIGHT,
     accent: AccentTheme = AccentTheme.NTG_AMBER,
     content: @Composable () -> Unit
@@ -44,22 +45,56 @@ fun CockpitComposeTheme(
     } else {
         paletteAccent
     }
-    val colorScheme = darkColorScheme(
-        primary = activeAccent,
-        onPrimary = if (day) DayPrimaryText else NightBackground,
-        secondary = if (day) DaySecondaryText else NightSecondaryText,
-        onSecondary = if (day) DaySurface else NightBackground,
-        background = if (day) DayBackground else NightBackground,
-        onBackground = if (day) DayPrimaryText else NightPrimaryText,
-        surface = if (day) DaySurface else NightSurface,
-        onSurface = if (day) DayPrimaryText else NightPrimaryText,
-        surfaceVariant = if (day) DaySurfaceVariant else NightSurfaceVariant,
-        onSurfaceVariant = if (day) DaySecondaryText else NightSecondaryText,
-        outline = if (day) DayOutline else NightOutline,
-        tertiary = activeAccent,
-        onTertiary = if (day) DayPrimaryText else NightBackground,
-        surfaceContainer = if (day) DayPanel else NightPanel
-    )
+    val onPrimary = if (day) DayPrimaryText else NightBackground
+    val secondary = if (day) DaySecondaryText else NightSecondaryText
+    val onSecondary = if (day) DaySurface else NightBackground
+    val background = if (day) DayBackground else NightBackground
+    val onBackground = if (day) DayPrimaryText else NightPrimaryText
+    val surface = if (day) DaySurface else NightSurface
+    val onSurface = if (day) DayPrimaryText else NightPrimaryText
+    val surfaceVariant = if (day) DaySurfaceVariant else NightSurfaceVariant
+    val onSurfaceVariant = if (day) DaySecondaryText else NightSecondaryText
+    val outline = if (day) DayOutline else NightOutline
+    val onTertiary = if (day) DayPrimaryText else NightBackground
+    val surfaceContainer = if (day) DayPanel else NightPanel
+    val surfaceContainerLow = if (day) DayPanel else NightPanel
+    val colorScheme = if (day) {
+        lightColorScheme(
+            primary = activeAccent,
+            onPrimary = onPrimary,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            outline = outline,
+            tertiary = activeAccent,
+            onTertiary = onTertiary,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerLow = surfaceContainerLow
+        )
+    } else {
+        darkColorScheme(
+            primary = activeAccent,
+            onPrimary = onPrimary,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            outline = outline,
+            tertiary = activeAccent,
+            onTertiary = onTertiary,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerLow = surfaceContainerLow
+        )
+    }
     MaterialTheme(
         colorScheme = colorScheme,
         content = content
