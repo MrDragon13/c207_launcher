@@ -30,4 +30,10 @@ class CockpitReducerTest {
         assertEquals("mode LIM", ui.limLabel) // UI may localize; semantic contract is mode (not active)
         assertTrue(ui.diagnostics.items.none { it.label.contains("gearbox", ignoreCase = true) && it.source.contains("0x355.b1") })
     }
+
+    @Test
+    fun reducer_stillMarksLimAsMode_afterLegacyRemoval() {
+        val ui = CockpitReducer.reduce(VehicleState(limActive = VehicleSignal.valid(false, "0x0045_tempo", 1)), DriveSettings(), null)
+        assertEquals("mode TEMPO", ui.limLabel)
+    }
 }

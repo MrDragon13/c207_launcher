@@ -1,6 +1,5 @@
 ﻿package com.c207.drive.ui.compose.cockpit
 
-import com.c207.drive.core.model.VehicleState
 import com.c207.drive.settings.DriveSettings
 import com.c207.drive.settings.SettingsRepository
 import dagger.Module
@@ -9,8 +8,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -18,10 +15,7 @@ object CockpitModule {
 
     @Provides
     @Singleton
-    fun provideCockpitVehicleStateSource(): CockpitVehicleStateSource =
-        object : CockpitVehicleStateSource {
-            override val state: StateFlow<VehicleState> = MutableStateFlow(VehicleState())
-        }
+    fun provideCockpitVehicleStateSource(holder: CockpitVehicleStateHolder): CockpitVehicleStateSource = holder
 
     @Provides
     @Singleton
