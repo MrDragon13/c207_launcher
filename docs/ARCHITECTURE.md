@@ -105,3 +105,13 @@
 - План редизайна: `docs/superpowers/plans/2026-12-24-redesign-master-plan.md`.
 - Чеклист релиза: `docs/RELEASE_CHECKLIST.md`.
 - Финальные результаты редизайна: `docs/REDESIGN_FINAL_RESULTS.md`.
+
+
+## 6. P6T4 reconciliation (cycle-bound exceptions)
+
+The module skeleton/infra split is in place, but a few brief-named moves remain in `app` due to real dependency cycles / offline constraints (kept with same packages):
+- `app` keeps `FactoryMcuFrame`, `McuLogObserver`, `McuLogLineParser`, `EventCenterBridge`, `IEventServiceBridge` (CAN/vehicle coupling to app types such as `CanReading` / factory/dashboard model).
+- `app` keeps `SettingsRepository`, debug snapshot/export/backup helpers, and boot activity wiring where Hilt/app graph/cycle constraints required.
+- Contracts were wired: `VirtualDisplayZoneHost` implements `ZoneWindowHost`; `DebugHttpServer`/`DebugDiagnosticsOwner` implement `DebugEndpoint`.
+
+These are explicit, reviewed exceptions; no CAN write path, no debug default-on, and no loopback relaxation were introduced.
