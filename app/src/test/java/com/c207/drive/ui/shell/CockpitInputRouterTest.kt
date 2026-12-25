@@ -41,7 +41,49 @@ class CockpitInputRouterTest {
         router.onKnobAction(KnobAction.ENTER)
 
         assertEquals(
-            listOf("back", "next", "prev", "play", "play", "play", "focus_next", "focus_prev", "focus_next", "focus_prev", "play"),
+            listOf("back", "next", "prev", "play", "play", "play", "focus_next", "focus_prev", "next", "prev", "play"),
+            events
+        )
+    }
+
+    @Test
+    fun knobRoutesMediaInMainViewWorkspaceFocusOnTiltAndRotateInOverlay() {
+        val events = mutableListOf<String>()
+        var inMain = true
+        var dockActive = false
+        val router = CockpitInputRouter(object : CockpitInputRouter.Callbacks {
+            override fun onTwoFingerSwipe(direction: Int) = Unit
+            override fun onThreeFingerSwipeDown() = Unit
+            override fun onShadeSwipeDown() = Unit
+            override fun onBackKey(): Boolean = false
+            override fun onMediaNext() { events += "media_next" }
+            override fun onMediaPrev() { events += "media_prev" }
+            override fun onMediaPlayPause() { events += "play" }
+            override fun isMainView(): Boolean = inMain
+            override fun isDockKeysActive(): Boolean = dockActive
+            override fun moveWorkspaceFocus(action: KnobAction, fromDock: Boolean) {
+                events += "ws:$action:$fromDock"
+            }
+            override fun rotateFocus(action: KnobAction): Boolean {
+                events += "rot:$action"
+                return true
+            }
+        })
+
+        // Main view: rotate skips tracks; tilt moves workspace focus; ENTER goes to rotateFocus
+        router.onKnobAction(KnobAction.ROTATE_RIGHT)
+        router.onKnobAction(KnobAction.ROTATE_LEFT)
+        router.onKnobAction(KnobAction.RIGHT)
+        router.onKnobAction(KnobAction.ENTER)
+        // Dock active: tilt goes to rotateFocus
+        dockActive = true
+        router.onKnobAction(KnobAction.LEFT)
+        // Overlay open: rotate goes to rotateFocus (not media skip)
+        inMain = false
+        router.onKnobAction(KnobAction.ROTATE_RIGHT)
+
+        assertEquals(
+            listOf("media_next", "media_prev", "ws:RIGHT:false", "rot:ENTER", "rot:LEFT", "rot:ROTATE_RIGHT"),
             events
         )
     }

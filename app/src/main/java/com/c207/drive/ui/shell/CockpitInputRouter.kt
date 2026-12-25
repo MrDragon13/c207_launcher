@@ -33,6 +33,26 @@ class CockpitInputRouter(
         fun onMediaPlay() = onMediaPlayPause()
         fun onMediaPause() = onMediaPlayPause()
         fun onFocusMove(forward: Boolean) = Unit
+        fun isMainView(): Boolean = !isOverlayBlocked()
+        fun isDockKeysActive(): Boolean = false
+        fun claimDockKeyboard(fromTouch: Boolean = false): Boolean = true
+        fun moveWorkspaceFocus(action: KnobAction, fromDock: Boolean) {
+            onFocusMove(forward = action == KnobAction.ROTATE_RIGHT || action == KnobAction.RIGHT || action == KnobAction.DOWN)
+        }
+        fun rotateFocus(action: KnobAction): Boolean {
+            when (action) {
+                KnobAction.ROTATE_RIGHT, KnobAction.RIGHT, KnobAction.DOWN -> onFocusMove(forward = true)
+                KnobAction.ROTATE_LEFT, KnobAction.LEFT, KnobAction.UP -> onFocusMove(forward = false)
+                KnobAction.ENTER -> onMediaPlayPause()
+            }
+            return true
+        }
+        fun onKnobMediaKey(keyCode: Int) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> onMediaNext()
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onMediaPrev()
+            }
+        }
     }
 
     private val twoFingerSwipe = TwoFingerSwipeDetector(180f)
@@ -176,10 +196,14 @@ class CockpitInputRouter(
     }
 
     fun onKnobAction(action: KnobAction) {
-        when (action) {
-            KnobAction.ROTATE_RIGHT, KnobAction.RIGHT, KnobAction.DOWN -> callbacks.onFocusMove(forward = true)
-            KnobAction.ROTATE_LEFT, KnobAction.LEFT, KnobAction.UP -> callbacks.onFocusMove(forward = false)
-            KnobAction.ENTER -> callbacks.onMediaPlayPause()
+        val main = callbacks.isMainView()
+        if (main && (action == KnobAction.ROTATE_RIGHT || action == KnobAction.ROTATE_LEFT)) {
+            val key = if (action == KnobAction.ROTATE_RIGHT) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            callbacks.onKnobMediaKey(key)
+        } else if (main && !callbacks.isDockKeysActive() && action != KnobAction.ENTER) {
+            callbacks.moveWorkspaceFocus(action, fromDock = false)
+        } else {
+            callbacks.rotateFocus(action)
         }
     }
 }

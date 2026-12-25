@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.os.Process
 import android.view.ViewGroup
 import android.widget.Toast
+import com.c207.drive.R
 import com.c207.drive.catalog.AppDrawerCatalog
 import com.c207.drive.core.geometry.DisplayLayoutSnapshot
 import com.c207.drive.core.model.BuiltInProfiles
@@ -432,8 +433,168 @@ internal class CockpitShellBinder(
                 val focused = activity.currentFocus
                 focused?.focusSearch(if (forward) android.view.View.FOCUS_RIGHT else android.view.View.FOCUS_LEFT)?.requestFocus()
             }
+            override fun isMainView(): Boolean =
+                !shellHost.isOverlayVisible() && !journalHost.isVisible && !quickAndSettings.isNightDriveActive
+            override fun isDockKeysActive(): Boolean = dockKeysActive
+            override fun claimDockKeyboard(fromTouch: Boolean): Boolean = this@CockpitShellBinder.claimDockKeyboard(fromTouch)
+            override fun moveWorkspaceFocus(action: com.c207.drive.vehicle.KnobAction, fromDock: Boolean) =
+                this@CockpitShellBinder.moveWorkspaceFocus(action, fromDock)
+            override fun rotateFocus(action: com.c207.drive.vehicle.KnobAction): Boolean =
+                this@CockpitShellBinder.rotateFocus(action)
+            override fun onKnobMediaKey(keyCode: Int) {
+                if (!onHardwareMediaKey(keyCode, "knob-broadcast", 0)) {
+                    if (keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT) mediaSessionController.next()
+                    else if (keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) mediaSessionController.prev()
+                }
+            }
         })
         return shellHost
+    }
+
+    private var dockKeysActive: Boolean = false
+    private val clearKnobFocusRunnable = Runnable { clearKnobFocusVisuals() }
+
+    private fun touchKnobFocusTimer() {
+        shellHost.root.removeCallbacks(clearKnobFocusRunnable)
+        shellHost.root.postDelayed(clearKnobFocusRunnable, 15_000L)
+    }
+
+    private fun clearKnobFocusVisuals() {
+        shellHost.root.removeCallbacks(clearKnobFocusRunnable)
+        val focused = activity.window.decorView.findFocus()
+        if (focused != null && focused !is android.widget.EditText) focused.clearFocus()
+        for (target in workspaceFocusTargets()) {
+            target.isFocusableInTouchMode = false
+        }
+    }
+
+    private fun workspaceFocusTargets(): List<android.view.View> {
+        val ids = listOf(
+            R.id.btnLaunchNavigator, R.id.btnNavigationZoneActions,
+            R.id.btnLike, R.id.btnPrev, R.id.btnPlayPause, R.id.btnNext, R.id.btnDislike,
+            R.id.vehicleZoneCard,
+            R.id.dockApps, R.id.dockScene, R.id.dockComand, R.id.dockQuickControls, R.id.dockVehicle
+        )
+        return ids.mapNotNull { id -> shellHost.root.findViewById<android.view.View>(id) }
+            .filter { it.isShown && it.isEnabled }
+    }
+
+    private fun claimDockKeyboard(fromTouch: Boolean = false): Boolean {
+        if (shellHost.isOverlayVisible() || journalHost.isVisible || quickAndSettings.isNightDriveActive) return false
+        dockKeysActive = true
+        val target = shellHost.dockVehicle
+        return if (fromTouch) target.requestFocusFromTouch() else target.requestFocus()
+    }
+
+    private fun moveWorkspaceFocus(action: com.c207.drive.vehicle.KnobAction, fromDock: Boolean) {
+        val targets = workspaceFocusTargets()
+        if (targets.isEmpty()) return
+        val current = activity.window.decorView.findFocus()
+        fun center(v: android.view.View): Pair<Float, Float> {
+            val loc = IntArray(2)
+            v.getLocationInWindow(loc)
+            return (loc[0] + v.width / 2f) to (loc[1] + v.height / 2f)
+        }
+        val anchor = current?.takeIf { it in targets }?.let(::center)
+        val next = if (fromDock || anchor == null) {
+            shellHost.root.findViewById<android.view.View>(R.id.btnPlayPause)?.takeIf { it in targets } ?: targets.first()
+        } else {
+            targets.filter { it !== current }.mapNotNull { target ->
+                val (x, y) = center(target)
+                val dx = x - anchor.first
+                val dy = y - anchor.second
+                val (along, across) = when (action) {
+                    com.c207.drive.vehicle.KnobAction.LEFT -> -dx to kotlin.math.abs(dy)
+                    com.c207.drive.vehicle.KnobAction.RIGHT -> dx to kotlin.math.abs(dy)
+                    com.c207.drive.vehicle.KnobAction.UP -> -dy to kotlin.math.abs(dx)
+                    com.c207.drive.vehicle.KnobAction.DOWN -> dy to kotlin.math.abs(dx)
+                    else -> 0f to 0f
+                }
+                if (along <= 8f) null else target to (along + across * 3f)
+            }.minByOrNull { it.second }?.first
+        }
+        if (next != null) {
+            if (fromDock) dockKeysActive = false
+            next.isFocusableInTouchMode = true
+            next.requestFocusFromTouch()
+            touchKnobFocusTimer()
+        }
+    }
+
+    private fun rotateFocus(action: com.c207.drive.vehicle.KnobAction): Boolean {
+        if (quickAndSettings.isNightDriveActive) return false
+        val dock = !shellHost.isOverlayVisible() && !journalHost.isVisible
+        if (dock && action == com.c207.drive.vehicle.KnobAction.DOWN) {
+            moveWorkspaceFocus(com.c207.drive.vehicle.KnobAction.DOWN, fromDock = dockKeysActive)
+            return true
+        }
+        val newlyClaimed = dock && !dockKeysActive
+        if (newlyClaimed && !claimDockKeyboard(fromTouch = true)) return false
+        val root: android.view.View = shellHost.activeOverlay ?: shellHost.root
+        touchKnobFocusTimer()
+        val current = root.findFocus()?.takeIf { it !== root && it.isShown && it.isEnabled }
+        if (current == null) {
+            val fallback = if (dock) shellHost.dockVehicle else collectFocusableViews(root).firstOrNull()
+            fallback?.requestFocusFromTouch()
+            return true
+        }
+        if (current is android.widget.SeekBar && current.id == R.id.seekArtworkMotion &&
+            (action == com.c207.drive.vehicle.KnobAction.LEFT || action == com.c207.drive.vehicle.KnobAction.RIGHT)
+        ) {
+            val key = if (action == com.c207.drive.vehicle.KnobAction.LEFT) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+            val now = android.os.SystemClock.uptimeMillis()
+            current.dispatchKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, key, 0))
+            current.dispatchKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, key, 0))
+            return true
+        }
+        if (action == com.c207.drive.vehicle.KnobAction.ENTER) {
+            if (!newlyClaimed) {
+                if (current.isClickable) current.performClick() else mediaSessionController.togglePlayPause()
+            }
+            return true
+        }
+        val forward = action == com.c207.drive.vehicle.KnobAction.ROTATE_RIGHT ||
+            action == com.c207.drive.vehicle.KnobAction.RIGHT ||
+            action == com.c207.drive.vehicle.KnobAction.DOWN
+        val dir = if (forward) android.view.View.FOCUS_RIGHT else android.view.View.FOCUS_LEFT
+        val next = current.focusSearch(dir)?.takeIf { it.isShown && it.isEnabled }
+        if (next != null) {
+            next.requestFocusFromTouch()
+        } else {
+            val all = if (dock) listOf(shellHost.dockApps, shellHost.dockScene, shellHost.dockComand, shellHost.dockQuickControls, shellHost.dockVehicle).filter { it.isShown && it.isEnabled }
+            else collectFocusableViews(root)
+            if (all.isNotEmpty()) {
+                val idx = all.indexOf(current)
+                val targetIdx = if (idx < 0) 0 else (idx + if (forward) 1 else -1 + all.size) % all.size
+                all[targetIdx].requestFocusFromTouch()
+            }
+        }
+        return true
+    }
+
+    private fun collectFocusableViews(root: android.view.View): List<android.view.View> {
+        val out = mutableListOf<android.view.View>()
+        fun walk(v: android.view.View) {
+            if (!v.isShown || !v.isEnabled) return
+            if (v !== root && (v.isClickable || v.isFocusable) && v !is android.view.ViewGroup) out += v
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(root)
+        return out
+    }
+
+    fun ensureInitialLayout() {
+        val s = settingsProvider()
+        val profile = buildProfile(s.activeProfileId, s.customPrimaryPercent)
+        stageController.layoutForProfile(
+            profile,
+            currentLayout(),
+            showNavStandby = vdHostController.vdHost?.activePackageForZone("nav") == null,
+            navAppLabel = resolveAppLabel(s.defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }),
+            showMediaWidget = vdHostController.vdHost?.activePackageForZone("media") == null
+        )
     }
 
     private fun clockTickNow() {
