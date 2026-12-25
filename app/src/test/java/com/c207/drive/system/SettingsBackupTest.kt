@@ -21,6 +21,8 @@ class SettingsBackupTest {
             vdDpi = 240,
             clockShowsSpeed = true,
             wifiAdbAutoStart = true,
+            steeringThresholdDeg = 45,
+            blinkerHalfPeriodMs = 250,
             thirdPartyMediaBroadcast = true,
             customPrimaryPercent = 65,
             fullCatalogTab = com.c207.drive.settings.FullCatalogTab.ALPHA,
@@ -38,6 +40,8 @@ class SettingsBackupTest {
         assertEquals(original.favoritePackages, imported.favoritePackages)
         // Security invariant: remote debugging must NEVER be enabled by importing a backup file.
         assertFalse(imported.wifiAdbAutoStart)
+        assertEquals(45, imported.steeringThresholdDeg)
+        assertEquals(250, imported.blinkerHalfPeriodMs)
     }
 
     @Test

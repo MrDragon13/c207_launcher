@@ -38,6 +38,11 @@ internal class PlatformActionsController(
         }
     }
 
+    fun openWifiSettings() {
+        runCatching { activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+            .onFailure { showToast("Настройки Wi-Fi недоступны") }
+    }
+
     fun openAllSettings() {
         runCatching { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) }
     }
@@ -75,41 +80,47 @@ internal class PlatformActionsController(
         }
     }
 
+    // Final restore must survive cancellation of the Activity's lifecycle scope.
+    private companion object {
+        val brightnessQueue = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+        )
+    }
+
     private var savedNightDay: Int? = null
     private var savedNightNight: Int? = null
     private var savedNightSystem: Int? = null
 
     fun applyNightDriveDim() {
-        if (savedNightDay != null) return
-        scope.launch(Dispatchers.IO) {
+        brightnessQueue.launch {
+            if (savedNightDay != null) return@launch
             val day = sysVarAdapter.readInt(activity, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
             val night = sysVarAdapter.readInt(activity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
             val system = runCatching {
                 Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
             }.getOrNull()
-            savedNightDay = day ?: 68
-            savedNightNight = night ?: 60
+            if (day == null || night == null || system == null) return@launch
+            savedNightDay = day
+            savedNightNight = night
             savedNightSystem = system
-            val dimDay = ((day ?: 68) / 4).coerceIn(5, 30)
-            val dimNight = ((night ?: 60) / 4).coerceIn(5, 30)
+            val dimDay = (day / 4).coerceIn(5, 30)
+            val dimNight = (night / 4).coerceIn(5, 30)
             applyBacklightPair(dimDay, dimNight)
         }
     }
 
     fun restoreNightDriveBrightness() {
-        val day = savedNightDay ?: return
-        val night = savedNightNight ?: day
-        val system = savedNightSystem
-        savedNightDay = null
-        savedNightNight = null
-        savedNightSystem = null
-        scope.launch(Dispatchers.IO) {
-            if (system != null) {
-                runCatching {
-                    Settings.System.putInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, system)
-                }
-            }
+        brightnessQueue.launch {
+            val day = savedNightDay ?: return@launch
+            val night = savedNightNight ?: day
+            val system = savedNightSystem
+            savedNightDay = null
+            savedNightNight = null
+            savedNightSystem = null
             applyBacklightPair(day, night)
+            if (system != null) runCatching {
+                Settings.System.putInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, system)
+            }
         }
     }
 
@@ -167,7 +178,7 @@ internal class PlatformActionsController(
     fun applyBrightness(value: Int) {
         val clamped = value.coerceIn(5, 100)
         quickControlsStateHolder?.update { it.copy(brightnessPercent = clamped) }
-        scope.launch(Dispatchers.IO) {
+        brightnessQueue.launch {
             val sysValue = ((clamped * 255f) / 100f).toInt().coerceIn(10, 255)
             runCatching {
                 Settings.System.putInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, sysValue)

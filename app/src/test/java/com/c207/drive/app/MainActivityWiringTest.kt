@@ -31,6 +31,7 @@ class MainActivityWiringTest {
     @Test
     fun mainActivityStaysThinWithoutRawThreadsAndWiresAllHardwareStacks() {
         val source = mainActivitySource()
+        val session = File("src/main/java/com/c207/drive/app/RuntimeSession.kt").readText()
         val lineCount = source.lines().size
         assertTrue("MainActivity.kt must be <= 280 LOC, got $lineCount", lineCount <= 280)
         assertFalse("MainActivity must not create raw Thread directly", Regex("""\bThread\s*\(""").containsMatchIn(source))
@@ -41,12 +42,11 @@ class MainActivityWiringTest {
             "mediaSessionController",
             "mediaAutostartCoordinator",
             "preferredWifiController",
-            "warmMusicHost",
             "oemGate.openComand()",
-            "initialSceneApplied",
-            "pendingSceneIntentId"
+            "SceneResumeGate",
+            "onPriorityChanged"
         ).forEach { symbol ->
-            assertTrue("Expected $symbol to be wired in MainActivity.kt", source.contains(symbol))
+            assertTrue("Expected $symbol to be wired in MainActivity.kt", source.contains(symbol) || session.contains(symbol))
         }
     }
 

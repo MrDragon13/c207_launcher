@@ -95,13 +95,31 @@ internal class ShellPlatformCoordinator(
         }.onFailure { onToast("Недавние приложения недоступны") }
     }
 
+    private var syncJob: kotlinx.coroutines.Job? = null
+
     fun runNtpSync() {
-        scope.launch(Dispatchers.IO) {
-            val res = NetworkTimeProbe.queryNtp()
-            withContext(Dispatchers.Main) {
-                res.onSuccess { onToast("Время сети: ${it.source}") }
-                    .onFailure { onToast(it.message ?: "Сетевое время недоступно") }
+        if (syncJob?.isActive == true) return
+        syncJob = scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cm = activity.getSystemService(android.net.ConnectivityManager::class.java)
+                    val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                    check(caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) {
+                        "Нет подтверждённого доступа к сети"
+                    }
+                    val time = NetworkTimeProbe.queryNtp(timeoutMs = 1500).getOrThrow()
+                    val cal = java.util.Calendar.getInstance().apply { timeInMillis = time.epochMillis }
+                    val sent = with(cal) {
+                        iEventServiceBridge.sendRtcTime(get(java.util.Calendar.YEAR), get(java.util.Calendar.MONTH) + 1,
+                            get(java.util.Calendar.DAY_OF_MONTH), get(java.util.Calendar.HOUR_OF_DAY),
+                            get(java.util.Calendar.MINUTE), get(java.util.Calendar.SECOND))
+                    }
+                    check(sent) { "IEventService недоступен" }
+                    time.source
+                }
             }
+            result.onSuccess { onToast("Команда RTC отправлена в MCU ($it)") }
+                .onFailure { onToast("RTC не отправлено. ${it.message}") }
         }
     }
 
@@ -137,7 +155,7 @@ internal class ShellPlatformCoordinator(
     }
 
     fun buildDiagnosticsSummary(): String {
-        val probe = runCatching { wifiAdbAdapter.probeStatus(checkSocket = true) }.getOrNull()
+        val probe = runCatching { wifiAdbAdapter.probeStatus() }.getOrNull()
         val vs = latestVehicleState()
         val s = settingsProvider()
         return buildString {
@@ -150,9 +168,8 @@ internal class ShellPlatformCoordinator(
         }
     }
 
-    fun buildFullDiagnosticsInfo(): Pair<String, Int?> {
-        val probe = runCatching { wifiAdbAdapter.probeStatus(checkSocket = true) }.getOrNull()
-        val adbPort = probe?.requestedPort?.toIntOrNull()
+    fun buildFullDiagnosticsInfo(probe: com.c207.drive.system.AdbProbeStatus? = null): Pair<String, Int?> {
+        val adbPort = probe?.takeIf { it.localPortReachable == true }?.requestedPort?.toIntOrNull()
         val vs = latestVehicleState()
         val status = VehicleStatus.from(vs)
         val s = settingsProvider()

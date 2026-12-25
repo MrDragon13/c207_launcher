@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
  * Holds all activity-scoped runtime collaborators created by [MainRuntimeWiring.createRuntime].
  */
 internal class MainActivityRuntime(
+    val gearSnapshot: GearSnapshot,
     val oemGate: OemActionGate,
     val iEventServiceBridge: IEventServiceBridge,
     val preferredWifiController: PreferredWifiController,
@@ -71,7 +72,7 @@ internal interface MainRuntimeHost {
     val useCountsCache: Map<String, Long>
     val lastWifiStatus: String?
     val isStarted: Boolean
-    val isAccSleeping: Boolean
+    var isAccSleeping: Boolean
     fun updateSettings(transform: (DriveSettings) -> DriveSettings)
     suspend fun saveSettingsConfirmed(settings: DriveSettings): Boolean
     fun onVehicleStateUpdated(state: VehicleState)
@@ -80,6 +81,7 @@ internal interface MainRuntimeHost {
     fun onSeedAccSleeping(sleeping: Boolean)
     fun onAccSleepChanged(sleeping: Boolean)
     fun onFactoryFrame(bytes: ByteArray)
+    fun onPriorityChanged()
     fun onComandRequested()
     fun onToggleClockSpeed()
     fun onRequestUpdateApkPicker()
@@ -120,6 +122,7 @@ internal object MainRuntimeWiring {
         onAccSleepChanged = host::onAccSleepChanged,
         onFactoryFrame = host::onFactoryFrame,
         onComandRequested = host::onComandRequested,
+        onPriorityChanged = host::onPriorityChanged,
         onToggleClockSpeed = host::onToggleClockSpeed,
         onRequestUpdateApkPicker = host::onRequestUpdateApkPicker,
         onRequestJournalBackupPicker = host::onRequestJournalBackupPicker,
@@ -157,6 +160,7 @@ internal object MainRuntimeWiring {
         onRequestUpdateApkPicker: () -> Unit,
         onRequestJournalBackupPicker: () -> Unit,
         onTransactionalSettingsImport: (DriveSettings, (Boolean) -> Unit) -> Unit,
+        onPriorityChanged: () -> Unit = {},
     ): MainActivityRuntime {
         val factory = MainRuntimeFactory()
         lateinit var shellBinder: CockpitShellBinder
@@ -168,13 +172,19 @@ internal object MainRuntimeWiring {
         lateinit var iEventServiceBridge: IEventServiceBridge
         val uiAlive = { !activity.isDestroyed && !activity.isFinishing }
 
+        val gearSnapshot = GearSnapshot(scope,
+            { uiAlive() && !isAccSleeping() && iEventServiceBridge.isConnected() },
+            { iEventServiceBridge.readGearType() },
+            { telemetryController.updateCanState(it) },
+        )
         iEventServiceBridge = IEventServiceBridge(activity, sysVarAdapter) { connected ->
-            if (connected) scope.launch(Dispatchers.IO) {
-                iEventServiceBridge.readGearType()?.let { g ->
-                    activity.runOnUiThread { telemetryController.updateCanState(CanReading.Gear(g)) }
-                }
+            gearSnapshot.invalidate()
+            boardJournalService.setCanStreamOwned(false)
+            if (connected) {
+                gearSnapshot.refresh()
+                scope.launch(Dispatchers.IO) { iEventServiceBridge.refreshInfo() }
             }
-            activity.runOnUiThread { if (uiAlive()) shellBinder.onServiceConnectionChanged() }
+            if (uiAlive()) shellBinder.onServiceConnectionChanged()
         }
         val oemGate = OemActionGate(activity)
         val initialAcc = oemGate.accSleeping() == true
@@ -194,7 +204,7 @@ internal object MainRuntimeWiring {
         mediaAndPriority = ActivityMediaAndPriorityHelper(
             mediaSessionController,
             { mediaAutostartCoordinator.onAccSleepStarted() },
-            { mediaAndPriority.hasPriorityTakeover() },
+            { mediaAndPriority.hasPriorityTakeover() || !isStarted() },
             isAccSleeping,
         ).apply { this.accSleeping = initialAcc }
         mediaAutostartCoordinator = factory.createMediaAutostartCoordinator(
@@ -239,8 +249,8 @@ internal object MainRuntimeWiring {
             activity, scope, factory, oemGate, mediaAndPriority, telemetryController, boardJournalService,
             getSettings, saveSettingsConfirmed, onFactoryFrame, onAccSleepChanged,
             { shellBinder.quickAndSettings.exitNightDrive(false) },
-            { activity.runOnUiThread { shellBinder.applyActiveProfile(getSettings().activeProfileId, false) } },
-            { shellBinder.inputRouter.onKnobAction(it) },
+            onPriorityChanged, gearSnapshot::onReading,
+            { if (isStarted() && !mediaAndPriority.hasPriorityTakeover()) shellBinder.inputRouter.onKnobAction(it) },
             { activity.runOnUiThread { if (uiAlive()) shellBinder.refreshDiagnosticEventsIfVisible() } },
         )
         debugToolsController = buildDebugTools(
@@ -253,14 +263,24 @@ internal object MainRuntimeWiring {
         val hardwareLifecycle = factory.createHardwareLifecycle(
             iEventServiceBridge, telemetryController, mcuLogObserver, eventCenterBridge, mediaSessionController,
             mediaAutostartCoordinator, preferredWifiController, warmMusicHost,
-            isAccSleeping, { getSettings().preferredWifiAutoConnect },
-            { shellBinder.release(); vdHostController.release() },
+            isAccSleeping,
+            { boardJournalService.setCanStreamOwned(false); shellBinder.release(); vdHostController.release() },
         )
         shellBinder = buildShellBinder(
             activity, scope, getSettings, updateSettings, vdHostController, boardJournalService,
             debugToolsController, platformActions, settingsBackupManager, wifiAdbAdapter, iEventServiceBridge,
             mediaSessionController, eventCenterBridge, mcuLogObserver, mediaAndPriority, getLatestVehicleState,
-            getRecentApps, getUseCounts, onRecordRecentApp, onComandRequested, { oemGate.openCamera360() },
+            getRecentApps, getUseCounts, onRecordRecentApp, onComandRequested, {
+                if (oemGate.openCamera360().success) {
+                    mediaAndPriority.cameraLaunchPending = true
+                    onPriorityChanged()
+                    scope.launch {
+                        kotlinx.coroutines.delay(2000L)
+                        mediaAndPriority.cameraLaunchPending = false
+                        onPriorityChanged()
+                    }
+                }
+            },
             onToggleClockSpeed, { mediaAutostartCoordinator.diagnosticsSummary() },
             onRequestUpdateApkPicker, onRequestJournalBackupPicker, getLastWifiStatus, { rawFrameCache },
             onTransactionalSettingsImport,
@@ -268,7 +288,7 @@ internal object MainRuntimeWiring {
             { vis -> mediaAutostartCoordinator.onMusicVisibilityChanged(vis) },
         )
         return MainActivityRuntime(
-            oemGate, iEventServiceBridge, preferredWifiController, warmMusicHost, mediaSessionController,
+            gearSnapshot, oemGate, iEventServiceBridge, preferredWifiController, warmMusicHost, mediaSessionController,
             mediaAndPriority, mediaAutostartCoordinator, platformActions, vdHostController, telemetryController,
             mcuLogObserver, eventCenterBridge, debugToolsController, hardwareLifecycle, shellBinder,
         )
@@ -330,7 +350,8 @@ internal object MainRuntimeWiring {
         onFactoryFrame: (ByteArray) -> Unit,
         onAccSleepChanged: (Boolean) -> Unit,
         onExitNightDrive: () -> Unit,
-        onRestoreProfileAfter360: () -> Unit,
+        onPriorityChanged: () -> Unit,
+        onReading: (CanReading) -> Unit,
         onKnobAction: (KnobAction) -> Unit,
         onDiagnosticLogEvent: () -> Unit,
     ): EventCenterBridge = factory.createEventCenterBridge(
@@ -338,23 +359,29 @@ internal object MainRuntimeWiring {
         onFactoryFrame = onFactoryFrame,
         onAccPrepare = {
             val snapshot = getSettings()
-            scope.launch(Dispatchers.IO) { saveSettingsConfirmed(snapshot) }
-            boardJournalService.onAccSleeping(true)
+            scope.launch { saveSettingsConfirmed(snapshot) }
+            boardJournalService.prepareForSuspend()
         },
-        onCanUpdated = telemetryController::updateCanState,
+        onCanUpdated = onReading,
         onAccSleepChanged = onAccSleepChanged,
-        onSystemCallChanged = { active -> mediaAndPriority.systemCallActive = active },
+        onSystemCallChanged = { active -> mediaAndPriority.systemCallActive = active; onPriorityChanged() },
         readBluetoothCallStatus = { oemGate.bluetoothCallStatus() },
         onComandDisplayHint = {
-            mediaAndPriority.comandDisplayActive = oemGate.originalDisplayActive() == true
+            oemGate.originalDisplayActive()?.let { mediaAndPriority.comandDisplayActive = it }
+            onPriorityChanged()
         },
         onCameraStarted = {
+            mediaAndPriority.cameraLaunchPending = false
             mediaAndPriority.oemCameraActive = true
+            telemetryController.onCamera360Changed(true)
+            onPriorityChanged()
             onExitNightDrive()
         },
         onCameraClosed = {
+            mediaAndPriority.cameraLaunchPending = false
             mediaAndPriority.oemCameraActive = false
-            if (getSettings().autoRestoreAfter360) onRestoreProfileAfter360()
+            telemetryController.onCamera360Changed(false)
+            onPriorityChanged()
         },
         onKnobAction = onKnobAction,
         onCanLogEvent = { onDiagnosticLogEvent() },

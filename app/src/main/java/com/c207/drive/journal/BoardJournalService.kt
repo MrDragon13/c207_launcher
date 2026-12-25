@@ -264,6 +264,13 @@ class BoardJournalService(
 
     fun currentSnapshot(): JournalSummarySnapshot = lastSnapshot
 
+    fun prepareForSuspend() {
+        submit {
+            flushActiveTripLocked(System.currentTimeMillis())
+            persistCountersLocked()
+        }
+    }
+
     fun onAccSleeping(sleeping: Boolean) {
         acceptingSamples = !sleeping
         sourceGeneration.incrementAndGet()

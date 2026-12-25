@@ -44,12 +44,13 @@ internal class ActivityMediaAndPriorityHelper(
     private var lastHardwareAt = 0L
 
     @Volatile var accSleeping: Boolean = false
+    @Volatile var cameraLaunchPending: Boolean = false
     @Volatile var oemCameraActive: Boolean = false
     @Volatile var systemCallActive: Boolean = false
     @Volatile var comandDisplayActive: Boolean = false
 
     fun hasPriorityTakeover(): Boolean =
-        accSleeping || oemCameraActive || systemCallActive || comandDisplayActive
+        accSleeping || cameraLaunchPending || oemCameraActive || systemCallActive || comandDisplayActive
 
     fun handleHardwareMedia(
         key: Int,
@@ -59,7 +60,8 @@ internal class ActivityMediaAndPriorityHelper(
         repeatCount: Int = 0,
     ): Boolean {
         if (repeatCount > 0) return true
-        if (isSuspended() || activePackageProvider() == null) return false
+        if (isSuspended()) return true
+        if (activePackageProvider() == null) return false
         val now = SystemClock.elapsedRealtime()
         if (lastHardwareKey == key && lastHardwareSource != source && now - lastHardwareAt <= 100L) {
             return true

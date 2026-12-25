@@ -204,7 +204,10 @@ internal class MainRuntimeFactory {
                 )
             }
         )
-        return MediaAutostartCoordinator(controller, getShellState)
+        val visibilityHandler = Handler(Looper.getMainLooper())
+        return MediaAutostartCoordinator(controller, getShellState, schedule = { task, delay ->
+            visibilityHandler.postDelayed(task, delay)
+        }, cancelTask = { visibilityHandler.removeCallbacks(it) })
     }
 
     fun createDisplayLayout(activity: Activity): DisplayLayoutSnapshot {
@@ -226,7 +229,6 @@ internal class MainRuntimeFactory {
         preferredWifiController: PreferredWifiController,
         warmMusicHost: WarmMusicDisplayHost,
         isAccSleeping: () -> Boolean,
-        isPreferredWifiAutoConnect: () -> Boolean,
         onReleaseUi: () -> Unit,
     ): LifecycleBound = object : LifecycleBound {
         private var running = false
@@ -234,23 +236,24 @@ internal class MainRuntimeFactory {
         override fun start() {
             if (running) return
             running = true
-            iEventServiceBridge.start()
             if (!telemetryStarted) {
                 telemetryStarted = true
                 telemetryController.start(accSleeping = isAccSleeping())
+                iEventServiceBridge.start()
+                iEventServiceBridge.setCanGatherStreamEnabled(!isAccSleeping(), busIndex = 1)
+                if (!isAccSleeping()) mcuLogObserver.start()
+                eventCenterBridge.start()
+                mediaSessionController.start()
+            } else {
+                eventCenterBridge.refreshCallStatus()
             }
-            mcuLogObserver.start()
-            eventCenterBridge.start()
-            mediaSessionController.start()
-            if (isPreferredWifiAutoConnect()) preferredWifiController.start()
         }
         override fun stop() {
             if (!running) return
             running = false
+            // ACC, OEM overlays and trips continue while another activity owns the screen.
             mediaAutostartCoordinator.stop()
-            eventCenterBridge.stop()
-            mcuLogObserver.stop()
-            mediaSessionController.stop()
+            iEventServiceBridge.setMonitoringEnabled(false)
             preferredWifiController.stop()
         }
         override fun release() {

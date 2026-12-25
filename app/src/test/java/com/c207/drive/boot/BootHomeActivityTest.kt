@@ -65,15 +65,18 @@ class BootHomeActivityTest {
         assertTrue(resolved.any { it.activityInfo.name.contains("BootHomeActivity") })
     }
 
-    @Test fun `main is not direct boot aware and has HOME priority 1`() {
+    @Test fun `only sanitized boot handoff is public and direct commands require DUMP`() {
         val ctx = RuntimeEnvironment.getApplication()
         val pm = ctx.packageManager
         val main = pm.getActivityInfo(android.content.ComponentName(ctx, com.c207.drive.MainActivity::class.java), 0)
         assertFalse(main.directBootAware)
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolved = pm.queryIntentActivities(home, PackageManager.GET_RESOLVED_FILTER)
-        val mainRes = resolved.first { it.activityInfo.name == "com.c207.drive.MainActivity" }
-        assertEquals(1, mainRes.filter.priority)
+        assertEquals("android.permission.DUMP", main.permission)
+        assertFalse(resolved.any { it.activityInfo.name == main.name })
+        assertTrue(resolved.any { it.activityInfo.name == BootHomeActivity::class.java.name })
+        val entry = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        assertTrue(pm.queryIntentActivities(entry, 0).any { it.activityInfo.name == BootHomeActivity::class.java.name })
     }
 }
 

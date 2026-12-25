@@ -37,7 +37,7 @@ import com.c207.drive.vehicle.VehicleStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.*
 
 /**
  * Thin wiring hub connecting the cockpit UI controllers and coordinators:
@@ -200,12 +200,15 @@ internal class CockpitShellBinder(
             isDebuggable = isDebuggable,
             useExternalNightDim = true,
         )
+        shellHost.onOverlayChanged = { panel ->
+            if (panel !== quickAndSettings.diagnosticsPanel) iEventServiceBridge.setMonitoringEnabled(false)
+        }
         knobFocusController = KnobFocusController(
             activity = activity,
             shellHost = shellHost,
             isJournalVisible = { journalHost.isVisible },
             isNightDriveActive = { quickAndSettings.isNightDriveActive },
-            onTogglePlayPauseFallback = { mediaSessionController.togglePlayPause() },
+            onTogglePlayPauseFallback = { if (!suspended) mediaSessionController.togglePlayPause() },
         )
         inputRouter = CockpitInputRouter(createInputRouterCallbacks())
         return shellHost
@@ -225,9 +228,9 @@ internal class CockpitShellBinder(
         override fun onSystemShade() { platformCoordinator.expandSystemShade() }
         override fun onScrimDismiss() { dismissShellOverlays() }
         override fun onCatalogSearchToggle() { catalogController.toggleSearchVisibility() }
-        override fun onMediaPrev() { mediaSessionController.prev() }
-        override fun onMediaPlayPause() { mediaSessionController.togglePlayPause() }
-        override fun onMediaNext() { mediaSessionController.next() }
+        override fun onMediaPrev() { if (!suspended) mediaSessionController.prev() }
+        override fun onMediaPlayPause() { if (!suspended) mediaSessionController.togglePlayPause() }
+        override fun onMediaNext() { if (!suspended) mediaSessionController.next() }
         override fun onMediaOpen() { zoneSceneCoordinator.openPreferredMedia() }
         override fun onStatusCapsuleClick() {
             if (shellHost.currentContextSlot == CockpitShellHost.ContextSlotMode.STATUS_CAPSULE && zoneSceneCoordinator.sceneApplyFailed) {
@@ -246,13 +249,13 @@ internal class CockpitShellBinder(
         }
         override fun onOpenNavigationZoneActions() { openZoneActions("nav") }
         override fun onOpenMediaPlayer() { zoneSceneCoordinator.openPreferredMedia() }
-        override fun onMediaPrev() { mediaSessionController.prev() }
-        override fun onMediaPlayPause() { mediaSessionController.togglePlayPause() }
-        override fun onMediaNext() { mediaSessionController.next() }
-        override fun onMediaLike() { mediaSessionController.sendLike() }
-        override fun onMediaDislike() { mediaSessionController.sendDislike() }
+        override fun onMediaPrev() { if (!suspended) mediaSessionController.prev() }
+        override fun onMediaPlayPause() { if (!suspended) mediaSessionController.togglePlayPause() }
+        override fun onMediaNext() { if (!suspended) mediaSessionController.next() }
+        override fun onMediaLike() { if (!suspended) mediaSessionController.sendLike() }
+        override fun onMediaDislike() { if (!suspended) mediaSessionController.sendDislike() }
         override fun onMediaSeekTo(progressFraction: Float) {
-            mediaSessionController.seekToPermille((progressFraction * 1000f).toInt().coerceIn(0, 1000))
+            if (!suspended) mediaSessionController.seekToPermille((progressFraction * 1000f).toInt().coerceIn(0, 1000))
         }
         override fun onOpenVehicleCenter() { openVehicleCenterOverlay() }
         override fun onOpenBoardJournalCurrent() { journalHost.show(BoardJournalOverlay.Tab.CURRENT) }
@@ -372,7 +375,7 @@ internal class CockpitShellBinder(
         override fun onBrightnessChanged(percent: Int) { platformActions.applyBrightness(percent) }
         override fun onScreenOff() { platformActions.screenOff() }
         override fun onPreferredWifiClick() { platformActions.connectPreferredWifi(wifiStatusProvider()) }
-        override fun onPreferredWifiLongClick() { platformActions.openAllSettings() }
+        override fun onPreferredWifiLongClick() { platformActions.openWifiSettings() }
         override fun onOpenSettingsV3() {
             quickAndSettings.updateHomeLauncherLabel(platformCoordinator.resolveCurrentHomeLabel())
             quickAndSettings.renderSettings(settingsProvider())
@@ -381,7 +384,7 @@ internal class CockpitShellBinder(
         override fun onOpenHeadUnitSettings() { platformActions.openHeadUnitSettings() }
         override fun onOpenAndroidSettings() { platformActions.openAllSettings() }
         override fun onChooseHomeApp() {
-            runCatching { activity.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)) }
+            runCatching { activity.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
         }
         override fun onOpenSceneEditor() { openWorkspaceStudio() }
         override fun onSyncCarTime() { platformCoordinator.runNtpSync() }
@@ -389,8 +392,8 @@ internal class CockpitShellBinder(
         override fun onBackupSettings() { platformCoordinator.runExportBackup() }
         override fun onRestoreSettings() { platformCoordinator.runRestoreBackup() }
         override fun onOpenDiagnostics() {
-            refreshDiagnosticsPanel()
             shellHost.showOverlay(quickAndSettings.diagnosticsPanel, shellHost.dockQuickControls, floatingCloseFromLeft = false)
+            refreshDiagnosticsPanel()
         }
         override fun onToggleWifiAdb() {
             quickAndSettings.setWifiAdbBusy(true)
@@ -440,11 +443,11 @@ internal class CockpitShellBinder(
         override fun isOverlayBlocked(): Boolean = shellHost.isOverlayVisible() || journalHost.isVisible || quickAndSettings.isNightDriveActive
         override fun onShadeSwipeDown() { platformCoordinator.expandSystemShade() }
         override fun onBackKey(): Boolean = if (handleBackAction()) true else { zoneSceneCoordinator.sendBackToActiveZone(); true }
-        override fun onMediaNext() { if (!onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "android", 0)) mediaSessionController.next() }
-        override fun onMediaPrev() { if (!onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "android", 0)) mediaSessionController.prev() }
-        override fun onMediaPlayPause() { if (!onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "android", 0)) mediaSessionController.togglePlayPause() }
-        override fun onMediaPlay() { if (!onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "android", 0)) mediaSessionController.play() }
-        override fun onMediaPause() { if (!onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "android", 0)) mediaSessionController.pause() }
+        override fun onMediaNext() { onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "android", 0) }
+        override fun onMediaPrev() { onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "android", 0) }
+        override fun onMediaPlayPause() { onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "android", 0) }
+        override fun onMediaPlay() { onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "android", 0) }
+        override fun onMediaPause() { onHardwareMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "android", 0) }
         override fun onFocusMove(forward: Boolean) {
             activity.currentFocus?.focusSearch(if (forward) View.FOCUS_RIGHT else View.FOCUS_LEFT)?.requestFocus()
         }
@@ -454,10 +457,7 @@ internal class CockpitShellBinder(
         override fun moveWorkspaceFocus(action: KnobAction, fromDock: Boolean) = knobFocusController.moveWorkspaceFocus(action, fromDock)
         override fun rotateFocus(action: KnobAction): Boolean = knobFocusController.rotateFocus(action)
         override fun onKnobMediaKey(keyCode: Int) {
-            if (!onHardwareMediaKey(keyCode, "knob-broadcast", 0)) {
-                if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) mediaSessionController.next()
-                else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) mediaSessionController.prev()
-            }
+            onHardwareMediaKey(keyCode, "knob-broadcast", 0)
         }
     }
 
@@ -556,9 +556,16 @@ internal class CockpitShellBinder(
             quickAndSettings.renderDiagnosticEvents(platformCoordinator.currentDiagnosticsEvents())
         }
     }
+    private var probeJob: Job? = null
     private fun refreshDiagnosticsPanel() {
-        val (info, adbPort) = platformCoordinator.buildFullDiagnosticsInfo()
-        quickAndSettings.renderDiagnostics(info, platformCoordinator.currentDiagnosticsEvents(), debugToolsController.isRecording(), adbPort)
+        if (shellHost.activeOverlay !== quickAndSettings.diagnosticsPanel) return
+        probeJob?.cancel()
+        probeJob = scope.launch {
+            val probe = withContext(Dispatchers.IO) { wifiAdbAdapter.probeStatus(checkSocket = true) }
+            if (shellHost.activeOverlay !== quickAndSettings.diagnosticsPanel || suspended) return@launch
+            val (info, adbPort) = platformCoordinator.buildFullDiagnosticsInfo(probe)
+            quickAndSettings.renderDiagnostics(info, platformCoordinator.currentDiagnosticsEvents(), debugToolsController.isRecording(), adbPort)
+        }
     }
 
     fun applyTheme(theme: CockpitTheme, appearance: CockpitAppearance, accent: AccentTheme, motionMode: MotionMode): Int {
@@ -589,7 +596,23 @@ internal class CockpitShellBinder(
         return color
     }
 
+    private var suspended = false
+    private var latestMedia: MediaUiState? = null
+
+    fun setSuspended(value: Boolean) {
+        if (suspended == value) return
+        suspended = value
+        if (value) clearMediaBroadcast() else latestMedia?.let(::renderMedia)
+    }
+
+    private fun clearMediaBroadcast() {
+        if (lastThirdPartyMediaActive == true) onThirdPartyMediaChanged(false)
+        lastThirdPartyMediaActive = null
+    }
+
     fun renderMedia(state: MediaUiState) {
+        latestMedia = state
+        if (suspended) return
         if (::stageController.isInitialized) stageController.renderMedia(state, settingsProvider(), state.cover)
         if (::shellHost.isInitialized) shellHost.updateMediaPill(state.title, state.subtitle, state.isPlaying, state.cover, showDivider = true, activePackage = state.activePackage)
         if (::quickAndSettings.isInitialized) quickAndSettings.updateMusicSettingsPreview(state.cover, state.title, state.subtitle)
@@ -643,7 +666,34 @@ internal class CockpitShellBinder(
         }
     }
 
+    fun dispatchPhysicalKey(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && !suspended) {
+                val duration = event.eventTime - event.downTime
+                if (duration >= android.view.ViewConfiguration.getLongPressTimeout()) platformCoordinator.expandSystemRecents()
+                else inputRouter.onKeyDown(KeyEvent.KEYCODE_BACK)
+            }
+            return true
+        }
+        if (event.scanCode != 0 || event.source != android.view.InputDevice.SOURCE_KEYBOARD) return false
+        val action = when (event.keyCode) {
+            KeyEvent.KEYCODE_TAB -> KnobAction.ROTATE_RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> KnobAction.ROTATE_LEFT
+            KeyEvent.KEYCODE_MEDIA_NEXT -> KnobAction.UP
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> KnobAction.DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> KnobAction.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> KnobAction.RIGHT
+            else -> return false
+        }
+        if (!suspended && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) inputRouter.onKnobAction(action)
+        return true
+    }
+
     fun handleBackAction(): Boolean {
+        if (shellHost.activeOverlay === quickAndSettings.diagnosticsPanel) {
+            shellHost.showOverlay(quickAndSettings.settingsV3Panel, shellHost.dockQuickControls, false)
+            return true
+        }
         if (quickAndSettings.isNightDriveActive) { quickAndSettings.exitNightDrive(); return true }
         if (journalHost.isVisible) { journalHost.hide(); return true }
         if (shellHost.activeOverlay === catalogController.startMenuPanel &&
@@ -654,6 +704,7 @@ internal class CockpitShellBinder(
     }
 
     fun release() {
+        clearMediaBroadcast()
         if (::knobFocusController.isInitialized) knobFocusController.release()
         shellHost.release()
         stageController.release()

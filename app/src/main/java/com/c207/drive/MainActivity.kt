@@ -11,11 +11,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.c207.drive.app.*
-import com.c207.drive.core.model.BuiltInProfiles
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.domain.LifecycleBound
 import com.c207.drive.journal.BoardJournalService
-import com.c207.drive.media.AccSleepSessionGate
 import com.c207.drive.settings.*
 import com.c207.drive.system.*
 import com.c207.drive.ui.compose.cockpit.CockpitVehicleStateHolder
@@ -23,13 +21,12 @@ import com.c207.drive.ui.controllers.JournalStateHolder
 import com.c207.drive.ui.controllers.QuickControlsStateHolder
 import com.c207.drive.vehicle.*
 import dagger.hilt.android.AndroidEntryPoint
-import java.text.SimpleDateFormat
-import java.util.*
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity(), MainRuntimeHost {
@@ -58,20 +55,12 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     @Volatile override var latestVehicleState: VehicleState = VehicleState()
 
     private val clockHandler = Handler(Looper.getMainLooper())
-    private val clockFormat = SimpleDateFormat("HH:mm", Locale.US)
-    private val accSleepSessionGate = AccSleepSessionGate()
-    private var initialSceneApplied = false
-    private var pendingSceneIntentId: String? = null
+    private val session by lazy { RuntimeSession(this, runtime) }
     private lateinit var runtime: MainActivityRuntime
     private val hasRuntime: Boolean get() = ::runtime.isInitialized
     private val oemGate get() = runtime.oemGate
     private val iEventServiceBridge get() = runtime.iEventServiceBridge
-    private val mcuLogObserver get() = runtime.mcuLogObserver
-    private val eventCenterBridge get() = runtime.eventCenterBridge
-    private val mediaSessionController get() = runtime.mediaSessionController
     private val mediaAutostartCoordinator get() = runtime.mediaAutostartCoordinator
-    private val preferredWifiController get() = runtime.preferredWifiController
-    private val warmMusicHost get() = runtime.warmMusicHost
     private val shellBinder get() = runtime.shellBinder
     private val vdHostController get() = runtime.vdHostController
     private val debugToolsController get() = runtime.debugToolsController
@@ -84,7 +73,7 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
         override fun onDisplayAdded(displayId: Int) = onDisplayChanged(displayId)
         override fun onDisplayRemoved(displayId: Int) = onDisplayChanged(displayId)
         override fun onDisplayChanged(displayId: Int) {
-            if (hasRuntime) mediaAndPriority.comandDisplayActive = oemGate.originalDisplayActive() == true
+            if (hasRuntime) syncDisplay()
         }
     }
 
@@ -102,21 +91,8 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
 
     @JvmField internal var testControllers: List<LifecycleBound>? = null
 
-    private val clockTick = object : Runnable {
-        override fun run() {
-            val timeStr = clockFormat.format(Date())
-            val status = VehicleStatus.from(latestVehicleState)
-            val showSpeed = currentSettings.clockShowsSpeed
-            val display = if (showSpeed) status.speed?.let { "$it км/ч" } ?: "— км/ч" else timeStr
-            if (hasRuntime) {
-                shellBinder.shellHost.updateClock(display, stale = showSpeed && status.speedStale)
-                shellBinder.shellHost.updateNetworkBadgeFromContext(this@MainActivity)
-                shellBinder.quickAndSettings.updateNightDrive(timeStr, status.speed)
-            }
-            clockHandler.removeCallbacks(this)
-            clockHandler.postDelayed(this, 10_000L)
-        }
-    }
+    private val clockTick = CockpitClock(clockHandler, { isStarted }, { latestVehicleState },
+        { currentSettings.clockShowsSpeed }, { shellBinder }, this)
 
     private val runtimeControllers: List<LifecycleBound>
         get() = testControllers ?: listOf(runtime.hardwareLifecycle, debugToolsController)
@@ -126,7 +102,7 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
         window.setDecorFitsSystemWindows(false)
         hideSystemBars()
         runtime = MainRuntimeWiring.createRuntime(this)
-        setContentView(shellBinder.attach().root)
+        setContentView(shellBinder.attach().container)
         displayManager = getSystemService(DisplayManager::class.java)
             ?.also { it.registerDisplayListener(displayListener, clockHandler) }
         observeState()
@@ -136,7 +112,6 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
 
     private fun observeState() {
         lifecycleScope.launch(Dispatchers.IO) {
-            settingsRepository.pendingHostImport()?.let { settingsRepository.finishHostImport(it) }
             refreshAppUsageCaches()
         }
         lifecycleScope.launch {
@@ -145,7 +120,10 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
             }
         }
         lifecycleScope.launch {
-            settingsRepository.settingsFlow().collect { loaded ->
+            settingsRepository.pendingHostImport()?.let {
+                if (!settingsRepository.finishHostImport(it)) return@launch
+            }
+            settingsRepository.settingsFlow().distinctUntilChanged().collect { loaded ->
                 settingsState.value = loaded
                 telemetryController.updateSpeedSource(loaded.speedSource)
                 telemetryController.updateWindowSmartLogic(loaded.windowSmartLogic)
@@ -154,13 +132,8 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
                 debugToolsController.syncHttp()
                 shellBinder.applyTheme(loaded.cockpitTheme, loaded.cockpitAppearance, loaded.accentTheme, loaded.motionMode)
                 shellBinder.quickAndSettings.renderSettings(loaded)
-                if (!initialSceneApplied) {
-                    initialSceneApplied = true
-                    val target = pendingSceneIntentId
-                        ?: if (loaded.startupMode == StartupMode.DRIVING_7030) BuiltInProfiles.ID_CITY_70_30 else loaded.activeProfileId
-                    pendingSceneIntentId = null
-                    shellBinder.applyActiveProfile(target, persist = false)
-                }
+                session.settingsReady = true
+                onPriorityChanged()
             }
         }
     }
@@ -174,9 +147,7 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val longBack = event.keyCode == KeyEvent.KEYCODE_BACK && isStarted && event.action == KeyEvent.ACTION_UP &&
-            !event.isCanceled && event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()
-        if (longBack && hasRuntime) { shellBinder.openApplicationsOverlay(); return true }
+        if (isStarted && hasRuntime && shellBinder.dispatchPhysicalKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -184,15 +155,22 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
         if (hasRuntime && shellBinder.inputRouter.onKeyDown(keyCode, event?.repeatCount ?: 0)) true else super.onKeyDown(keyCode, event)
 
     override fun onStart() {
-        super.onStart(); isStarted = true; runtimeControllers.forEach { it.start() }
-        clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick)
-        platformActions.refreshQuickControlsState(); journalStateHolder.start()
-        if (initialSceneApplied) vdHostController.restoreCurrentScene(pendingSceneIntentId)
-        mediaAutostartCoordinator.onLauncherReady()
+        super.onStart()
+        oemGate.accSleeping()?.let { if (it != isAccSleeping) onAccSleepChanged(it) }
+        syncDisplay()
+        runtimeControllers.forEach { it.start() }
+        isStarted = true
+        clockHandler.post(clockTick)
+        platformActions.refreshQuickControlsState()
+        journalStateHolder.start()
+        onPriorityChanged()
     }
 
-    override fun onResume() { super.onResume(); hideSystemBars(); mediaAutostartCoordinator.onResume(isAccSleeping) }
-    override fun onPostResume() { super.onPostResume(); if (!initialSceneApplied && hasRuntime) shellBinder.ensureInitialLayout() }
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+        if (session.settingsReady && !mediaAndPriority.hasPriorityTakeover()) mediaAutostartCoordinator.onResume(false)
+    }
     override fun onPause() { if (hasRuntime) shellBinder.stopBlinker(); super.onPause() }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() }
     private fun hideSystemBars() = WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -201,7 +179,9 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     }
     override fun onStop() {
         isStarted = false; clockHandler.removeCallbacks(clockTick)
-        if (hasRuntime) platformActions.restoreNightDriveBrightness()
+        session.stop()
+        shellBinder.quickAndSettings.exitNightDrive(false)
+        platformActions.restoreNightDriveBrightness()
         journalStateHolder.stop(); vdHostController.stop(); runtimeControllers.forEach { it.stop() }; super.onStop()
     }
     override fun onTrimMemory(level: Int) {
@@ -217,7 +197,7 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
         if (hasRuntime) debugToolsController.handleDebugIntent(intent)
     }
     override fun onDestroy() {
-        clockHandler.removeCallbacks(clockTick); displayManager?.unregisterDisplayListener(displayListener)
+        clockHandler.removeCallbacksAndMessages(null); displayManager?.unregisterDisplayListener(displayListener)
         if (hasRuntime) { platformActions.restoreNightDriveBrightness(); mediaAndPriority.release() }
         runtimeControllers.forEach { it.release() }; super.onDestroy()
     }
@@ -229,14 +209,27 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     override suspend fun saveSettingsConfirmed(settings: DriveSettings): Boolean = settingsRepository.saveConfirmed(settings)
     override fun onVehicleStateUpdated(state: VehicleState) {
         latestVehicleState = state; vehicleStateHolder.update(state)
-        if (currentSettings.clockShowsSpeed) runOnUiThread { clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick) }
+        if (isStarted && (currentSettings.clockShowsSpeed || shellBinder.quickAndSettings.isNightDriveActive)) runOnUiThread { clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick) }
     }
     override fun onRecordRecentApp(pkg: String) {
         lifecycleScope.launch(Dispatchers.IO) { settingsRepository.recordRecentApp(pkg); refreshAppUsageCaches() }
     }
     override fun onWifiStatusChanged(status: String) { lastWifiStatus = status }
-    override fun onSeedAccSleeping(sleeping: Boolean) { isAccSleeping = sleeping; accSleepSessionGate.sync(sleeping) }
-    override fun onComandRequested() { oemGate.openComand() }
+    override fun onSeedAccSleeping(sleeping: Boolean) { isAccSleeping = sleeping }
+    override fun onComandRequested() {
+        if (oemGate.openComand().success) {
+            mediaAndPriority.comandDisplayActive = true
+            onPriorityChanged()
+            clockHandler.postDelayed({
+                mediaAndPriority.comandDisplayActive = oemGate.originalDisplayActive() == true
+                onPriorityChanged()
+            }, 1500L)
+        }
+    }
+    private fun syncDisplay() {
+        oemGate.originalDisplayActive()?.let { mediaAndPriority.comandDisplayActive = it }
+        onPriorityChanged()
+    }
     override fun onToggleClockSpeed() {
         updateSettings { it.copy(clockShowsSpeed = !it.clockShowsSpeed) }
         clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick)
@@ -251,18 +244,8 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
             else { settingsRepository.saveConfirmed(prev); runOnUiThread { done(false) } }
         }
     }
-    override fun onAccSleepChanged(sleeping: Boolean) {
-        val sleepStarted = accSleepSessionGate.onOemAccSleepState(sleeping)
-        isAccSleeping = sleeping; mediaAndPriority.accSleeping = sleeping
-        telemetryController.setAccSleeping(sleeping); boardJournalService.onAccSleeping(sleeping)
-        if (sleeping) {
-            if (hasRuntime) shellBinder.quickAndSettings.exitNightDrive(animate = false)
-            if (sleepStarted) mediaAutostartCoordinator.onAccSleepStarted(); mediaSessionController.pauseForSuspend()
-        } else {
-            mediaAutostartCoordinator.onAccWake()
-            if (currentSettings.autoRestoreAfterAcc && hasRuntime) runOnUiThread { shellBinder.applyActiveProfile(currentSettings.activeProfileId, false) }
-        }
-    }
+    override fun onAccSleepChanged(sleeping: Boolean) = session.onAccSleepChanged(sleeping)
+    override fun onPriorityChanged() { if (hasRuntime) session.reconcile() }
     override fun onFactoryFrame(bytes: ByteArray) {
         val kind = if (FactoryClimate.decode(bytes) != null) "AIR" else "MCU"
         iEventServiceBridge.recordExternal(RawEventRecord(kind, 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, SystemClock.elapsedRealtime()))
@@ -270,7 +253,9 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     }
     private suspend fun refreshAppUsageCaches() { recentAppsCache = settingsRepository.recentApps(); useCountsCache = settingsRepository.appUseCounts() }
     private fun handleSceneIntent(intent: Intent?) {
-        val id = intent?.getStringExtra("switch_profile") ?: return; pendingSceneIntentId = id
-        if (hasRuntime) { initialSceneApplied = true; shellBinder.applyActiveProfile(id, persist = true) }
+        val id = intent?.getStringExtra("switch_profile") ?: return
+        intent.removeExtra("switch_profile")
+        session.sceneGate.request(id)
+        onPriorityChanged()
     }
 }

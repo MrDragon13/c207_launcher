@@ -11,12 +11,24 @@ internal class MediaAutostartCoordinator(
     private val controller: MusicAutostartGateway,
     private val getState: () -> ShellStateV3,
     private val visibilityHysteresis: VisibilityHysteresis = VisibilityHysteresis(holdMs = 220L),
+    private val schedule: (Runnable, Long) -> Unit = { _, _ -> },
+    private val cancelTask: (Runnable) -> Unit = {},
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) : LifecycleBound {
+
+    private var pending: Runnable? = null
+    private var candidate: Boolean? = null
+    private fun cancelVisibility() {
+        pending?.let(cancelTask)
+        pending = null
+        candidate = null
+        visibilityHysteresis.forceImmediate(visibilityHysteresis.current(), 0L)
+    }
 
     override fun start() = Unit
 
     override fun stop() {
+        cancelVisibility()
         controller.cancel()
     }
 
@@ -32,10 +44,21 @@ internal class MediaAutostartCoordinator(
 
     fun onMusicVisibilityChanged(visible: Boolean, nowMs: Long = clockMs()): ObservedVisibility {
         val observed = if (visible) ObservedVisibility.VISIBLE else ObservedVisibility.HIDDEN
+        if (candidate != visible) {
+            pending?.let(cancelTask)
+            pending = null
+            candidate = visible
+        }
         val previous = visibilityHysteresis.current()
         val stable = visibilityHysteresis.update(observed, nowMs)
         if (previous != stable && stable == ObservedVisibility.HIDDEN && !getState().accSleeping) {
             controller.onLauncherReady()
+        }
+        if (stable != observed && pending == null && !getState().accSleeping) {
+            pending = Runnable {
+                pending = null
+                if (candidate == visible) onMusicVisibilityChanged(visible)
+            }.also { schedule(it, 220L) }
         }
         return stable
     }
@@ -43,6 +66,7 @@ internal class MediaAutostartCoordinator(
     fun currentMusicVisibility(): ObservedVisibility = visibilityHysteresis.current()
 
     fun onAccSleepStarted() {
+        cancelVisibility()
         controller.onAccSleepStarted()
     }
 
@@ -69,6 +93,7 @@ internal class MediaAutostartCoordinator(
     }
 
     fun cancel() {
+        cancelVisibility()
         controller.cancel()
     }
 
