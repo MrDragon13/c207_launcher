@@ -1,4 +1,4 @@
-package com.c207.drive.settings
+﻿package com.c207.drive.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -17,8 +17,18 @@ class SettingsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dataStore: DataStore<Preferences>
 ) {
+    val settings: Flow<DriveSettings>
+        get() = settingsFlow()
+
     fun settingsFlow(): Flow<DriveSettings> =
         dataStore.data.map { prefs -> decodeSettings(prefs) }
+
+    suspend fun update(transform: (DriveSettings) -> DriveSettings) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs)
+            prefs[SettingsKeys.SETTINGS_JSON] = DriveSettingsCodec.toJson(transform(current))
+        }
+    }
 
     suspend fun load(): DriveSettings = settingsFlow().first()
 
@@ -116,3 +126,4 @@ class SettingsRepository @Inject constructor(
         musicBackgroundTexture = true
     )
 }
+
