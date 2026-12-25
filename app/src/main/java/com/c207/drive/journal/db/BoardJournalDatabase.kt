@@ -49,7 +49,7 @@ abstract class BoardJournalDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalDao
 
     companion object {
-        const val DB_NAME: String = "c207_journal.db"
+        const val DB_NAME: String = "board_journal.db"
         // Must match the identity hash of THIS Room schema. Updated when schema changes.
         const val ROOM_IDENTITY_HASH: String = "7c5cbd9b573466f9e60509007b439c85"
 
