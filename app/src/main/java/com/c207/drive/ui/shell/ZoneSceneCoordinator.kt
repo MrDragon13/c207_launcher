@@ -1,7 +1,7 @@
 package com.c207.drive.ui.shell
 
 import android.app.Activity
-import android.graphics.Rect
+import com.c207.drive.core.model.ContentSpec
 import android.view.KeyEvent
 import com.c207.drive.core.geometry.DisplayLayoutSnapshot
 import com.c207.drive.core.model.BuiltInProfiles
@@ -25,6 +25,9 @@ internal class ZoneSceneCoordinator(
     private val appLabelResolver: (String) -> String,
     private val onRecordRecentApp: (String) -> Unit,
     private val onToast: (String) -> Unit,
+    private val canApply: () -> Boolean = { true },
+    private val onChanged: () -> Unit = {},
+    private val place: (WorkspaceProfile, DriveSettings, (Boolean?) -> Unit) -> Unit = vdHostController::transition,
     private val onSceneApplied: (String) -> Unit = {},
     private val onMusicVisibilityChanged: (Boolean) -> Unit = {},
 ) {
@@ -36,14 +39,23 @@ internal class ZoneSceneCoordinator(
     var sceneApplyFailed: Boolean = false
         private set
     private var navigationGestureReturn: NavigationGestureReturn? = null
-    private var customLeftPercentOverride: Int? = null
+    private var committed: WorkspaceProfile? = null
+    private var committedMax: String? = null
+    private var closed = emptySet<String>()
+    private var overrides = emptyMap<String, String>()
+    private var retry: (() -> Unit)? = null
+    val presented get() = committed
+
+    fun retryLast() { retry?.invoke() }
 
     fun resolveVdProfile(profileId: String): WorkspaceProfile =
-        buildProfile(profileId, customLeftPercentOverride ?: settingsProvider().customPrimaryPercent)
+        buildProfile(profileId, committed?.takeIf { it.id == profileId && it.zones.size > 1 }
+            ?.zones?.firstOrNull { it.id == "nav" }?.fractionPercent ?: settingsProvider().customPrimaryPercent)
 
-    fun buildProfile(profileId: String, customLeftPercent: Int): WorkspaceProfile {
-        val base = settingsProvider().profile(profileId, primaryPercent = customLeftPercent)
-        val maxId = maximizedZoneId ?: return base
+    fun buildProfile(profileId: String, customLeftPercent: Int): WorkspaceProfile =
+        present(settingsProvider().profile(profileId, primaryPercent = customLeftPercent), maximizedZoneId)
+
+    private fun present(base: WorkspaceProfile, maxId: String?): WorkspaceProfile {
         val zone = base.zones.firstOrNull { it.id == maxId } ?: return base
         return base.copy(zones = listOf(zone.copy(fractionPercent = 100)))
     }
@@ -53,47 +65,89 @@ internal class ZoneSceneCoordinator(
         persist: Boolean,
         customLeftPercent: Int = settingsProvider().customPrimaryPercent,
     ) {
-        customLeftPercentOverride = customLeftPercent
-        if (temporaryMusicSceneId != null && temporaryMusicSceneId != profileId) {
-            temporaryMusicSceneId = null
+        applyCandidate(reset = persist, persist = persist) { s ->
+            s.copy(activeProfileId = profileId,
+                customPrimaryPercent = if (profileId == BuiltInProfiles.ID_CUSTOM) customLeftPercent.coerceIn(50, 80) else s.customPrimaryPercent,
+                lastSplitSceneId = if (BuiltInProfiles.isSplitScene(profileId)) profileId else s.lastSplitSceneId)
         }
-        val profile = buildProfile(profileId, customLeftPercent)
-        val navPkg = settingsProvider().defaultNavPackage.ifBlank { DEFAULT_NAV_PACKAGE }
+    }
+
+    fun applyCandidate(
+        reset: Boolean = true,
+        persist: Boolean = true,
+        target: String? = null,
+        packageName: String? = null,
+        done: ((Boolean) -> Unit)? = null,
+        transform: (DriveSettings) -> DriveSettings,
+    ) {
+        if (!canApply()) { done?.invoke(false); return }
+        val candidate = transform(settingsProvider())
+        val id = candidate.activeProfileId
+        val fresh = reset || committed?.id != id
+        val max = if (reset) null else maximizedZoneId
+        val base = present(candidate.profile(id), max)
+        val nextClosed = (if (fresh) emptySet() else closed).filterNot { it == target }.toSet()
+        val nextOverrides = (if (fresh) emptyMap() else overrides).toMutableMap()
+        if (target != null && packageName != null) nextOverrides[target] = packageName
+        val profile = base.copy(zones = base.zones.map { zone ->
+            val pkg = nextOverrides[zone.id]
+            when {
+                zone.id in nextClosed -> zone.copy(content = ContentSpec.Empty)
+                pkg != null -> zone.copy(content = ContentSpec.AndroidApp(pkg))
+                else -> zone
+            }
+        })
+        place(profile, candidate) { verified ->
+            if (verified == null) {
+                maximizedZoneId = committedMax
+                done?.invoke(false)
+                return@place
+            }
+            sceneApplyFailed = !verified
+            if (verified) {
+                retry = null
+                committed = base
+                committedMax = max
+                maximizedZoneId = max
+                closed = nextClosed
+                overrides = nextOverrides
+                temporaryMusicSceneId = id.takeIf { "media" in overrides }
+                if (reset) navigationGestureReturn = null
+                activeZoneId = target ?: max ?: activeZoneId.takeIf { key -> base.zones.any { it.id == key } }
+                    ?: base.zones.first().id
+                if (persist) updateSettings(transform)
+                render(base, candidate)
+                onSceneApplied(id)
+            } else {
+                maximizedZoneId = committedMax
+                retry = if (done == null) ({
+                    maximizedZoneId = max
+                    applyCandidate(reset, persist, target, packageName, transform = transform)
+                }) else null
+                val s = settingsProvider()
+                render(committed ?: s.profile(s.activeProfileId), s)
+            }
+            shellHost.dismissBootVeil(candidate.motionMode)
+            onChanged()
+            done?.invoke(verified)
+        }
+        onChanged()
+    }
+
+    private fun render(profile: WorkspaceProfile, settings: DriveSettings) {
         val vd = vdHostController.vdHost
-        val vdActive = vd?.activePackageForZone("nav") != null
-        val mediaVdActive = vd?.activePackageForZone("media") != null
-        stageController.layoutForProfile(
-            profile,
-            layoutProvider(),
-            showNavStandby = !vdActive,
-            navAppLabel = appLabelResolver(navPkg),
-            showMediaWidget = !mediaVdActive,
-        )
+        val mediaActive = vd?.activePackageForZone("media") != null
+        val pkg = settings.sceneContent(profile.id).navPackage.ifBlank { DEFAULT_NAV_PACKAGE }
+        stageController.layoutForProfile(profile, layoutProvider(), vd?.activePackageForZone("nav") == null,
+            appLabelResolver(pkg), !mediaActive)
         shellHost.updateSceneIcon(profile)
-        val singleNav = profile.zones.size == 1 && profile.zones.first().id == "nav"
-        shellHost.setContextSlot(
-            if (singleNav) CockpitShellHost.ContextSlotMode.MEDIA_PILL
-            else CockpitShellHost.ContextSlotMode.CLOCK
-        )
         vd?.setFocusedZone(activeZoneId)
-        vdHostController.requestExplicitProfile(profile.id)
-        if (persist) updateSettings { it.copy(activeProfileId = profile.id) }
-        onSceneApplied(profile.id)
-        onMusicVisibilityChanged(mediaVdActive)
-        shellHost.dismissBootVeil(settingsProvider().motionMode)
+        onMusicVisibilityChanged(mediaActive)
     }
 
     fun ensureInitialLayout() {
         val s = settingsProvider()
-        val profile = buildProfile(s.activeProfileId, s.customPrimaryPercent)
-        val vd = vdHostController.vdHost
-        stageController.layoutForProfile(
-            profile,
-            layoutProvider(),
-            showNavStandby = vd?.activePackageForZone("nav") == null,
-            navAppLabel = appLabelResolver(s.defaultNavPackage.ifBlank { DEFAULT_NAV_PACKAGE }),
-            showMediaWidget = vd?.activePackageForZone("media") == null,
-        )
+        render(committed ?: s.profile(s.activeProfileId), s)
     }
 
     fun handleNavigationGesture(towardsMap: Boolean) {
@@ -129,74 +183,39 @@ internal class ZoneSceneCoordinator(
         return true
     }
 
-    fun openPreferredMedia() {
+    fun openPreferredMedia(activePackage: String? = null) {
         val s = settingsProvider()
-        val pkg = s.preferredMediaPackage?.ifBlank { DEFAULT_MEDIA_PACKAGE } ?: DEFAULT_MEDIA_PACKAGE
-        val profile = buildProfile(s.activeProfileId, s.customPrimaryPercent)
-        if (profile.supportsMediaApp) {
-            temporaryMusicSceneId = s.activeProfileId
-            activeZoneId = "media"
-            launchAppInZone(pkg, "media")
-        } else {
-            onRecordRecentApp(pkg)
-            activity.packageManager.getLaunchIntentForPackage(pkg)?.let { activity.startActivity(it) }
-                ?: onToast("Приложение $pkg не найдено")
-        }
+        val pkg = activePackage?.takeIf { it.isNotBlank() } ?: s.sceneContent(s.activeProfileId).mediaPackage
+            ?: s.preferredMediaPackage?.takeIf { it.isNotBlank() } ?: DEFAULT_MEDIA_PACKAGE
+        if (buildProfile(s.activeProfileId, s.customPrimaryPercent).supportsMediaApp) launchAppInZone(pkg, "media")
+        else launchFullscreen(pkg)
+    }
+
+    fun launchFullscreen(pkg: String) {
+        if (!canApply()) return
+        val intent = activity.packageManager.getLaunchIntentForPackage(pkg)
+            ?: return onToast("Приложение $pkg не найдено")
+        vdHostController.stop()
+        val vd = vdHostController.vdHost
+        val affected = setOf("nav", "media").filter { vd?.activePackageForZone(it) == pkg }.toSet()
+        if (affected.isNotEmpty()) vd?.releaseInactiveZones(setOf("nav", "media") - affected)
+        runCatching { activity.startActivity(intent) }
+            .onSuccess { onRecordRecentApp(pkg) }
+            .onFailure {
+                onToast("Не удалось открыть $pkg")
+                applyActiveProfile(settingsProvider().activeProfileId, false)
+            }
     }
 
     fun launchAppInZone(packageName: String, zoneId: String? = null) {
-        val targetZone = zoneId ?: "nav"
+        val target = zoneId ?: "nav"
         val s = settingsProvider()
-        val profile = buildProfile(s.activeProfileId, s.customPrimaryPercent)
-        val layout = layoutProvider()
-        val rects = layout.zoneRects(profile).associateBy { it.zoneId }
-        val targetRect = rects[targetZone]
-        val vd = vdHostController.vdHost
-        if (vd != null && targetRect != null) {
-            // Preserve all already-active zones so launching media never collapses nav.
-            val nextZones = linkedMapOf<String, Pair<String, Rect>>()
-            for (zone in profile.zones) {
-                val r = rects[zone.id] ?: continue
-                val existingPkg = vd.activePackageForZone(zone.id)
-                if (existingPkg != null) {
-                    nextZones[zone.id] = existingPkg to Rect(r.left, r.top, r.right, r.bottom)
-                }
-            }
-            nextZones[targetZone] = packageName to Rect(targetRect.left, targetRect.top, targetRect.right, targetRect.bottom)
-            val results = vd.applyZones(nextZones, emptyMap())
-            activeZoneId = targetZone
-            vd.setFocusedZone(targetZone)
-            val failed = results[targetZone]?.error != null
-            sceneApplyFailed = failed
-            if (failed) {
-                shellHost.updateStatusCapsule(
-                    "Сбой зоны",
-                    friendlyZoneName(targetZone),
-                    showChevron = true,
-                    dotColor = ALERT_AMBER,
-                )
-                shellHost.setContextSlot(CockpitShellHost.ContextSlotMode.STATUS_CAPSULE)
-            } else if (shellHost.currentContextSlot == CockpitShellHost.ContextSlotMode.STATUS_CAPSULE) {
-                val singleNav = profile.zones.size == 1 && profile.zones.first().id == "nav"
-                shellHost.setContextSlot(
-                    if (singleNav) CockpitShellHost.ContextSlotMode.MEDIA_PILL
-                    else CockpitShellHost.ContextSlotMode.CLOCK
-                )
-            }
-            val navActive = "nav" in nextZones
-            val mediaVdActive = "media" in nextZones
-            val navPkg = s.defaultNavPackage.ifBlank { DEFAULT_NAV_PACKAGE }
-            stageController.layoutForProfile(
-                profile,
-                layout,
-                showNavStandby = !navActive,
-                navAppLabel = appLabelResolver(navPkg),
-                showMediaWidget = !mediaVdActive,
-            )
-            onMusicVisibilityChanged(mediaVdActive)
-        } else {
-            activity.packageManager.getLaunchIntentForPackage(packageName)?.let { activity.startActivity(it) }
+        if (target == "vehicle") return
+        if (buildProfile(s.activeProfileId, s.customPrimaryPercent).zones.none { it.id == target }) {
+            launchFullscreen(packageName)
+            return
         }
+        applyCandidate(reset = false, persist = false, target = target, packageName = packageName) { it }
     }
 
     fun onZoneTouched(zoneId: String) {
@@ -205,6 +224,8 @@ internal class ZoneSceneCoordinator(
     }
 
     fun onZoneClosed(zoneId: String) {
+        closed = closed + zoneId
+        overrides = overrides - zoneId
         if (zoneId == "media") temporaryMusicSceneId = null
         val s = settingsProvider()
         val profile = buildProfile(s.activeProfileId, s.customPrimaryPercent)
@@ -226,6 +247,7 @@ internal class ZoneSceneCoordinator(
             showMediaWidget = !mediaVdActive,
         )
         onMusicVisibilityChanged(mediaVdActive)
+        onChanged()
     }
 
     fun closeZoneAnimated(zoneId: String) {
@@ -263,6 +285,5 @@ internal class ZoneSceneCoordinator(
     companion object {
         const val DEFAULT_NAV_PACKAGE = "ru.yandex.yandexnavi"
         const val DEFAULT_MEDIA_PACKAGE = "ru.yandex.music"
-        private const val ALERT_AMBER = 0xFFE6AD58.toInt()
     }
 }

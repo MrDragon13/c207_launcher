@@ -46,7 +46,6 @@ internal class ShellPlatformCoordinator(
     private val autostartDiagnosticsProvider: () -> String,
     private val layoutProvider: () -> DisplayLayoutSnapshot,
     private val onTransactionalSettingsImport: (DriveSettings, (Boolean) -> Unit) -> Unit,
-    private val onApplyRestoredProfile: (DriveSettings) -> Unit,
     private val onToast: (String) -> Unit,
 ) {
     fun resolveAppLabel(pkg: String): String {
@@ -143,7 +142,6 @@ internal class ShellPlatformCoordinator(
                 res.onSuccess { loaded ->
                     onTransactionalSettingsImport(loaded) { ok ->
                         if (ok) {
-                            onApplyRestoredProfile(loaded)
                             onToast("Настройки восстановлены")
                         } else {
                             onToast("Импорт откатан: ошибка сохранения/сцены")

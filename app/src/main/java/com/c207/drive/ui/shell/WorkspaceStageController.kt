@@ -258,6 +258,11 @@ class WorkspaceStageController(
             val localTop = (r.top - topOffset).coerceAtLeast(0)
             when (spec.content) {
                 is ContentSpec.AndroidApp -> {
+                    if (spec.id == "media" && showMediaWidget) {
+                        placeView(musicCompanionPanel, r.left, localTop, r.widthPx, r.heightPx)
+                        grandTouringMedia.resize(r.widthPx)
+                        musicCompanionPanel.visibility = View.VISIBLE
+                    }
                     if (showNavStandby && spec.id == "nav") {
                         placeView(leftZonePlaceholder, r.left, localTop, r.widthPx, r.heightPx)
                         leftZonePlaceholder.visibility = View.VISIBLE

@@ -74,7 +74,7 @@ internal interface MainRuntimeHost {
     val isStarted: Boolean
     var isAccSleeping: Boolean
     fun updateSettings(transform: (DriveSettings) -> DriveSettings)
-    suspend fun saveSettingsConfirmed(settings: DriveSettings): Boolean
+    suspend fun flushSettings()
     fun onVehicleStateUpdated(state: VehicleState)
     fun onRecordRecentApp(pkg: String)
     fun onWifiStatusChanged(status: String)
@@ -108,7 +108,7 @@ internal object MainRuntimeWiring {
         rawFrameCache = host.rawFrameCache,
         getSettings = { host.currentSettings },
         updateSettings = host::updateSettings,
-        saveSettingsConfirmed = host::saveSettingsConfirmed,
+        flushSettings = host::flushSettings,
         getLatestVehicleState = { host.latestVehicleState },
         onVehicleStateUpdated = host::onVehicleStateUpdated,
         getRecentApps = { host.recentAppsCache },
@@ -142,7 +142,7 @@ internal object MainRuntimeWiring {
         rawFrameCache: LiveFrameCache,
         getSettings: () -> DriveSettings,
         updateSettings: ((DriveSettings) -> DriveSettings) -> Unit,
-        saveSettingsConfirmed: suspend (DriveSettings) -> Boolean,
+        flushSettings: suspend () -> Unit,
         getLatestVehicleState: () -> VehicleState,
         onVehicleStateUpdated: (VehicleState) -> Unit,
         getRecentApps: () -> List<String>,
@@ -247,7 +247,7 @@ internal object MainRuntimeWiring {
         )
         val eventCenterBridge = buildEventCenterBridge(
             activity, scope, factory, oemGate, mediaAndPriority, telemetryController, boardJournalService,
-            getSettings, saveSettingsConfirmed, onFactoryFrame, onAccSleepChanged,
+            flushSettings, onFactoryFrame, onAccSleepChanged,
             { shellBinder.quickAndSettings.exitNightDrive(false) },
             onPriorityChanged, gearSnapshot::onReading,
             { if (isStarted() && !mediaAndPriority.hasPriorityTakeover()) shellBinder.inputRouter.onKnobAction(it) },
@@ -345,8 +345,7 @@ internal object MainRuntimeWiring {
         mediaAndPriority: ActivityMediaAndPriorityHelper,
         telemetryController: TelemetryController,
         boardJournalService: BoardJournalService,
-        getSettings: () -> DriveSettings,
-        saveSettingsConfirmed: suspend (DriveSettings) -> Boolean,
+        flushSettings: suspend () -> Unit,
         onFactoryFrame: (ByteArray) -> Unit,
         onAccSleepChanged: (Boolean) -> Unit,
         onExitNightDrive: () -> Unit,
@@ -358,8 +357,7 @@ internal object MainRuntimeWiring {
         activity = activity,
         onFactoryFrame = onFactoryFrame,
         onAccPrepare = {
-            val snapshot = getSettings()
-            scope.launch { saveSettingsConfirmed(snapshot) }
+            scope.launch { flushSettings() }
             boardJournalService.prepareForSuspend()
         },
         onCanUpdated = onReading,
