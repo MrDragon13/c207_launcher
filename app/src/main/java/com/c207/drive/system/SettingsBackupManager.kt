@@ -33,9 +33,9 @@ class SettingsBackupManager @Inject constructor(
         atomicMove: (File, File) -> Boolean = ::defaultAtomicReplace
     ): Result<File> = runCatching {
         val parent = target.parentFile ?: target.absoluteFile.parentFile
-            ?: error("Не удалось определить каталог для бэкапа")
+            ?: error("?? ??????? ?????????? ??????? ??? ????? ??????")
         if (!parent.exists() && !parent.mkdirs()) {
-            error("Не удалось создать каталог: ${parent.absolutePath}")
+            error("?? ??????? ??????? ???????: ${parent.absolutePath}")
         }
         val payload = DriveSettingsCodec.toJson(settings).toByteArray(Charsets.UTF_8)
         val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
@@ -46,7 +46,7 @@ class SettingsBackupManager @Inject constructor(
                 out.fd.sync()
             }
             if (!atomicMove(tmp, target)) {
-                error("Не удалось безопасно заменить файл бэкапа (старый бэкап сохранён)")
+                error("?? ??????? ????????? ???? ?????? (????????? ??????)")
             }
         } catch (err: Throwable) {
             runCatching { tmp.delete() }
@@ -56,9 +56,9 @@ class SettingsBackupManager @Inject constructor(
     }
 
     fun importFromFile(target: File, fallback: DriveSettings = DriveSettings()): Result<DriveSettings> = runCatching {
-        require(target.exists() && target.isFile) { "Файл не найден: ${target.name}" }
+        require(target.exists() && target.isFile) { "???? ?? ??????: ${target.name}" }
         val size = target.length()
-        require(size in 2..BackupCodec.MAX_BACKUP_BYTES.toLong()) { "Некорректный размер файла ($size байт)" }
+        require(size in 2..BackupCodec.MAX_BACKUP_BYTES.toLong()) { "???????????? ?????? ????? ($size ????)" }
         val raw = target.readText(Charsets.UTF_8)
         BackupCodec.importStrictFromJson(raw, fallback).getOrThrow()
     }
@@ -85,7 +85,7 @@ class SettingsBackupManager @Inject constructor(
      */
     @Suppress("DEPRECATION")
     fun verifyCandidateApk(sourceApk: File): Result<ApkVerificationResult> = runCatching {
-        require(sourceApk.exists() && sourceApk.isFile) { "APK не найден" }
+        require(sourceApk.exists() && sourceApk.isFile) { "APK ?? ??????" }
         val cacheDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeCopy = File(cacheDir, "candidate.apk")
         sourceApk.inputStream().use { inp -> safeCopy.outputStream().use { out -> inp.copyTo(out) } }
@@ -97,20 +97,20 @@ class SettingsBackupManager @Inject constructor(
             PackageManager.GET_SIGNATURES
         }
         val candidateInfo = pm.getPackageArchiveInfo(safeCopy.absolutePath, flags)
-            ?: error("Не удалось прочитать APK")
+            ?: error("?? ??????? ????????? APK")
         val ownInfo = pm.getPackageInfo(context.packageName, flags)
 
         val candidatePkg = candidateInfo.packageName.orEmpty()
         require(candidatePkg == context.packageName) {
-            "Чужой пакет: $candidatePkg (ожидался ${context.packageName})"
+            "????? ?????: $candidatePkg (???????? ${context.packageName})"
         }
 
         val candidateCert = signingCertSha256(candidateInfo)
-            ?: error("У APK отсутствует подпись")
+            ?: error("? APK ??????????? ???????")
         val ownCert = signingCertSha256(ownInfo)
-            ?: error("Не удалось прочитать подпись текущего приложения")
+            ?: error("?? ??????? ????????? ??????? ???????? ??????????")
         require(candidateCert.equals(ownCert, ignoreCase = true)) {
-            "Подпись APK не совпадает с текущей установкой"
+            "??????? APK ?? ????????? ? ????????????? ???????????"
         }
 
         val candidateCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -118,59 +118,42 @@ class SettingsBackupManager @Inject constructor(
         } else {
             candidateInfo.versionCode.toLong()
         }
-        val ownCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             ownInfo.longVersionCode
         } else {
             ownInfo.versionCode.toLong()
         }
-        require(candidateCode >= ownCode) {
-            "Версия APK ниже установленной ($candidateCode < $ownCode)"
+        require(candidateCode >= installedCode) {
+            "?????? APK ?????? ????????????? ($candidateCode < $installedCode)"
         }
 
         ApkVerificationResult(
             file = safeCopy,
             packageName = candidatePkg,
             versionCode = candidateCode,
-            versionName = candidateInfo.versionName ?: candidateCode.toString(),
+            versionName = candidateInfo.versionName.orEmpty(),
             certSha256 = candidateCert
         )
     }
 
     companion object {
-        const val FILE_NAME = "c207_settings_backup.json"
+        private const val FILE_NAME = "c207drive_settings.json"
 
-        fun defaultAtomicReplace(tmp: File, target: File): Boolean {
-            if (tmp.renameTo(target)) return true
-            return runCatching {
-                java.nio.file.Files.move(
-                    tmp.toPath(),
-                    target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                )
-                true
-            }.getOrElse {
-                runCatching {
-                    java.nio.file.Files.move(
-                        tmp.toPath(),
-                        target.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                    )
-                    true
-                }.getOrDefault(false)
-            }
+        private fun defaultAtomicReplace(source: File, target: File): Boolean {
+            if (source.renameTo(target)) return true
+            if (target.exists() && !target.delete()) return false
+            return source.renameTo(target)
         }
-    }
 
-    @Suppress("DEPRECATION")
-    private fun signingCertSha256(info: PackageInfo): String? {
-        val sig = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners?.firstOrNull()
-                ?: info.signingInfo?.signingCertificateHistory?.firstOrNull()
-        } else {
-            info.signatures?.firstOrNull()
-        } ?: return null
-        val digest = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
+        @Suppress("DEPRECATION")
+        private fun signingCertSha256(info: PackageInfo): String? {
+            val bytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                info.signatures?.firstOrNull()?.toByteArray()
+            } ?: return null
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            return digest.joinToString(":") { "%02X".format(it) }
+        }
     }
 }

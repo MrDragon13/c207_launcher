@@ -17,33 +17,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class BoardJournalDbRobolectricTest {
 
-    private fun openRepo(context: Context, name: String = BoardJournalDatabase.DB_NAME): JournalRepository {
+    private fun openRepo(context: Context, name: String): JournalRepository {
         val db = BoardJournalDatabase.open(context, name)
         return JournalRepository(db, db.journalDao())
     }
 
     @Test fun `fresh database round-trips a trip`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
-        val repo = openRepo(context)
+        val name = "trip_roundtrip.db"
+        context.deleteDatabase(name)
+        val repo = openRepo(context, name)
         val id = repo.upsertTrip(TripRecord(startedAtMs = 1_000L, endedAtMs = 2_000L, distanceKm = 12f))
         assertTrue(id > 0L)
         assertEquals(12f, repo.queryTrip(id)!!.distanceKm, 0.001f)
         repo.close()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
+        context.deleteDatabase(name)
     }
 
     @Test fun `v5 database opens via repository and stores boot delay flag`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
-        val path = context.getDatabasePath(BoardJournalDatabase.DB_NAME)
+        val name = "v5_boot_delay.db"
+        context.deleteDatabase(name)
+        val path = context.getDatabasePath(name)
         path.parentFile?.mkdirs()
         val old = SQLiteDatabase.openOrCreateDatabase(path, null)
         old.execSQL("PRAGMA user_version=5")
         LEGACY_V5_DDL.forEach { old.execSQL(it) }
         old.close()
 
-        val repo = openRepo(context)
+        val repo = openRepo(context, name)
         val id = repo.upsertTrip(
             TripRecord(startedAtMs = 1_000L, endedAtMs = 2_000L, startedAfterBootDelay = true)
         )
@@ -51,13 +53,14 @@ class BoardJournalDbRobolectricTest {
         assertTrue(repo.queryTrip(id)!!.startedAfterBootDelay)
         assertEquals(5, repo.exportBackup().getInt("version"))
         repo.close()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
+        context.deleteDatabase(name)
     }
 
     @Test fun `v4 backup without boot delay restores with false default`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
-        val repo = openRepo(context)
+        val name = "v4_backup.db"
+        context.deleteDatabase(name)
+        val repo = openRepo(context, name)
         val id = repo.upsertTrip(
             TripRecord(startedAtMs = 1_000L, endedAtMs = 2_000L, startedAfterBootDelay = true)
         )
@@ -71,13 +74,15 @@ class BoardJournalDbRobolectricTest {
         val restored = repo.queryTrip(id)!!
         assertFalse(restored.startedAfterBootDelay)
         repo.close()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
+        context.deleteDatabase(name)
     }
 
     @Test fun `seed updates only exact default service items and ignores decoy substring`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
-        val repo = openRepo(context)
+        val name = "seed_decoy.db"
+        
+        context.deleteDatabase(name)
+        val repo = openRepo(context, name)
         val decoyId = repo.upsertServiceItem(
             ServiceItem(name = "Замена масла турбо-дизель", category = "oil")
         )
@@ -93,23 +98,25 @@ class BoardJournalDbRobolectricTest {
         assertEquals(OwnerHistorySeed.parseDateMs("2020-10-11"), brake.lastDateMs)
         assertEquals(71400f, brake.lastOdoKm!!, 0.001f)
         repo.close()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
+        context.deleteDatabase(name)
     }
 
     @Test fun `seed skips an earlier decoy substring item when the exact item comes later`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
-        val repo = openRepo(context)
+        val name = "seed_order.db"
+        
+        context.deleteDatabase(name)
+        val repo = openRepo(context, name)
         // Fresh DB has no default seeded rows from legacy SQLiteOpenHelper; seedOwnerHistoryIfEmpty()
         // handles its own logic. Recreate the specific ordering case by inserting decoy then exact.
         // Remove any exact item that might exist by using a direct SQL on the opened Room DB.
         // (No pre-existing default rows in fresh Room DB.)
         repo.close()
-        val db = BoardJournalDatabase.open(context, BoardJournalDatabase.DB_NAME)
+        val db = BoardJournalDatabase.open(context, name)
         db.openHelper.writableDatabase.execSQL("DELETE FROM service_items WHERE name = ?", arrayOf<Any?>("Моторное масло и фильтр"))
         db.close()
 
-        val repo2 = openRepo(context)
+        val repo2 = openRepo(context, name)
         val decoyId = repo2.upsertServiceItem(
             ServiceItem(name = "Замена масла турбо-дизель", category = "oil")
         )
@@ -125,7 +132,7 @@ class BoardJournalDbRobolectricTest {
         assertNull(decoy.lastDateMs)
         assertNull(decoy.lastOdoKm)
         repo2.close()
-        context.deleteDatabase(BoardJournalDatabase.DB_NAME)
+        context.deleteDatabase(name)
     }
 
     companion object {

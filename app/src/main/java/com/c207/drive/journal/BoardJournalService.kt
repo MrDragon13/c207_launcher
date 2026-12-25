@@ -61,6 +61,7 @@ class BoardJournalService @Inject constructor(
     private fun submit(block: () -> Unit) {
         if (closing.get() || released.get()) return
         scope.launch {
+            if (closing.get() || released.get()) return@launch
             try {
                 block()
             } catch (e: Exception) {
