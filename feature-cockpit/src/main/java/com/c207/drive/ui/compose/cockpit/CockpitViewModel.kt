@@ -21,9 +21,16 @@ interface CockpitSettingsSource {
     suspend fun update(transform: (DriveSettings) -> DriveSettings)
 }
 
+interface CockpitQuickControlsSource {
+    val state: StateFlow<QuickControlsUiState>
+}
+
 class CockpitViewModel(
     private val vehicleStateStore: CockpitVehicleStateSource,
-    private val settingsRepository: CockpitSettingsSource
+    private val settingsRepository: CockpitSettingsSource,
+    private val quickControlsSource: CockpitQuickControlsSource = object : CockpitQuickControlsSource {
+        override val state: StateFlow<QuickControlsUiState> = MutableStateFlow(QuickControlsUiState())
+    }
 ) : ViewModel() {
 
     private val selectedPanelState = MutableStateFlow<CockpitPanel?>(null)
@@ -33,9 +40,10 @@ class CockpitViewModel(
         vehicleStateStore.state,
         settingsRepository.settings,
         selectedPanelState,
-        journalTabState
-    ) { vehicle, settings, panel, journalTab ->
-        CockpitReducer.reduce(vehicle, settings, panel, journalTab)
+        journalTabState,
+        quickControlsSource.state
+    ) { vehicle, settings, panel, journalTab, quickControls ->
+        CockpitReducer.reduce(vehicle, settings, panel, journalTab, quickControls)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),

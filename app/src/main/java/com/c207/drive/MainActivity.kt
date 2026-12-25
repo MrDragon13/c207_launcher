@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var boardJournalServiceInjected: com.c207.drive.journal.BoardJournalService
 
     private val vehicleStateHolder = CockpitVehicleStateHolder()
+    private val quickControlsStateHolder = com.c207.drive.ui.controllers.QuickControlsStateHolder()
     private val cockpitViewModel: CockpitViewModel by viewModels {
         object : androidx.lifecycle.ViewModelProvider.Factory {
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
@@ -52,7 +53,8 @@ class MainActivity : AppCompatActivity() {
                     object : com.c207.drive.ui.compose.cockpit.CockpitSettingsSource {
                         override val settings = settingsRepository.settingsFlow()
                         override suspend fun update(transform: (DriveSettings) -> DriveSettings) = settingsRepository.update(transform)
-                    }
+                    },
+                    quickControlsStateHolder
                 ) as T
             }
         }
@@ -103,7 +105,7 @@ class MainActivity : AppCompatActivity() {
         settings = runBlocking { settingsRepository.load() }
         iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
         oemGate = OemActionGate(this)
-        platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge)
+        platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
 
         vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { settings }
 

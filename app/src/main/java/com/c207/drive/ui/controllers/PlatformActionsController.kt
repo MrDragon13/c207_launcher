@@ -20,6 +20,7 @@ internal class PlatformActionsController(
     private val sysVarAdapter: SysVarAdapter,
     private val wifiAdbAdapter: WifiAdbAdapter,
     private val iEventServiceBridge: IEventServiceBridge,
+    private val quickControlsStateHolder: QuickControlsStateHolder? = null,
 ) {
     fun screenOff() {
         val res = oemGate.triggerScreenOff()
@@ -45,6 +46,8 @@ internal class PlatformActionsController(
     fun toggleWifiAdb() {
         scope.launch(Dispatchers.IO) {
             val res = if (wifiAdbAdapter.isTcpEnabled()) wifiAdbAdapter.disableTcp() else wifiAdbAdapter.enableTcp5555()
+            val enabled = wifiAdbAdapter.isTcpEnabled()
+            quickControlsStateHolder?.update { it.copy(wifiAdbEnabled = enabled) }
             val msg = res.getOrElse { "ADB error: ${it.message}" }
             withContext(Dispatchers.Main) {
                 Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
@@ -58,6 +61,7 @@ internal class PlatformActionsController(
 
     fun applyBrightness(value: Int) {
         val clamped = value.coerceIn(5, 100)
+        quickControlsStateHolder?.update { it.copy(brightnessPercent = clamped) }
         scope.launch(Dispatchers.IO) {
             val sysValue = ((clamped * 255f) / 100f).toInt().coerceIn(10, 255)
             runCatching {
