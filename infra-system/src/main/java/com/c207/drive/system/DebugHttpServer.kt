@@ -9,6 +9,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,7 @@ class DebugHttpServer(
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var actualPort: Int = -1
     @Volatile private var scope: CoroutineScope = newScope()
+    private val activeClients = ConcurrentHashMap.newKeySet<Socket>()
 
     override fun start() {
         val socket: ServerSocket
@@ -78,6 +80,9 @@ class DebugHttpServer(
             actualPort = -1
         }
         closeQuietly(socket)
+        val clientsToClose = activeClients.toList()
+        activeClients.clear()
+        clientsToClose.forEach { closeQuietly(it) }
         scopeToCancel?.cancel()
     }
 
@@ -91,11 +96,18 @@ class DebugHttpServer(
         while (running.get() && !socket.isClosed) {
             try {
                 val client = socket.accept()
+                if (!running.get()) {
+                    closeQuietly(client)
+                    break
+                }
+                activeClients.add(client)
                 scope.launch {
                     try {
                         handleClient(client)
                     } catch (_: Exception) {
                         closeQuietly(client)
+                    } finally {
+                        activeClients.remove(client)
                     }
                 }
             } catch (_: SocketTimeoutException) {

@@ -28,9 +28,8 @@ import com.c207.drive.windowing.ZoneTransitionVeilOverlay
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -62,7 +61,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private lateinit var settings: DriveSettings
+    private val settingsState = MutableStateFlow(DriveSettings())
+    private val currentSettings: DriveSettings get() = settingsState.value
     private lateinit var oemGate: OemActionGate
     private lateinit var vdHostController: com.c207.drive.ui.controllers.VdHostController
     private lateinit var iEventServiceBridge: IEventServiceBridge
@@ -104,18 +104,17 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
 
-        settings = runBlocking { settingsRepository.load() }
         iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
         oemGate = OemActionGate(this)
         journalStateHolder = com.c207.drive.ui.controllers.JournalStateHolder(boardJournalServiceInjected)
         platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
 
-        vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { settings }
+        vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { currentSettings }
 
         val runtimeFactory = com.c207.drive.app.MainRuntimeFactory()
         telemetryController = runtimeFactory.createTelemetry(
             activity = this,
-            speedSource = settings.speedSource,
+            speedSource = currentSettings.speedSource,
             boardJournalService = boardJournalServiceInjected,
             onVehicleStateChanged = { state ->
                 latestVehicleState = state
@@ -126,10 +125,9 @@ class MainActivity : AppCompatActivity() {
         debugToolsController = runtimeFactory.createDebugTools(
             activity = this,
             diagnosticsOwner = (application as com.c207.drive.app.C207DriveApp).debugDiagnosticsOwner,
-            getSettings = { settings },
+            getSettings = { currentSettings },
             setSettings = { updated ->
-                settings = updated
-                runBlocking { settingsRepository.save(updated) }
+                updateSettings { it.copy(debugHttpEnabled = updated.debugHttpEnabled) }
             },
             stateSupplier = { latestVehicleState },
             diagnosticsEventsSupplier = { "" },
@@ -139,6 +137,18 @@ class MainActivity : AppCompatActivity() {
             sysVarAdapter = sysVarAdapter,
             wifiAdbAdapter = wifiAdbAdapter
         )
+
+        lifecycleScope.launch {
+            settingsRepository.settingsFlow().collect { loaded ->
+                settingsState.value = loaded
+                if (::telemetryController.isInitialized) {
+                    telemetryController.updateSpeedSource(loaded.speedSource)
+                }
+                if (::vdHostController.isInitialized && vdHostController.activeProfileId == null) {
+                    vdHostController.applyProfile(loaded.activeProfileId)
+                }
+            }
+        }
 
         setContent {
             CockpitComposeTheme {
@@ -162,6 +172,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (::journalStateHolder.isInitialized) journalStateHolder.stop()
+        if (::vdHostController.isInitialized) vdHostController.stop()
         runtimeControllers.forEach { it.stop() }
         super.onStop()
     }
@@ -177,12 +188,17 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun updateSettings(transform: (DriveSettings) -> DriveSettings) {
+        settingsState.value = transform(settingsState.value)
+        lifecycleScope.launch(Dispatchers.IO) {
+            settingsRepository.update(transform)
+        }
+    }
+
     private fun handleSceneIntent(intent: android.content.Intent?) {
         val profileId = intent?.getStringExtra("switch_profile") ?: return
         if (::vdHostController.isInitialized) vdHostController.applyProfile(profileId)
-        val updated = settings.copy(activeProfileId = profileId)
-        settings = updated
-        lifecycleScope.launch(Dispatchers.IO) { settingsRepository.save(updated) }
+        updateSettings { it.copy(activeProfileId = profileId) }
     }
 
     private fun handleIntent(intent: CockpitIntent) {
@@ -200,9 +216,7 @@ class MainActivity : AppCompatActivity() {
             CockpitIntent.JournalRequestRefresh -> boardJournalServiceInjected.requestRefresh()
             is CockpitIntent.SwitchScene -> {
                 if (::vdHostController.isInitialized) vdHostController.applyProfile(intent.profileId)
-                val updated = settings.copy(activeProfileId = intent.profileId)
-                settings = updated
-                lifecycleScope.launch(Dispatchers.IO) { settingsRepository.save(updated) }
+                updateSettings { it.copy(activeProfileId = intent.profileId) }
             }
             else -> cockpitViewModel.onIntent(intent)
         }

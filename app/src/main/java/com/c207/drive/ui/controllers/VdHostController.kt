@@ -18,6 +18,8 @@ class VdHostController(
     private var zoneWindowController: ZoneWindowController? = null
     private var zoneFrameOverlay: ZoneFrameOverlay? = null
     private var veilOverlay: ZoneTransitionVeilOverlay? = null
+    private var sceneGeneration: Long = 0L
+    private var lastAppliedWindows: Map<String, Pair<String, Rect>> = emptyMap()
 
     fun createContainer(): FrameLayout {
         val container = FrameLayout(context).apply {
@@ -38,7 +40,7 @@ class VdHostController(
             zoneWindowController = ZoneWindowController(
                 host = host,
                 profileProvider = { id -> BuiltInProfiles.byId(id) },
-                isOperationCurrent = { true }
+                isOperationCurrent = { gen -> gen == sceneGeneration }
             )
             container.post { applyDefaultSceneIfPossible(host) }
         }
@@ -50,7 +52,8 @@ class VdHostController(
     }
 
     fun applyProfile(profileId: String, host: VirtualDisplayZoneHost? = vdHost) {
-        val hst = host ?: return
+        if (host == null) return
+        val controller = zoneWindowController ?: return
         val settings = settingsProvider()
         val profile = BuiltInProfiles.byId(profileId)
         val metrics = context.resources.displayMetrics
@@ -72,8 +75,24 @@ class VdHostController(
             expected[z.id] = nav to Rect(0, 0, w, h)
         }
         if (expected.isNotEmpty()) {
-            activeProfileId = profile.id
-            runCatching { hst.applyZones(expected) }
+            val gen = ++sceneGeneration
+            val previous = lastAppliedWindows
+            runCatching {
+                controller.applySceneTransition(
+                    expected = expected,
+                    activities = emptyMap(),
+                    previousVisible = previous,
+                    rollbackActivities = emptyMap(),
+                    generation = gen,
+                    onCommit = {
+                        activeProfileId = profile.id
+                        lastAppliedWindows = expected
+                    },
+                    onRollback = { recovered ->
+                        if (!recovered) activeProfileId = null
+                    }
+                )
+            }
         }
     }
 
@@ -84,8 +103,17 @@ class VdHostController(
     var activeProfileId: String? = null
         private set
 
+    fun stop() {
+        zoneWindowController?.stop()
+    }
+
     fun release() {
-        runCatching { vdHost?.release() }
+        val controller = zoneWindowController
+        if (controller != null) {
+            runCatching { controller.release() }
+        } else {
+            runCatching { vdHost?.release() }
+        }
         zoneFrameOverlay?.hideAll()
         veilOverlay?.hideAllImmediate()
         runCatching { zoneFrameOverlay?.release() }
@@ -93,5 +121,7 @@ class VdHostController(
         veilOverlay = null
         vdHost = null
         zoneWindowController = null
+        activeProfileId = null
+        lastAppliedWindows = emptyMap()
     }
 }

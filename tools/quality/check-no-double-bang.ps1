@@ -1,5 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $roots = @(
+    "app/src/main/java/com/c207/drive/windowing",
+    "app/src/main/java/com/c207/drive/vehicle",
+    "app/src/main/java/com/c207/drive/journal",
     "infra-windowing/src/main/java",
     "feature-vehicle/src/main/java",
     "feature-journal/src/main/java",

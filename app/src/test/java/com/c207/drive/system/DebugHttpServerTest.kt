@@ -49,6 +49,28 @@ class DebugHttpServerTest {
         assertTrue("connection should fail after stop", connectFailed)
     }
 
+    @Test
+    fun `stop closes idle connected client promptly`() {
+        val server = DebugHttpServer(
+            port = 0,
+            bindHost = "127.0.0.1",
+            snapshot = { """{"ok":true}""" }
+        )
+        server.start()
+        val port = server.listeningPort()
+        Socket().use { client ->
+            client.soTimeout = 1000
+            client.connect(InetSocketAddress("127.0.0.1", port), 1000)
+            Thread.sleep(100)
+            val stopStart = System.currentTimeMillis()
+            server.stop()
+            val stopElapsed = System.currentTimeMillis() - stopStart
+            assertTrue("stop() took too long: ${stopElapsed}ms", stopElapsed < 500L)
+            val readResult = runCatching { client.getInputStream().read() }
+            assertTrue("client should receive EOF or socket close", readResult.isFailure || readResult.getOrNull() == -1)
+        }
+    }
+
     private data class HttpResponse(val status: Int, val headers: Map<String, String>, val body: String)
 
     private fun httpGet(port: Int, path: String): HttpResponse {

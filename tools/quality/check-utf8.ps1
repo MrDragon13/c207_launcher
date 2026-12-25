@@ -1,10 +1,27 @@
 $ErrorActionPreference = 'Stop'
+$modules = @(
+    "app",
+    "core-domain",
+    "core-ui",
+    "feature-cockpit",
+    "feature-vehicle",
+    "feature-media",
+    "feature-journal",
+    "infra-can",
+    "infra-windowing",
+    "infra-system",
+    "infra-storage"
+)
 $files = @()
-$strings = "app/src/main/res/values/strings.xml"
-if (Test-Path $strings) { $files += Get-Item -LiteralPath $strings }
-$javaRoot = "app/src/main/java"
-if (Test-Path $javaRoot) {
-    $files += Get-ChildItem -Recurse -File $javaRoot -Include *.kt
+foreach ($m in $modules) {
+    $valuesDir = "$m/src/main/res/values"
+    if (Test-Path $valuesDir) {
+        $files += Get-ChildItem -Recurse -File $valuesDir -Include *.xml
+    }
+    $javaRoot = "$m/src/main/java"
+    if (Test-Path $javaRoot) {
+        $files += Get-ChildItem -Recurse -File $javaRoot -Include *.kt
+    }
 }
 $bad = @()
 $utf8Strict = [System.Text.UTF8Encoding]::new($false, $true)
