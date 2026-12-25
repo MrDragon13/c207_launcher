@@ -151,6 +151,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         runtimeControllers.forEach { it.start() }
+        if (::platformActions.isInitialized) platformActions.refreshQuickControlsState()
     }
 
     override fun onStop() {

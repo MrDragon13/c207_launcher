@@ -59,6 +59,22 @@ internal class PlatformActionsController(
         Toast.makeText(activity, "Wi-Fi: auto-connect unavailable", Toast.LENGTH_SHORT).show()
     }
 
+    fun refreshQuickControlsState() {
+        scope.launch(Dispatchers.IO) {
+            val adb = runCatching { wifiAdbAdapter.isTcpEnabled() }.getOrDefault(false)
+            val brightness = runCatching {
+                val light = sysVarAdapter.readInt(activity, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
+                val key = when (light) {
+                    0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
+                    1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"
+                    else -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
+                }
+                sysVarAdapter.readInt(activity, key)
+            }.getOrNull() ?: 0
+            quickControlsStateHolder?.update { it.copy(brightnessPercent = brightness.coerceIn(0, 100), wifiAdbEnabled = adb) }
+        }
+    }
+
     fun applyBrightness(value: Int) {
         val clamped = value.coerceIn(5, 100)
         quickControlsStateHolder?.update { it.copy(brightnessPercent = clamped) }
