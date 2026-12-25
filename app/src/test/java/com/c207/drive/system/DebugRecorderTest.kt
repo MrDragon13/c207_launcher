@@ -20,7 +20,7 @@ class DebugRecorderTest {
         var now = 1_700_000_000_000L
         val recorder = DebugRecorder(
             dir = dir,
-            maxBytes = 40L,
+            maxBytes = 2L * (18 + System.lineSeparator().length),
             maxFiles = 2,
             nowMs = { now }
         )
@@ -40,7 +40,7 @@ class DebugRecorderTest {
         assertEquals("""{"kind":"a","n":1}""", linesAfterFirstTwo[0])
         assertEquals("""{"kind":"a","n":2}""", linesAfterFirstTwo[1])
 
-        // Next append should rotate because first file is already >= 40 bytes.
+        // Two 18-byte records and their platform-specific line endings fill the file.
         now += 1_000L
         recorder.append("""{"kind":"b","n":3}""")
 

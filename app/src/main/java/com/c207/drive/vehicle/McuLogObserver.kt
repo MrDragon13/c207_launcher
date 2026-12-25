@@ -83,7 +83,7 @@ internal class McuLogObserver(
                                     if (current.active) current.coalescer.enqueue(id, reading, timestamp)
                                 }
                             } else if (isSupportedFrame(frame)) {
-                                if (lastByCmd[cmd]?.contentEquals(frame) == true) continue
+                                if (lastByCmd[cmd]?.contentEquals(frame) == true && FactoryMcuFrame.dashboard(frame) == null) continue
                                 lastByCmd[cmd] = frame
                                 current.scope.launch(mainDispatcher) {
                                     if (current.active) onFrame(frame)

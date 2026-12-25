@@ -12,9 +12,8 @@ object CandidateSignals {
 
     fun build(cache: LiveFrameCache, nowMs: Long): List<SignalRow> {
         fun fresh(id: Int): ByteArray? {
-            val seen = cache.lastSeenMs(id) ?: return null
-            if (nowMs - seen > VISIBLE_WINDOW_MS) return null
-            return cache.latest(id)
+            val frame = cache.snapshot(id) ?: return null
+            return frame.data.takeIf { nowMs - frame.lastSeenMs in 0..VISIBLE_WINDOW_MS }
         }
         fun b(data: ByteArray, i: Int): Int = if (i < data.size) data[i].toInt() and 0xFF else -1
         fun pad(value: Int): String = value.toString().padStart(2, '0')

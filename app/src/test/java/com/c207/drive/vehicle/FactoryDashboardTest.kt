@@ -137,12 +137,12 @@ class FactoryDashboardTest {
         repo.onCanReading(CanReading.Raw(raw))
         assertEquals(800, repo.currentState().rpm.value)
         assertEquals(8f, repo.currentState().outsideTempC.value)
-        // The typed value never expires, so the raw MCU frame cannot replace it.
+        // Once the typed sample expires, a fresh decoded frame can replace its RPM.
         now += 16000L
         repo.onCanReading(CanReading.Raw(raw))
-        assertEquals(800, repo.currentState().rpm.value)
+        assertEquals(636, repo.currentState().rpm.value)
         assertEquals(8f, repo.currentState().outsideTempC.value)
-        assertEquals("zxw_8902_dashboard", repo.currentState().rpm.source)
+        assertEquals("zxw_mcu_dashboard", repo.currentState().rpm.source)
     }
 
     @Test

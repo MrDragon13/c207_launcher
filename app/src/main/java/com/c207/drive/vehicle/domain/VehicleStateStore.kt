@@ -167,15 +167,17 @@ class VehicleStateStore(
 
     fun isTurnSignalSourceFresh(nowMs: Long): Boolean = turnSignalFreshness.isFresh(nowMs)
 
-    // Only GPS speed (not a CAN signal) still expires; CAN values are held as
-    // last known: no update simply means the value did not change.
+    // Event-driven body signals may legitimately stay unchanged. Speed and engine RPM
+    // are sampled continuously, so silence must revoke their live status.
     fun nextExpiryElapsedMs(): Long? = listOfNotNull(
+        expiry(canSpeed, FreshnessPolicy.SPEED_TTL_MS),
+        expiry(state.rpm, FreshnessPolicy.RPM_TTL_MS),
         expiry(gpsSpeed, FreshnessPolicy.SPEED_TTL_MS),
         visualExpiry(gpsSpeed)
     ).minOrNull()
 
     private fun expiry(signal: VehicleSignal<*>, ttlMs: Long): Long? =
-        if (signal.isUsable()) signal.observedAtElapsedMs + ttlMs + 1 else null
+        if (signal.isUsable()) signal.observedAtElapsedMs + FreshnessPolicy.ttlForSource(signal.source, ttlMs) + 1 else null
 
     private fun visualExpiry(signal: VehicleSignal<*>): Long? =
         if (signal.quality == SignalQuality.STALE) (signal.observedAtElapsedMs + FreshnessPolicy.DISPLAY_DIM_MS + 1).takeIf { it > clockMs() } else null
@@ -265,6 +267,9 @@ class VehicleStateStore(
         val vinObservation = if (reading is RawCanC207Decoder.Reading.VinFragment) {
             vinAccumulator.onFragment(reading.index, reading.text)
         } else null
+        if (reading is RawCanC207Decoder.Reading.Engine || reading is RawCanC207Decoder.Reading.WheelSpeeds) {
+            refreshStaleness(now)
+        }
         val prevMode = state.driveMode.value
         val result = VehicleSignalReducer.reduce(
             state = state,
@@ -359,7 +364,6 @@ class VehicleStateStore(
         val now = clockMs()
         fun <T> cached(value: T?, old: VehicleSignal<T>): VehicleSignal<T> =
             if (value == null || old.isUsable()) old else VehicleSignal.provisional(value, "trip_cache", now, "cached_v2")
-        if (!snapshot.speedFromGps) canSpeed = cached(snapshot.speed?.let(BroadcastSanitizer::sanitizeSpeed), canSpeed)
         val climate = snapshot.climate?.takeIf { it.hasVerifiedReading() }
         val cachedRange = snapshot.rangeKm?.takeIf { it in 1..2000 }
         val rangeSignal = when {
@@ -374,7 +378,6 @@ class VehicleStateStore(
         }
         state = state.copy(
             gearLabel = cached(Ntg45TelemetrySanitizer.sanitizeGearLabel(snapshot.gearLabel), state.gearLabel),
-            rpm = cached(snapshot.rpm?.let(BroadcastSanitizer::sanitizeRpm), state.rpm),
             outsideTempC = cached(Ntg45TelemetrySanitizer.sanitizeOutsideTempC(snapshot.outsideTempC), state.outsideTempC),
             odometerKm = cached(snapshot.odometerKm?.takeIf { it.isFinite() && it in 0f..2_000_000f }, state.odometerKm),
             coolantTempC = cached(Ntg45TelemetrySanitizer.sanitizeCoolantTempC(snapshot.coolantTempC), state.coolantTempC),
@@ -503,6 +506,9 @@ class VehicleStateStore(
      * session resets the repository.
      */
     fun refreshStaleness(nowElapsedMs: Long = clockMs()): VehicleState {
+        canSpeed = applyTtl(canSpeed, nowElapsedMs, FreshnessPolicy.SPEED_TTL_MS)
+        val rpm = applyTtl(state.rpm, nowElapsedMs, FreshnessPolicy.RPM_TTL_MS)
+        if (rpm !== state.rpm) state = state.copy(rpm = rpm)
         gpsSpeed = applyTtl(gpsSpeed, nowElapsedMs, FreshnessPolicy.SPEED_TTL_MS)
         return recomputeSpeed()
     }
@@ -525,8 +531,8 @@ class VehicleStateStore(
     }
 
     private fun <T> applyTtl(signal: VehicleSignal<T>, nowMs: Long, ttlMs: Long): VehicleSignal<T> {
-        if (signal.quality != SignalQuality.VALID) return signal
-        return if (nowMs - signal.observedAtElapsedMs > ttlMs) {
+        if (!signal.isUsable()) return signal
+        return if (nowMs - signal.observedAtElapsedMs > FreshnessPolicy.ttlForSource(signal.source, ttlMs)) {
             signal.copy(quality = SignalQuality.STALE)
         } else {
             signal

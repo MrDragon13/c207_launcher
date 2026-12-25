@@ -51,7 +51,7 @@ class VehicleTripCacheTest {
         val restored = VehicleStatus.from(repo.currentState(), 5000L)
         assertTrue(restored.hasCarReadings)
         assertEquals("P", restored.gearLabel)
-        assertEquals(640, restored.rpm)
+        assertNull(restored.rpm)
         assertEquals(86, restored.coolantTempC)
         assertEquals(3.5f, restored.outsideTempC)
         assertEquals(14.3f, restored.batteryVoltage!!, 0.01f)

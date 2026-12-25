@@ -174,9 +174,10 @@ class DebugToolsController(
     }
 
     fun syncHttp() {
+        val snapshots = debugSnapshotRef
         diagnosticsOwner.startHttpIfEnabled(
             enabled = getSettings().debugHttpEnabled,
-            snapshot = { buildDebugSnapshotJson() },
+            snapshot = { buildDebugSnapshotJson(snapshots.get()) },
             onStateChanged = {
                 runOnUi {
                     if (!isUiAlive()) return@runOnUi
@@ -260,27 +261,6 @@ class DebugToolsController(
         onMessage("Debug: http=${getSettings().debugHttpEnabled} rec=${isRecording()}")
     }
 
-    private fun buildDebugSnapshotJson(): String {
-        val snap = debugSnapshotRef.get()
-        val payload = DebugSnapshotFormatter.format(
-            state = snap.state,
-            candidates = snap.candidates,
-            nowMs = snap.nowMs
-        )
-        return try {
-            val root = org.json.JSONObject(payload)
-            val dbg = org.json.JSONObject()
-            dbg.put("httpEnabled", snap.httpEnabled)
-            dbg.put("httpRunning", snap.httpRunning)
-            dbg.put("recording", snap.recording)
-            dbg.put("recordFile", snap.recordFile ?: org.json.JSONObject.NULL)
-            root.put("debug", dbg)
-            root.toString()
-        } catch (_: Exception) {
-            payload
-        }
-    }
-
     private fun maybeRecordDebugSnapshot(snap: DebugRecordSnapshot) {
         val recorder = diagnosticsOwner.recorder() ?: return
         if (!recorder.isRunning()) return
@@ -334,5 +314,27 @@ class DebugToolsController(
         }.onFailure { err ->
             onMessage("Не удалось открыть отправку: ${err.message}")
         }
+    }
+    private companion object {
+        private fun buildDebugSnapshotJson(snap: DebugRecordSnapshot): String {
+            val payload = DebugSnapshotFormatter.format(
+                state = snap.state,
+                candidates = snap.candidates,
+                nowMs = snap.nowMs
+            )
+            return try {
+                val root = org.json.JSONObject(payload)
+                val dbg = org.json.JSONObject()
+                dbg.put("httpEnabled", snap.httpEnabled)
+                dbg.put("httpRunning", snap.httpRunning)
+                dbg.put("recording", snap.recording)
+                dbg.put("recordFile", snap.recordFile ?: org.json.JSONObject.NULL)
+                root.put("debug", dbg)
+                root.toString()
+            } catch (_: Exception) {
+                payload
+            }
+        }
+
     }
 }

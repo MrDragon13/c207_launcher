@@ -2,11 +2,11 @@ package com.c207.drive.vehicle
 
 /** Latest payload per CAN id for ids somebody interprets; never shown raw. */
 class LiveFrameCache(private val maxEntries: Int = 256) {
-    private data class Entry(val data: ByteArray, val lastSeenMs: Long)
+    data class Entry(val data: ByteArray, val lastSeenMs: Long)
 
     private val entries = LinkedHashMap<Int, Entry>()
 
-    fun onCanFrame(id: Int, data: ByteArray, nowMs: Long) {
+    @Synchronized fun onCanFrame(id: Int, data: ByteArray, nowMs: Long) {
         entries.remove(id)
         entries[id] = Entry(data.copyOf(), nowMs)
         while (entries.size > maxEntries) {
@@ -15,9 +15,11 @@ class LiveFrameCache(private val maxEntries: Int = 256) {
         }
     }
 
-    fun latest(id: Int): ByteArray? = entries[id]?.data
+    @Synchronized fun snapshot(id: Int): Entry? = entries[id]?.let { it.copy(data = it.data.copyOf()) }
 
-    fun lastSeenMs(id: Int): Long? = entries[id]?.lastSeenMs
+    fun latest(id: Int): ByteArray? = snapshot(id)?.data
 
-    fun reset() = entries.clear()
+    @Synchronized fun lastSeenMs(id: Int): Long? = entries[id]?.lastSeenMs
+
+    @Synchronized fun reset() = entries.clear()
 }
