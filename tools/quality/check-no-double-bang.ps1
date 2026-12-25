@@ -1,8 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $roots = @(
-    "app/src/main/java/com/c207/drive/windowing",
-    "app/src/main/java/com/c207/drive/vehicle",
-    "app/src/main/java/com/c207/drive/journal"
+    "infra-windowing/src/main/java",
+    "feature-vehicle/src/main/java",
+    "feature-journal/src/main/java",
+    "infra-can/src/main/java"
 ) | Where-Object { Test-Path $_ }
 if ($roots.Count -eq 0) { Write-Host "check-no-double-bang: no target roots found, skipping"; exit 0 }
 $hits = @()

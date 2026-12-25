@@ -1,4 +1,4 @@
-﻿package com.c207.drive.di
+package com.c207.drive.di
 
 import com.c207.drive.domain.debug.DebugEndpoint
 import com.c207.drive.domain.vehicle.VehicleStateSource

@@ -10,10 +10,18 @@ class ArchitectureGuardTest {
     @Test
     fun noRawThreadInMainSources() {
         val roots = listOf(
-            File("src/main/java"),
-            File("../infra-can/src/main/java"),
-            File("../infra-system/src/main/java")
-        ).filter { it.exists() }
+            "src/main/java",
+            "../core-domain/src/main/java",
+            "../core-ui/src/main/java",
+            "../feature-cockpit/src/main/java",
+            "../feature-vehicle/src/main/java",
+            "../feature-media/src/main/java",
+            "../feature-journal/src/main/java",
+            "../infra-can/src/main/java",
+            "../infra-windowing/src/main/java",
+            "../infra-system/src/main/java",
+            "../infra-storage/src/main/java"
+        ).map { File(it) }.filter { it.exists() }
         val hits = roots.flatMap { it.walkTopDown().filter { f -> f.isFile && f.extension == "kt" } }
             .filter { f -> f.readText().contains(Regex("""\bThread\s*\(|\bHandlerThread\s*\(""")) }
             .map { it.path }
@@ -22,9 +30,12 @@ class ArchitectureGuardTest {
 
     @Test
     fun noDoubleBangInCriticalPackages() {
-        val roots = listOf("windowing", "vehicle", "journal")
-            .map { File("src/main/java/com/c207/drive/$it") }
-            .filter { it.exists() }
+        val roots = listOf(
+            "../infra-windowing/src/main/java",
+            "../feature-vehicle/src/main/java",
+            "../feature-journal/src/main/java",
+            "../infra-can/src/main/java"
+        ).map { File(it) }.filter { it.exists() }
         val hits = roots.flatMap { root ->
             root.walkTopDown().filter { it.isFile && it.extension == "kt" }
                 .flatMap { file ->

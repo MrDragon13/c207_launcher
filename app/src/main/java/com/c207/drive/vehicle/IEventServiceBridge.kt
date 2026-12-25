@@ -110,7 +110,7 @@ class IEventServiceBridge(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var running = false
     private var waitMs = 1000L
-    @Volatile private var info = "подключение"
+    @Volatile private var info = "нет данных"
     private val retry = Runnable {
         if (running && !isConnected()) {
             if (bound) runCatching { context.unbindService(connection) }
@@ -179,10 +179,10 @@ class IEventServiceBridge(
         }
         val desired = desiredCanBus
         if (desired == ownedCanBus || (desired != 0 && !isConnected())) return
-        if (sendCanGatherStream(desired != 0, desired)) ownedCanBus = desired
+        if (requestCanGatherStream(desired != 0, desired)) ownedCanBus = desired
     }
 
-    private fun sendCanGatherStream(enabled: Boolean, busIndex: Int): Boolean {
+    private fun requestCanGatherStream(enabled: Boolean, busIndex: Int): Boolean {
         val bus = if (enabled) busIndex.coerceIn(1, 3) else 0
         val flag = if (enabled) 1 else 0
         val cmd = byteArrayOf(
@@ -374,7 +374,7 @@ class IEventServiceBridge(
     }
 
     fun summaryStatus(): String =
-        if (isConnected()) "IEventService (Binder+РєРѕР»Р±СЌРєРё) В· РїРѕРґРєР»СЋС‡С‘РЅ В· " + info else "IEventService В· РЅРµС‚ СЃРІСЏР·Рё"
+        if (isConnected()) "IEventService (Binder, только чтение) подключён: $info" else "IEventService не подключён"
 
     private fun transactString(txCode: Int): String? {
         val svc = binder ?: return null
