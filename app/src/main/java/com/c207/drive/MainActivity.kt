@@ -60,16 +60,12 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var settings: DriveSettings
     private lateinit var oemGate: OemActionGate
-    private lateinit var vdHost: VirtualDisplayZoneHost
-    private var zoneWindowController: com.c207.drive.ui.controllers.ZoneWindowController? = null
-    private lateinit var zoneFrameOverlay: ZoneFrameOverlay
-    private lateinit var veilOverlay: ZoneTransitionVeilOverlay
+    private lateinit var vdHostController: com.c207.drive.ui.controllers.VdHostController
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private lateinit var telemetryController: TelemetryController
     private lateinit var debugToolsController: DebugToolsController
     private lateinit var platformActions: com.c207.drive.ui.controllers.PlatformActionsController
 
-    private var vdHostContainer: FrameLayout? = null
     @Volatile private var latestVehicleState: com.c207.drive.core.model.VehicleState = com.c207.drive.core.model.VehicleState()
 
     // Test hook: when set, onStart/onStop/onDestroy delegate to this list.
@@ -94,11 +90,7 @@ class MainActivity : AppCompatActivity() {
             },
             debugToolsController,
             object : LifecycleBound {
-                override fun release() {
-                    if (::vdHost.isInitialized) vdHost.release()
-                    if (::zoneFrameOverlay.isInitialized) zoneFrameOverlay.hideAll()
-                    if (::veilOverlay.isInitialized) veilOverlay.hideAllImmediate()
-                }
+                override fun release() { if (::vdHostController.isInitialized) vdHostController.release() }
             }
         )
 
@@ -113,8 +105,7 @@ class MainActivity : AppCompatActivity() {
         oemGate = OemActionGate(this)
         platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge)
 
-        zoneFrameOverlay = ZoneFrameOverlay(this)
-        veilOverlay = ZoneTransitionVeilOverlay(this)
+        vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { settings }
 
         telemetryController = TelemetryController(
             context = this,
@@ -137,7 +128,7 @@ class MainActivity : AppCompatActivity() {
             onMessage = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() },
             stateSupplier = { latestVehicleState },
             diagnosticsEventsSupplier = { "" },
-            vdSummarySupplier = { if (::vdHost.isInitialized) vdHost.diagnosticsSummary() else "vd:not-initialized" },
+            vdSummarySupplier = { vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized" },
             eventServiceStatusSupplier = { iEventServiceBridge.summaryStatus() },
             eventServiceEventsSupplier = { iEventServiceBridge.recentEventsDump(120) },
             sysVarSnapshotSupplier = { sysVarAdapter.dumpSnapshot(this) },
@@ -190,43 +181,5 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun createVdHostContainer(context: android.content.Context): FrameLayout {
-        val container = FrameLayout(context).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-        vdHostContainer = container
-        if (!::vdHost.isInitialized) {
-            vdHost = VirtualDisplayZoneHost(
-                this,
-                container,
-                onZoneTouched = { zoneId -> vdHost.setFocusedZone(zoneId) },
-                onZoneClosed = { zoneId -> vdHost.hideZone(zoneId) }
-            )
-            vdHost.setDensityDpi(settings.vdDpi)
-            zoneWindowController = com.c207.drive.ui.controllers.ZoneWindowController(
-                host = vdHost,
-                profileProvider = { id -> com.c207.drive.core.model.BuiltInProfiles.byId(id) },
-                isOperationCurrent = { true }
-            )
-            container.post { applyDefaultSceneIfPossible() }
-        }
-        return container
-    }
-
-    private fun applyDefaultSceneIfPossible() {
-        if (!::vdHost.isInitialized) return
-        val w = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-        val h = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-        val leftW = (w * 0.7f).toInt().coerceIn(1, (w - 1).coerceAtLeast(1))
-        val nav = settings.defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }
-        val media = settings.preferredMediaPackage?.takeIf { it.isNotBlank() } ?: "com.yandex.music"
-        val expected = linkedMapOf(
-            "nav" to (nav to android.graphics.Rect(0, 0, leftW, h)),
-            "media" to (media to android.graphics.Rect(leftW, 0, w, h))
-        )
-        runCatching { vdHost.applyZones(expected) }
-    }
+    private fun createVdHostContainer(context: android.content.Context): FrameLayout = vdHostController.createContainer()
 }
