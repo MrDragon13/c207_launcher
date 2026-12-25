@@ -78,13 +78,14 @@ internal class VehicleHudController(
     private val boardJournalCurrentTripProvider: () -> com.c207.drive.journal.TripRecord? = { null },
     private val onStateObserved: (VehicleState) -> Unit = {},
     private val onClockSpeedRefresh: () -> Unit = {},
+    private val onFuelDisplayToggled: (Boolean) -> Unit = {},
 ) : LifecycleBound {
 
     private var views: VehicleHudViews? = null
     private val blinkerAnimator = BlinkerAnimator()
     private var lastRenderedStatus: VehicleStatus = VehicleStatus(null, false, null)
     private var lastVehiclePillKey = ""
-    private var showFuelLiters: Boolean = false
+    private var showFuelLiters: Boolean = settingsProvider().showFuelLiters
     var latestVehicleState: VehicleState = VehicleState()
         private set
 
@@ -100,6 +101,7 @@ internal class VehicleHudController(
 
     private fun toggleFuelDisplay() {
         showFuelLiters = !showFuelLiters
+        onFuelDisplayToggled(showFuelLiters)
         render(latestVehicleState, settingsProvider())
     }
 

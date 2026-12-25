@@ -55,7 +55,8 @@ data class DriveSettings(
     val steeringThresholdDeg: Int = 15,
     val blinkerHalfPeriodMs: Int = 333,
     val windowSmartLogic: Boolean = true,
-    val debugHttpEnabled: Boolean = false
+    val debugHttpEnabled: Boolean = false,
+    val showFuelLiters: Boolean = false
 ) {
     val blurMusicArtwork: Boolean get() = musicArtworkBlur ?: false
     val showCenteredMusicArtwork: Boolean get() = musicArtworkCenter ?: false
@@ -138,6 +139,7 @@ object DriveSettingsCodec {
         append(",\"blinkerHalfPeriodMs\":").append(s.blinkerHalfPeriodMs.coerceIn(150, 1000))
         append(",\"windowSmartLogic\":").append(s.windowSmartLogic)
         append(",\"debugHttpEnabled\":").append(s.debugHttpEnabled)
+        append(",\"showFuelLiters\":").append(s.showFuelLiters)
         for ((sceneId, content) in s.sceneContents.toSortedMap()) {
             append(",\"scene.").append(escape(sceneId)).append(".nav\":\"")
                 .append(escape(content.navPackage)).append('"')
@@ -227,7 +229,8 @@ object DriveSettingsCodec {
             steeringThresholdDeg = map["steeringThresholdDeg"]?.toIntOrNull()?.coerceIn(5, 60) ?: fallback.steeringThresholdDeg,
             blinkerHalfPeriodMs = map["blinkerHalfPeriodMs"]?.toIntOrNull()?.coerceIn(150, 1000) ?: fallback.blinkerHalfPeriodMs,
             windowSmartLogic = map["windowSmartLogic"]?.toBooleanStrictOrNull() ?: fallback.windowSmartLogic,
-            debugHttpEnabled = map["debugHttpEnabled"]?.toBooleanStrictOrNull() ?: fallback.debugHttpEnabled
+            debugHttpEnabled = map["debugHttpEnabled"]?.toBooleanStrictOrNull() ?: fallback.debugHttpEnabled,
+            showFuelLiters = map["showFuelLiters"]?.toBooleanStrictOrNull() ?: fallback.showFuelLiters
         )
     }
 

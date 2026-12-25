@@ -1482,6 +1482,10 @@ class MainActivity : AppCompatActivity() {
                 if (::debugToolsController.isInitialized) debugToolsController.publishSnapshot(state)
             },
             onClockSpeedRefresh = { updateTopClockAndConn() },
+            onFuelDisplayToggled = { showFuelLiters ->
+                settings = settings.copy(showFuelLiters = showFuelLiters)
+                settingsStore.save(settings)
+            },
         )
         vehicleHudController.bind(
             com.c207.drive.ui.controllers.VehicleHudViews(

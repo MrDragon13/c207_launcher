@@ -224,6 +224,12 @@ class RawCanC207DecoderTest {
         assertEquals(true, status.passengerDoorOpen)
     }
 
+    @Test fun `fuel liters from 0x10c use explicit 66L tank percent model`() {
+        val reading = RawCanC207Decoder.decode(0x10c, bytes(0x00, 0x37, 0xff, 0x07, 0x01, 0xc8, 0x03, 0x7f)) as RawCanC207Decoder.Reading.Fuel
+        assertEquals(55, reading.liters)
+        assertEquals(83, reading.percent) // 55/66*100 = 83.33 -> 83 (Xentry showed 55L)
+    }
+
     @Test
     fun provisionalRawCanNeverOverwritesValidOemSignal() {
         val repo = VehicleStateRepository(clockMs = { 5000L })
