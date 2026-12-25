@@ -22,6 +22,11 @@ import com.c207.drive.vehicle.SysVarProbe
 
 object QuickControlsDefaults {
     fun clampBrightnessPercent(value: Int): Int = value.coerceIn(0, 100)
+    fun brightnessLabel(activeLight: Int?, value: Int): String = when (activeLight) {
+        0 -> "День: $value%"
+        1 -> "Ночь: $value%"
+        else -> "$value%"
+    }
 }
 
 internal data class QuickControlsViews(
@@ -178,6 +183,10 @@ internal class QuickControlsController(
         if (::preferredWifi.isInitialized) preferredWifi.stop()
     }
 
+    fun closePreferredWifi() {
+        if (::preferredWifi.isInitialized) preferredWifi.close()
+    }
+
     fun connectPreferredWifi() {
         if (::preferredWifi.isInitialized) preferredWifi.connect()
     }
@@ -197,7 +206,7 @@ internal class QuickControlsController(
             wifiButton.text = "Wi-Fi -> iPhone 16 pro - $status"
         }
         wifiButton.setOnClickListener {
-            if (preferredWifiStatus == "Подключено" || preferredWifiStatus == "Без интернета" || preferredWifiStatus == "Открыть Wi-Fi" || preferredWifiStatus == "Wi-Fi выключен") {
+            if (preferredWifiStatus == "Подключен" || preferredWifiStatus == "Уже подключен" || preferredWifiStatus == "Включаю Wi-Fi" || preferredWifiStatus == "Wi-Fi отключен") {
                 runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             } else preferredWifi.connect()
         }
@@ -225,7 +234,7 @@ internal class QuickControlsController(
     private fun setupBrightness(views: QuickControlsViews) {
         val seek = views.seekQuickBrightness
         val tv = views.tvQuickBrightnessVal
-        tv.text = "—"
+        tv.text = "-"
         seek.isEnabled = false
         seek.max = 100
         refreshQuickBrightness()
@@ -263,7 +272,8 @@ internal class QuickControlsController(
                         if (ok) lastApplied = value
                         else if (seek.progress == value) {
                             seek.progress = lastApplied
-                            
+                            tv.text = brightnessLabel(lastApplied)
+                            Toast.makeText(context, "ГУ не приняло яркость", Toast.LENGTH_SHORT).show()
                         }
                     })
                 }
@@ -293,7 +303,7 @@ internal class QuickControlsController(
                 val res = if (WifiAdbController.isTcpEnabled()) WifiAdbController.disableTcp() else WifiAdbController.enableTcp5555()
                 runOnUiThread(Runnable {
                     views.btnToggleWifiAdb.isEnabled = true
-                    val msg = res.getOrElse { "Ошибка ADB: " }
+                    val msg = res.getOrElse { "Ошибка ADB: ${it.message}" }
                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     updateWifiAdbLabel()
                     updateDiagnosticsView()
@@ -303,9 +313,6 @@ internal class QuickControlsController(
         updateWifiAdbLabel()
     }
 
-    private fun brightnessLabel(value: Int): String = when (activeLight) {
-        0 -> "День: %"
-        1 -> "Ночь: %"
-        else -> "%"
-    }
+    private fun brightnessLabel(value: Int): String = QuickControlsDefaults.brightnessLabel(activeLight, value)
 }
+

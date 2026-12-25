@@ -157,8 +157,6 @@ class MainActivity : AppCompatActivity() {
                 }.show()
         }
     }
-    private lateinit var preferredWifi: com.c207.drive.system.PreferredWifiController
-    private var preferredWifiStatus = "Открыть Wi-Fi"
     private var refreshQuickBrightness: (() -> Unit)? = null
     private val deviceWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val rawFrameCache = com.c207.drive.vehicle.LiveFrameCache()
@@ -660,7 +658,6 @@ class MainActivity : AppCompatActivity() {
                 openNestedPanel(opener, CockpitCommand.OpenSettings)
             },
             updateDiagnosticsView = { updateDiagnosticsView() },
-            wifiStatusConsumer = { status -> preferredWifiStatus = status }
         )
         quickControlsController.bind(
             com.c207.drive.ui.controllers.QuickControlsViews(
@@ -678,13 +675,7 @@ class MainActivity : AppCompatActivity() {
         )
         refreshQuickBrightness = { quickControlsController.refreshBrightnessLabel() }
 
-        settingsController = com.c207.drive.ui.controllers.SettingsController(
-            renderScenePickerFn = { appliedSceneId, s -> renderScenePicker(appliedSceneId) },
-            renderSceneRecoveryActionsFn = { state -> renderSceneRecoveryActions(state) },
-            renderSceneZoneLinksFn = { renderSceneZoneLinks() },
-            renderZoneActionsFn = { state, _ -> renderZoneActions(state) },
-            renderAppTargetPickerFn = { state -> renderAppTargetPicker(state) },
-        )
+        settingsController = com.c207.drive.ui.controllers.SettingsController()
         settingsController.bind(
             com.c207.drive.ui.controllers.SettingsViews(
                 settingsV3Panel = settingsV3Panel,
@@ -707,14 +698,62 @@ class MainActivity : AppCompatActivity() {
                 tvPreviewZone2Dims = tvPreviewZone2Dims,
                 tvPreviewZone3Dims = tvPreviewZone3Dims,
                 tvTargetPickerPackage = tvTargetPickerPackage,
-            )
+            ),
+            object : com.c207.drive.ui.controllers.SettingsHost {
+                override fun settings(): DriveSettings = this@MainActivity.settings
+                override fun mutateSettings(transform: (DriveSettings) -> DriveSettings) { this@MainActivity.settings = transform(this@MainActivity.settings) }
+                override fun saveSettings() { settingsStore.save(this@MainActivity.settings) }
+                override fun dispatch(command: CockpitCommand) { commandRouter.dispatch(command) }
+                override fun onBackPressed() { this@MainActivity.handleCockpitBack() }
+                override fun openNestedPanel(opener: View, command: CockpitCommand) { this@MainActivity.openNestedPanel(opener, command) }
+                override fun startPreferredWifi() { if (::quickControlsController.isInitialized) quickControlsController.startPreferredWifi() }
+                override fun stopPreferredWifi() { if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi() }
+                override fun state() = cockpitStore.state
+                override fun scenePickerButtons(): Map<String, Button> = this@MainActivity.scenePickerButtons
+                override fun sceneZoneButtons(): Map<String, Int> = this@MainActivity.sceneZoneButtons
+                override fun restartZoneApp(zoneId: String): Boolean = vdHost.restartZoneApp(zoneId)
+                override fun toast(msg: String) { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
+                override fun openZxwSettings() { oemGate.openZxwSettings() }
+                override fun updateSpeedSource(source: com.c207.drive.settings.SpeedSource) { telemetryController.updateSpeedSource(source) }
+                override fun updateWindowSmartLogic(enabled: Boolean) { telemetryController.updateWindowSmartLogic(enabled) }
+                override fun setVdDpi(dpi: Int) { vdHost.setDensityDpi(dpi) }
+                override fun applyThemeAndLabels() { this@MainActivity.applyThemeAndLabels() }
+                override fun showNightDrive() { this@MainActivity.showNightDrive() }
+                override fun syncCarTime(button: Button) { this@MainActivity.syncCarTimeFromNetwork(button) }
+                override fun backupSettings() { this@MainActivity.backupSettingsToFile() }
+                override fun restoreSettings() { this@MainActivity.restoreSettingsFromFile() }
+                override fun pickLocalApk() { updateFilePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }
+                override fun onOpenHomeApp() {
+                    try { startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
+                    catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this@MainActivity, R.string.settings_home_app_unavailable, Toast.LENGTH_SHORT).show() }
+                }
+                override fun onAppearanceBound(panel: View) { this@MainActivity.bindAppearanceControls(panel) }
+                override fun studioPresets(): Map<String, Int> = this@MainActivity.studioPresets
+                override fun onStudioPreset(sceneId: String) { if (sceneId != draftProfileId) editStudioScene(sceneId) }
+                override fun adjustStudioRatio(delta: Int) { setStudioRatio(draftPrimaryPercent + delta, animateLayout = true) }
+                override fun setStudioRatioFromSeek(percent: Int) { setStudioRatio(percent) }
+                override fun showStudioAppChoices(anchor: View, zoneId: String) { this@MainActivity.showStudioAppChoices(anchor, zoneId) }
+                override fun resetStudioDraft() {
+                    draftContent = SceneContent(settings.defaultNavPackage, null)
+                    draftPrimaryPercent = 70
+                    refreshStudioPreview(animateLayout = true)
+                }
+                override fun applyStudioDraft() {
+                    commandRouter.dispatch(CockpitCommand.SwitchScene(draftProfileId, SceneDraft(draftPrimaryPercent, draftContent)))
+                }
+                override fun openCatalogAppFullscreen(pkg: String) { this@MainActivity.openCatalogApp(pkg, com.c207.drive.shell.v3.Destination.Fullscreen) }
+                override fun color(res: Int): Int = getColor(res)
+                override fun string(res: Int, vararg args: Any): String = getString(res, *args)
+                override fun presentedProfile(configured: com.c207.drive.core.model.WorkspaceProfile, maximizedZoneId: String?) = this@MainActivity.presentedProfile(configured, maximizedZoneId)
+                override fun zoneRects(profile: com.c207.drive.core.model.WorkspaceProfile) = this@MainActivity.layoutSnapshot.zoneRects(profile)
+                override fun studioAppName(pkg: String): String = this@MainActivity.studioAppName(pkg)
+                override fun activePackageForZone(zoneId: String): String? = vdHost.activePackageForZone(zoneId)
+                override fun appPlacementTargets(pkg: String, state: ShellStateV3) = this@MainActivity.appPlacementTargets(pkg, state)
+                override fun curatedAppLabel(pkg: String): String? = curatedApps.firstOrNull { it.packageName == pkg }?.displayLabel
+                override fun catalogZoneLabel(zoneId: String): Int = this@MainActivity.catalogZoneLabel(zoneId)
+            }
         )
-        setupScenePickerListeners()
-        setupQuickControlsListeners()
-        setupSettingsV3Listeners()
-        setupAppearanceControls()
-        setupWorkspaceStudioListeners()
-        setupAppTargetPickerListeners()
+        settingsController.setupListeners()
         setupVehicleCenterListeners()
         val shellDockView = findViewById<ViewGroup>(R.id.shellDock)
         dockFocusRoot = shellDockView
@@ -1154,7 +1193,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi()
+        if (::quickControlsController.isInitialized) quickControlsController.closePreferredWifi()
         if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.close()
         // Safety net: never leave the panel dimmed if destruction skips onStop's restore.
         restoreNightDriveBrightness()
@@ -2410,56 +2449,6 @@ class MainActivity : AppCompatActivity() {
         "vehicle" to R.id.btnSceneVehicleActions
     )
 
-    private fun setupScenePickerListeners() {
-        findViewById<ImageButton>(R.id.btnCloseScenePicker).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.ClosePanels)
-        }
-        btnPanelFloatingClose.setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.ClosePanels)
-        }
-        for ((sceneId, button) in scenePickerButtons) {
-            button.setBackgroundResource(R.drawable.bg_capsule_action)
-            button.compoundDrawablePadding = 16
-            button.setOnClickListener { commandRouter.dispatch(CockpitCommand.SwitchScene(sceneId)) }
-        }
-        findViewById<Button>(R.id.btnSceneRetry).setOnClickListener {
-            cockpitStore.state.sceneRetry?.let(commandRouter::dispatch)
-        }
-        findViewById<Button>(R.id.btnSceneRestore).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.SwitchScene(cockpitStore.state.appliedSceneId))
-        }
-        for ((zoneId, buttonId) in sceneZoneButtons) {
-            scenePickerPanel.findViewById<Button>(buttonId).setOnClickListener {
-                openNestedPanel(it, CockpitCommand.OpenZoneActions(zoneId))
-            }
-        }
-        zoneActionsPanel.findViewById<View>(R.id.btnCloseZoneActions).setOnClickListener { cockpitStore.onBackPressed() }
-        zoneActionsPanel.findViewById<View>(R.id.btnZonePresentation).setOnClickListener {
-            val state = cockpitStore.state
-            val zone = state.zoneActionsTargetId ?: return@setOnClickListener
-            val command = if (state.maximizedZoneId == zone) CockpitCommand.RestoreZone(zone)
-                else CockpitCommand.MaximizeZone(zone)
-            commandRouter.dispatch(command)
-        }
-        zoneActionsPanel.findViewById<View>(R.id.btnZoneChooseApp).setOnClickListener {
-            val command = if (cockpitStore.state.zoneActionsTargetId == "vehicle") {
-                CockpitCommand.OpenVehicleCenter
-            } else {
-                CockpitCommand.ChooseZoneApp
-            }
-            openNestedPanel(it, command)
-        }
-        btnRestartZoneApp.setOnClickListener {
-            val zone = cockpitStore.state.zoneActionsTargetId ?: return@setOnClickListener
-            val ok = vdHost.restartZoneApp(zone)
-            Toast.makeText(this, if (ok) "Перезапуск зоны $zone..." else "Нечего перезапускать", Toast.LENGTH_SHORT).show()
-            commandRouter.dispatch(CockpitCommand.ClosePanels)
-        }
-        findViewById<Button>(R.id.btnOpenSceneEditorFromPicker).setOnClickListener {
-            openNestedPanel(it, CockpitCommand.OpenSceneEditor)
-        }
-    }
-
     private fun renderScenePicker(appliedSceneId: String) {
         if (::settingsController.isInitialized) settingsController.renderScenePicker(appliedSceneId, settings)
     }
@@ -2504,173 +2493,81 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupQuickControlsListeners() { /* moved to QuickControlsController */ }
-
-    private fun setupSettingsV3Listeners() {
-        val autoWifi = findViewById<Switch>(R.id.switchPreferredWifiAuto)
-        autoWifi.isChecked = settings.preferredWifiAutoConnect
-        autoWifi.setOnCheckedChangeListener { _, enabled ->
-            settings = settings.copy(preferredWifiAutoConnect = enabled)
-            settingsStore.save(settings)
-            if (enabled) quickControlsController.startPreferredWifi() else quickControlsController.stopPreferredWifi()
-        }
-        val windowSmart = findViewById<Switch>(R.id.switchWindowSmartLogic)
-        windowSmart.isChecked = settings.windowSmartLogic
-        windowSmart.setOnCheckedChangeListener { _, enabled ->
-            settings = settings.copy(windowSmartLogic = enabled)
-            settingsStore.save(settings)
-            telemetryController.updateWindowSmartLogic(enabled)
-        }
-        findViewById<ImageButton>(R.id.btnCloseSettingsV3).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.ClosePanels)
-        }
-        btnToggleStartup.setOnClickListener {
-            val next = if (settings.startupMode == StartupMode.DASHBOARD) StartupMode.DRIVING_7030 else StartupMode.DASHBOARD
-            settings = settings.copy(startupMode = next)
-            settingsStore.save(settings)
-            applyThemeAndLabels()
-        }
-        btnToggleSpeedSource.setOnClickListener {
-            val values = SpeedSource.values()
-            val next = values[(values.indexOf(settings.speedSource) + 1) % values.size]
-            settings = settings.copy(speedSource = next)
-            settingsStore.save(settings)
-            telemetryController.updateSpeedSource(next)
-            applyThemeAndLabels()
-        }
-        btnToggleWheelArtwork.setOnClickListener {
-            settings = settings.copy(showSteeringArtwork = !settings.showSteeringArtwork)
-            settingsStore.save(settings)
-            applyThemeAndLabels()
-        }
-        btnSteeringThreshold.setOnClickListener {
-            val next = SteeringThresholdSteps.next(settings.steeringThresholdDeg)
-            settings = settings.copy(steeringThresholdDeg = next)
-            settingsStore.save(settings)
-            applyThemeAndLabels()
-        }
-        btnBlinkerSpeed.setOnClickListener {
-            val steps = listOf(500, 333, 250, 200, 700)
-            val cur = steps.indexOf(settings.blinkerHalfPeriodMs)
-            val next = steps[(cur + 1) % steps.size]
-            settings = settings.copy(blinkerHalfPeriodMs = next)
-            settingsStore.save(settings)
-            applyThemeAndLabels()
-        }
-        settingsV3Panel.findViewById<Button>(R.id.btnChooseHomeApp).setOnClickListener {
-            try {
-                startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
-            } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(this, R.string.settings_home_app_unavailable, Toast.LENGTH_SHORT).show()
-            }
-        }
-        findViewById<Button>(R.id.btnQuickAndroidSettings).setOnClickListener {
-            oemGate.openZxwSettings()
-        }
-        findViewById<Button>(R.id.btnOpenSceneEditorFromSettings).setOnClickListener {
-            openNestedPanel(it, CockpitCommand.OpenSceneEditor)
-        }
-        findViewById<Button>(R.id.btnQuickCanLab).setOnClickListener {
-            openNestedPanel(it, CockpitCommand.OpenDiagnostics)
-        }
-        btnToggleVdDpi.setOnClickListener {
-            val nextDpi = if (settings.vdDpi == 240) 300 else 240
-            settings = settings.copy(vdDpi = nextDpi)
-            settingsStore.save(settings)
-            vdHost.setDensityDpi(nextDpi)
-            applyThemeAndLabels()
-        }
-        btnToggleWifiAdbAuto.setOnClickListener {
-            val next = !settings.wifiAdbAutoStart
-            settings = settings.copy(wifiAdbAutoStart = next)
-            settingsStore.save(settings)
-            applyThemeAndLabels()
-        }
-        findViewById<Button>(R.id.btnSyncCarTime).setOnClickListener { button ->
-            button.isEnabled = false
-            Toast.makeText(this, "Проверка сетевого времени…", Toast.LENGTH_SHORT).show()
-            deviceWorker.execute {
-                val cm = getSystemService(android.net.ConnectivityManager::class.java)
-                val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-                val hasValidatedInternet = caps != null &&
-                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                if (!hasValidatedInternet) {
-                    runOnUiThread {
-                        if (!isDestroyed) {
-                            button.isEnabled = true
-                            Toast.makeText(this, "RTC не отправлено: нет подтверждённого доступа в интернет", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    return@execute
-                }
-                val ntp = com.c207.drive.system.NetworkTimeProbe.queryNtp(timeoutMs = 1500)
-                val timeResult = ntp.getOrElse { err ->
-                    runOnUiThread {
-                        if (!isDestroyed) {
-                            button.isEnabled = true
-                            Toast.makeText(this, "RTC не отправлено: ${err.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    return@execute
-                }
-                val cal = java.util.Calendar.getInstance().apply { timeInMillis = timeResult.epochMillis }
-                val year = cal.get(java.util.Calendar.YEAR)
-                val ok = iEventServiceBridge.sendRtcTime(
-                    year, cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH),
-                    cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND)
-                )
+    private fun syncCarTimeFromNetwork(button: Button) {
+        button.isEnabled = false
+        Toast.makeText(this, "Проверяю текущее время...", Toast.LENGTH_SHORT).show()
+        deviceWorker.execute {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            val hasValidatedInternet = caps != null &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (!hasValidatedInternet) {
                 runOnUiThread {
                     if (!isDestroyed) {
                         button.isEnabled = true
-                        Toast.makeText(
-                            this,
-                            if (ok) "Команда отправлена в MCU (${timeResult.source})" else "IEventService недоступен (время проверено: ${timeResult.source})",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        Toast.makeText(this, "RTC не обновлён: нет проверенного доступа в интернет", Toast.LENGTH_LONG).show()
                     }
                 }
+                return@execute
             }
-        }
-        btnToggleAccRestore.setOnClickListener {
-            settings = settings.copy(autoRestoreAfterAcc = !settings.autoRestoreAfterAcc)
-            settingsStore.save(settings)
-            applyThemeAndLabels()
-        }
-        findViewById<Button>(R.id.btnBackupSettings).setOnClickListener {
-            val snapshot = settings
-            deviceWorker.execute {
-                val res = SettingsBackup.exportToFile(snapshot, SettingsBackup.backupFile())
+            val ntp = com.c207.drive.system.NetworkTimeProbe.queryNtp(timeoutMs = 1500)
+            val timeResult = ntp.getOrElse { err ->
                 runOnUiThread {
-                    if (!isDestroyed) Toast.makeText(
+                    if (!isDestroyed) {
+                        button.isEnabled = true
+                        Toast.makeText(this, "RTC не обновлён: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+                return@execute
+            }
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = timeResult.epochMillis }
+            val year = cal.get(java.util.Calendar.YEAR)
+            val ok = iEventServiceBridge.sendRtcTime(
+                year, cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH),
+                cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND)
+            )
+            runOnUiThread {
+                if (!isDestroyed) {
+                    button.isEnabled = true
+                    Toast.makeText(
                         this,
-                        res.fold({ "Бэкап: Download/${it.name}" }, { "Ошибка: ${it.message}" }),
+                        if (ok) "Время обновлено в MCU (${timeResult.source})" else "IEventService недоступен (время проверено: ${timeResult.source})",
                         Toast.LENGTH_LONG
                     ).show()
                 }
             }
         }
-        findViewById<Button>(R.id.btnRestoreSettings).setOnClickListener {
-            val previous = settings
-            deviceWorker.execute {
-                val res = SettingsBackup.importFromFile(SettingsBackup.backupFile(), previous)
-                runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
-                    res.onSuccess { loaded ->
-                        applyImportedSettings(previous, loaded)
-                    }.onFailure { err ->
-                        Toast.makeText(this, "Импорт отклонён: ${err.message}", Toast.LENGTH_LONG).show()
-                    }
+    }
+
+    private fun backupSettingsToFile() {
+        val snapshot = settings
+        deviceWorker.execute {
+            val res = SettingsBackup.exportToFile(snapshot, SettingsBackup.backupFile())
+            runOnUiThread {
+                if (!isDestroyed) Toast.makeText(
+                    this,
+                    res.fold({ "Бэкап: Download/${it.name}" }, { "Ошибка: ${it.message}" }),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun restoreSettingsFromFile() {
+        val previous = settings
+        deviceWorker.execute {
+            val res = SettingsBackup.importFromFile(SettingsBackup.backupFile(), previous)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                res.onSuccess { loaded ->
+                    applyImportedSettings(previous, loaded)
+                }.onFailure { err ->
+                    Toast.makeText(this, "Бэкап отклонён: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
-        findViewById<Button>(R.id.btnCheckLocalApk).setOnClickListener {
-            updateFilePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
-        }
-        findViewById<ImageButton>(R.id.btnCloseDiagnostics).setOnClickListener { handleCockpitBack() }
-    }
-
-    private fun verifyAndInstallSelectedApk(uri: android.net.Uri) {
+    }    private fun verifyAndInstallSelectedApk(uri: android.net.Uri) {
         val button = settingsV3Panel.findViewById<Button>(R.id.btnCheckLocalApk)
         button.isEnabled = false
         deviceWorker.execute {
@@ -2714,7 +2611,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupAppearanceControls() {
+    private fun bindAppearanceControls(panel: View) {
         val panel = settingsV3Panel
         val container = panel.findViewById<android.widget.FrameLayout>(R.id.appearancePreview)
         val preview = layoutInflater.inflate(R.layout.view_theme_preview, container, true)
@@ -2912,22 +2809,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupAppTargetPickerListeners() {
-        appTargetPickerPanel.findViewById<ImageButton>(R.id.btnCloseAppTarget).setOnClickListener { cockpitStore.onBackPressed() }
-        appTargetPickerPanel.findViewById<Button>(R.id.btnTargetLeftZone).setOnClickListener {
-            val pkg = cockpitStore.state.pendingTargetPackage ?: return@setOnClickListener
-            commandRouter.dispatch(CockpitCommand.OpenApp(pkg, Destination.Zone("nav")))
-        }
-        appTargetPickerPanel.findViewById<Button>(R.id.btnTargetRightZone).setOnClickListener {
-            val pkg = cockpitStore.state.pendingTargetPackage ?: return@setOnClickListener
-            commandRouter.dispatch(CockpitCommand.OpenApp(pkg, Destination.Zone("media")))
-        }
-        appTargetPickerPanel.findViewById<Button>(R.id.btnTargetFullscreen).setOnClickListener {
-            val pkg = cockpitStore.state.pendingTargetPackage ?: return@setOnClickListener
-            openCatalogApp(pkg, Destination.Fullscreen)
-        }
-    }
-
     private val studioPresets = mapOf(
         BuiltInProfiles.ID_CITY_70_30 to R.id.btnPreset7030,
         BuiltInProfiles.ID_SPLIT_50_50 to R.id.btnPresetBalance,
@@ -2936,38 +2817,6 @@ class MainActivity : AppCompatActivity() {
         BuiltInProfiles.ID_MEDIA_100 to R.id.btnPresetMedia,
         BuiltInProfiles.ID_CUSTOM to R.id.btnPresetCustom
     )
-
-    private fun setupWorkspaceStudioListeners() {
-        findViewById<ImageButton>(R.id.btnCloseWorkspaceStudio).setOnClickListener { cockpitStore.onBackPressed() }
-        findViewById<Button>(R.id.btnStudioCancel).setOnClickListener { cockpitStore.onBackPressed() }
-
-        for ((sceneId, buttonId) in studioPresets) {
-            findViewById<Button>(buttonId).setOnClickListener {
-                if (sceneId != draftProfileId) editStudioScene(sceneId)
-            }
-        }
-        findViewById<Button>(R.id.btnRatioMinus).setOnClickListener { setStudioRatio(draftPrimaryPercent - 5, animateLayout = true) }
-        findViewById<Button>(R.id.btnRatioPlus).setOnClickListener { setStudioRatio(draftPrimaryPercent + 5, animateLayout = true) }
-        seekZoneRatio.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) setStudioRatio(50 + progress)
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
-            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
-        })
-        findViewById<Button>(R.id.btnStudioNavApp).setOnClickListener { showStudioAppChoices(it, "nav") }
-        findViewById<Button>(R.id.btnStudioMediaApp).setOnClickListener { showStudioAppChoices(it, "media") }
-        findViewById<Button>(R.id.btnStudioReset).setOnClickListener {
-            draftContent = SceneContent(settings.defaultNavPackage, null)
-            draftPrimaryPercent = 70
-            refreshStudioPreview(animateLayout = true)
-        }
-        findViewById<Button>(R.id.btnStudioApply).setOnClickListener {
-            commandRouter.dispatch(
-                CockpitCommand.SwitchScene(draftProfileId, SceneDraft(draftPrimaryPercent, draftContent))
-            )
-        }
-    }
 
     private fun editStudioScene(sceneId: String) {
         draftProfileId = sceneId
@@ -4977,7 +4826,9 @@ class MainActivity : AppCompatActivity() {
      * path as the brightness slider and stores the exact previous values so
      * finishNightDrive (also on onStop) restores them.
      */
-    private fun applyNightDriveDim() { quickControlsController.applyNightDriveDim() }
+    private fun applyNightDriveDim() {
+        if (::quickControlsController.isInitialized) quickControlsController.applyNightDriveDim()
+    }
 
     private fun restoreNightDriveBrightness() { if (::quickControlsController.isInitialized) quickControlsController.restoreNightDriveBrightness() }
 
@@ -5102,6 +4953,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
