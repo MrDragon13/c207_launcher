@@ -1,14 +1,14 @@
 ﻿package com.c207.drive.ui.controllers
 
 import android.graphics.Rect
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import com.c207.drive.core.geometry.DisplayLayoutSnapshot
 import com.c207.drive.core.model.ContentSpec
 import com.c207.drive.core.model.WorkspaceProfile
+import com.c207.drive.infra.concurrency.HandlerUiScheduler
 import com.c207.drive.infra.concurrency.LifecycleBound
+import com.c207.drive.infra.concurrency.UiScheduler
 import com.c207.drive.shell.v3.ShellStateV3
 import com.c207.drive.windowing.VirtualDisplayZoneHost
 import com.c207.drive.windowing.ZoneFrameOverlay
@@ -24,11 +24,12 @@ internal class ZoneWindowController(
     private val profileProvider: (String) -> WorkspaceProfile,
     private val isOperationCurrent: (Long) -> Boolean,
     private val layoutProvider: () -> DisplayLayoutSnapshot = { DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE },
-    private val uiScheduler: Handler = Handler(Looper.getMainLooper()),
+    private val uiScheduler: UiScheduler = HandlerUiScheduler(),
     private val isActiveForGeometry: () -> Boolean = { true },
 ) : LifecycleBound {
 
     private var overlays: ZoneOverlayViews? = null
+    private var pendingSceneVerify: Runnable? = null
 
     fun bind(overlays: ZoneOverlayViews) {
         this.overlays = overlays
@@ -83,7 +84,12 @@ internal class ZoneWindowController(
         host.setFocusedZone(zoneId)
     }
 
+    override fun stop() {
+        cancelPendingSceneVerify()
+    }
+
     override fun release() {
+        cancelPendingSceneVerify()
         overlays?.veilOverlay?.hideAllImmediate()
         host.release()
         overlays?.zoneFrameOverlay?.release()
@@ -99,19 +105,32 @@ internal class ZoneWindowController(
         check: () -> Boolean,
         onResult: (Boolean) -> Unit,
     ) {
+        cancelPendingSceneVerify()
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         val verify = object : Runnable {
             override fun run() {
-                if (!isOperationCurrent(generation)) return
+                if (pendingSceneVerify !== this) return
+                if (!isOperationCurrent(generation)) {
+                    if (pendingSceneVerify === this) pendingSceneVerify = null
+                    return
+                }
                 val verified = traceScene("C207.scene.verify", check)
                 if (verified || SystemClock.uptimeMillis() >= deadline) {
+                    pendingSceneVerify = null
                     traceScene("C207.scene.publish") { onResult(verified) }
                 } else {
                     uiScheduler.postDelayed(this, 120L)
                 }
             }
         }
+        pendingSceneVerify = verify
         uiScheduler.post(verify)
+    }
+
+    private fun cancelPendingSceneVerify() {
+        val pending = pendingSceneVerify ?: return
+        pendingSceneVerify = null
+        uiScheduler.remove(pending)
     }
 
     fun zonesToRefocus(

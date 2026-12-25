@@ -634,7 +634,7 @@ class MainActivity : AppCompatActivity() {
             profileProvider = { sceneId -> liveProfile(sceneId) },
             isOperationCurrent = { generation -> isCurrentSceneOperation(generation) },
             layoutProvider = { layoutSnapshot },
-            uiScheduler = mainHandler,
+            uiScheduler = uiScheduler,
             isActiveForGeometry = { cockpitStarted && !waitingForDisplayReturn }
         ).also { it.bind(com.c207.drive.ui.controllers.ZoneOverlayViews(zoneFrameOverlay, veilOverlay)) }
         val metrics = windowManager.currentWindowMetrics
@@ -1210,6 +1210,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (::dockSelectionIndicator.isInitialized) dockSelectionIndicator.release()
         if (::debugToolsController.isInitialized) debugToolsController.release()
+        if (::quickControlsController.isInitialized) quickControlsController.release()
         super.onDestroy()
         uiScheduler.release()
         if (::musicAutostartCoordinator.isInitialized) musicAutostartCoordinator.cancel()
@@ -1223,7 +1224,7 @@ class MainActivity : AppCompatActivity() {
         if (::boardJournalOverlay.isInitialized) boardJournalOverlay.hide()
         if (::boardJournalService.isInitialized) boardJournalService.shutdown()
         telemetryController.stop()
-        overlayHost.release()
+        if (::shellController.isInitialized) shellController.release() else overlayHost.release()
         if (::zoneWindowController.isInitialized) zoneWindowController.release() else {
             veilOverlay.hideAllImmediate()
             vdHost.release()
@@ -1601,12 +1602,6 @@ class MainActivity : AppCompatActivity() {
                 settings = updated
                 settingsStore.save(updated)
             },
-            snapshotSupplier = {
-                com.c207.drive.ui.controllers.DebugSnapshotPayload(
-                    ts = 0L, speed = 0f, rpm = 0f, gear = "P", coolant = 0f, oil = 0f, fuel = 0f, outside = 0f, battery = 0f
-                )
-            },
-            debugStatusSupplier = { "" },
             onMessage = { msg ->
                 if (msg.startsWith("__SHARE_DIAG__:")) return@DebugToolsController
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

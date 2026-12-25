@@ -1,8 +1,7 @@
-﻿package com.c207.drive.ui.controllers
+package com.c207.drive.ui.controllers
 
 import android.content.Context
 import android.content.Intent
-import android.os.Handler
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
@@ -10,7 +9,6 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.c207.drive.infra.concurrency.LifecycleBound
-import java.util.concurrent.ExecutorService
 import com.c207.drive.infra.concurrency.UiScheduler
 import com.c207.drive.settings.DriveSettings
 import com.c207.drive.shell.v3.CockpitCommand
@@ -19,6 +17,8 @@ import com.c207.drive.system.PreferredWifiController
 import com.c207.drive.system.WifiAdbController
 import com.c207.drive.vehicle.IEventServiceBridge
 import com.c207.drive.vehicle.SysVarProbe
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 object QuickControlsDefaults {
     fun clampBrightnessPercent(value: Int): Int = value.coerceIn(0, 100)
@@ -64,6 +64,8 @@ internal class QuickControlsController(
     private var lastApplied = 0
     private var brightnessTracking = false
     private var activeLight: Int? = null
+    private var brightnessCommit: Runnable? = null
+    private val bgExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "QuickControls-bg") }
 
     private var nightDriveSavedDay: Int? = null
     private var nightDriveSavedNight: Int? = null
@@ -277,7 +279,7 @@ internal class QuickControlsController(
                         }
                     })
                 }
-            }
+            }.also { brightnessCommit = it }
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val clamped = progress.coerceIn(5, 100)
                 if (fromUser && clamped != progress && sb != null) sb.progress = clamped
@@ -299,18 +301,33 @@ internal class QuickControlsController(
     private fun setupWifiAdbToggle(views: QuickControlsViews) {
         views.btnToggleWifiAdb.setOnClickListener {
             views.btnToggleWifiAdb.isEnabled = false
-            Thread {
-                val res = if (WifiAdbController.isTcpEnabled()) WifiAdbController.disableTcp() else WifiAdbController.enableTcp5555()
-                runOnUiThread(Runnable {
-                    views.btnToggleWifiAdb.isEnabled = true
-                    val msg = res.getOrElse { "Ошибка ADB: ${it.message}" }
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    updateWifiAdbLabel()
-                    updateDiagnosticsView()
-                })
-            }.start()
+            runCatching {
+                bgExecutor.execute {
+                    val res = if (WifiAdbController.isTcpEnabled()) WifiAdbController.disableTcp() else WifiAdbController.enableTcp5555()
+                    runOnUiThread(Runnable {
+                        if (isDestroyed()) return@Runnable
+                        views.btnToggleWifiAdb.isEnabled = true
+                        val msg = res.getOrElse { "Ошибка ADB: ${it.message}" }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        updateWifiAdbLabel()
+                        updateDiagnosticsView()
+                    })
+                }
+            }.onFailure {
+                views.btnToggleWifiAdb.isEnabled = true
+            }
         }
         updateWifiAdbLabel()
+    }
+
+    override fun stop() {
+        brightnessCommit?.let { uiScheduler.remove(it) }
+    }
+
+    override fun release() {
+        brightnessCommit?.let { uiScheduler.remove(it) }
+        brightnessCommit = null
+        bgExecutor.shutdownNow()
     }
 
     private fun brightnessLabel(value: Int): String = QuickControlsDefaults.brightnessLabel(activeLight, value)

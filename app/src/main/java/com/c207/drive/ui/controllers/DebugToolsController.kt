@@ -13,6 +13,8 @@ import com.c207.drive.system.DebugDiagnosticsOwner
 import com.c207.drive.system.DebugSnapshotFormatter
 import com.c207.drive.system.DiagnosticsExporter
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -21,8 +23,6 @@ class DebugToolsController(
     private val diagnosticsOwner: DebugDiagnosticsOwner,
     private val getSettings: () -> DriveSettings,
     private val setSettings: (DriveSettings) -> Unit,
-    private val snapshotSupplier: () -> DebugSnapshotPayload,
-    private val debugStatusSupplier: () -> String,
     private val onMessage: (String) -> Unit,
     private val stateSupplier: () -> VehicleState = { VehicleState() },
     private val candidatesSupplier: (Long) -> List<SignalRow> = { emptyList() },
@@ -75,6 +75,7 @@ class DebugToolsController(
     @Volatile private var lastDebugRecordSignature: String = ""
     private val debugRecordLineCount = AtomicLong(0L)
     @Volatile private var lastDiagReport: File? = null
+    private val bgExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "DebugTools-bg") }
 
     fun bindViews(btnHttp: Button, btnRecord: Button, btnExport: Button, btnShare: Button, info: TextView) {
         this.btnHttp = btnHttp
@@ -119,6 +120,7 @@ class DebugToolsController(
     override fun release() {
         // detach UI callbacks only; NEVER stop diagnostics owner
         diagnosticsOwner.detachCallbacks()
+        bgExecutor.shutdownNow()
         btnHttp = null
         btnRecord = null
         btnExport = null
@@ -167,8 +169,9 @@ class DebugToolsController(
         val summary = diagnosticsSummarySupplier().ifBlank { infoView?.text?.toString().orEmpty() }
         val events = diagnosticsEventsSupplier()
         onMessage("Сбор диагностики...")
-        Thread {
-            val result = runCatching {
+        runCatching {
+            bgExecutor.execute {
+                val result = runCatching {
                 DiagnosticsExporter.collectAndSave(
                     context = context,
                     summaryText = summary,
@@ -195,7 +198,10 @@ class DebugToolsController(
                     onMessage("Ошибка сбора диагностики: ${err.message}")
                 }
             }
-        }.start()
+            }
+        }.onFailure { err ->
+            onMessage("Ошибка сбора диагностики: ${err.message}")
+        }
     }
 
     fun syncHttp() {

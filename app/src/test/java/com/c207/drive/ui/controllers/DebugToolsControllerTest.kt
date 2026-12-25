@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.controllers
+package com.c207.drive.ui.controllers
 
 import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState
@@ -89,8 +89,6 @@ class DebugToolsControllerTest {
             diagnosticsOwner = owner,
             getSettings = { settings },
             setSettings = setSettings,
-            snapshotSupplier = { DebugSnapshotPayload(0L, 0f, 0f, "P", 0f, 0f, 0f, 0f, 0f) },
-            debugStatusSupplier = { "Debug HTTP: OFF | REC: OFF" },
             onMessage = { },
             stateSupplier = { state },
             runOnUi = { it.run() },
@@ -190,8 +188,6 @@ class DebugToolsControllerTest {
             diagnosticsOwner = owner,
             getSettings = { settings },
             setSettings = { settings = it },
-            snapshotSupplier = { DebugSnapshotPayload(0L, 0f, 0f, "P", 0f, 0f, 0f, 0f, 0f) },
-            debugStatusSupplier = { "Debug HTTP: OFF | REC: OFF" },
             onMessage = { },
             stateSupplier = { VehicleState() },
             runOnUi = { it.run() },
