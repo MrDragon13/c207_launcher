@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.controllers
+package com.c207.drive.ui.controllers
 
 import android.content.Context
 import android.content.Intent
@@ -23,8 +23,8 @@ import java.util.concurrent.Executors
 object QuickControlsDefaults {
     fun clampBrightnessPercent(value: Int): Int = value.coerceIn(0, 100)
     fun brightnessLabel(activeLight: Int?, value: Int): String = when (activeLight) {
-        0 -> "Р”РµРЅСЊ: $value%"
-        1 -> "РќРѕС‡СЊ: $value%"
+        0 -> "День: $value%"
+        1 -> "Ночь: $value%"
         else -> "$value%"
     }
 }
@@ -210,7 +210,7 @@ internal class QuickControlsController(
             wifiButton.text = "Wi-Fi -> iPhone 16 pro - $status"
         }
         wifiButton.setOnClickListener {
-            if (preferredWifiStatus == "РџРѕРґРєР»СЋС‡РµРЅ" || preferredWifiStatus == "РЈР¶Рµ РїРѕРґРєР»СЋС‡РµРЅ" || preferredWifiStatus == "Р’РєР»СЋС‡Р°СЋ Wi-Fi" || preferredWifiStatus == "Wi-Fi РѕС‚РєР»СЋС‡РµРЅ") {
+            if (preferredWifiStatus == "Подключен" || preferredWifiStatus == "Уже подключен" || preferredWifiStatus == "Включаю Wi-Fi" || preferredWifiStatus == "Wi-Fi отключен") {
                 runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             } else preferredWifi.connect()
         }
@@ -277,7 +277,7 @@ internal class QuickControlsController(
                         else if (seek.progress == value) {
                             seek.progress = lastApplied
                             tv.text = brightnessLabel(lastApplied)
-                            Toast.makeText(context, "Р“РЈ РЅРµ РїСЂРёРЅСЏР»Рѕ СЏСЂРєРѕСЃС‚СЊ", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "ГУ не приняло яркость", Toast.LENGTH_SHORT).show()
                         }
                     })
                 }
@@ -309,7 +309,7 @@ internal class QuickControlsController(
                     runOnUiThread(Runnable {
                         if (isDestroyed()) return@Runnable
                         views.btnToggleWifiAdb.isEnabled = true
-                        val msg = res.getOrElse { "РћС€РёР±РєР° ADB: ${it.message}" }
+                        val msg = res.getOrElse { "Ошибка ADB: ${it.message}" }
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         updateWifiAdbLabel()
                         updateDiagnosticsView()

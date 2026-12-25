@@ -1,4 +1,4 @@
-﻿package com.c207.drive.system
+package com.c207.drive.system
 
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -13,17 +13,17 @@ data class AdbProbeStatus(
     fun formatLine(): String {
         val req = requestedPort.ifEmpty { "off" }
         val svc = when (daemonRunning) {
-            true -> "�������?�%��?��"
-            false -> "�?�?�'���?�?�?�>��?��"
-            null -> "�?�����?��?�'�?�?"
+            true -> "запущена"
+            false -> "остановлена"
+            null -> "неизвестно"
         }
         val local = when (localPortReachable) {
-            true -> "�?�?�?�'�?����?"
-            false -> "�?��?�?�?�'�?����?"
-            null -> "�?�� ���?�?�?��?��?"
+            true -> "доступен"
+            false -> "недоступен"
+            null -> "не проверен"
         }
-        val ext = if (externalVerified) "�?�?�?�'�?����?" else "�?�� ���?�?�?��?��? ����?�?��"
-        return "ADB TCP: �������?�?�?=$req �� �?�>�?��+��=$svc �� 127.0.0.1:$req=$local �� �?�?��?�?.=$ext"
+        val ext = if (externalVerified) "доступен" else "не проверен извне"
+        return "ADB TCP: запрос=$req · служба=$svc · 127.0.0.1:$req=$local · внешн.=$ext"
     }
 }
 
@@ -75,7 +75,7 @@ class WifiAdbAdapter @Inject constructor() {
     fun enableTcp5555(): Result<String> = runCatching {
         val existing = probeStatus(checkSocket = true)
         if (existing.requestedPort == DEFAULT_PORT && existing.localPortReachable == true) {
-            return@runCatching "�?��� ����'��?�?�?: ${existing.formatLine()}"
+            return@runCatching "Уже активно: ${existing.formatLine()}"
         }
         setProp("service.adb.tcp.port", DEFAULT_PORT)
         setProp("ctl.stop", "adbd")
@@ -88,12 +88,12 @@ class WifiAdbAdapter @Inject constructor() {
             }
         }
         if (after.requestedPort != DEFAULT_PORT) {
-            error("���?�?���?�'�?�? �?�� ���?��?��?��?�? (${after.formatLine()}; �?��?�?�?�'�?�? �?�?�?���?��ؐ�?��� sepolicy)")
+            error("Свойство не применено (${after.formatLine()}; вероятно ограничение sepolicy)")
         }
         if (after.localPortReachable != true) {
-            error("���?�?���?�'�?�? ��������?���?�?, �?�? �>�?����>�?�?�<�� ���?�?�' �?�� �?�'�?��ؐ���' (${after.formatLine()})")
+            error("Свойство записано, но локальный порт не отвечает (${after.formatLine()})")
         }
-        "�>�?����>�?�?�? �?�?�?�'�?���?�? (���?�?�?��?�?�'�� ��� �?�?��?�?��� �?��'��): ${after.formatLine()}"
+        "Локально доступно (проверьте из внешней сети): ${after.formatLine()}"
     }
 
     fun disableTcp(): Result<String> = runCatching {
@@ -101,8 +101,8 @@ class WifiAdbAdapter @Inject constructor() {
         setProp("ctl.stop", "adbd")
         setProp("ctl.start", "adbd")
         val after = probeStatus(checkSocket = false)
-        require(after.requestedPort != DEFAULT_PORT && !isPortReachable()) { "�?�?�?�' �?�?�' ��%�' �?�?�?�'�?����?" }
-        "�'�<��>�?�ؐ�?�?: ${after.formatLine()}"
+        require(after.requestedPort != DEFAULT_PORT && !isPortReachable()) { "Порт всё ещё доступен" }
+        "Выключено: ${after.formatLine()}"
     }
 
     fun statusLine(cached: AdbProbeStatus? = null): String =

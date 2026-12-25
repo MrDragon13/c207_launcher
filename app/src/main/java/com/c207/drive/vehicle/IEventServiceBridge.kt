@@ -110,7 +110,7 @@ class IEventServiceBridge(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var running = false
     private var waitMs = 1000L
-    @Volatile private var info = "РїРѕРґРєР»СЋС‡РµРЅРёРµ"
+    @Volatile private var info = "подключение"
     private val retry = Runnable {
         if (running && !isConnected()) {
             if (bound) runCatching { context.unbindService(connection) }
@@ -369,8 +369,8 @@ class IEventServiceBridge(
     }
 
     fun refreshInfo() {
-        info = "MCU=" + (readMcuVersion() ?: "вЂ”") + " В· TFT=" + (readTftVersion() ?: "вЂ”") +
-            " В· gearType=" + (readGearType()?.toString() ?: "вЂ”")
+        info = "MCU=" + (readMcuVersion() ?: "—") + " · TFT=" + (readTftVersion() ?: "—") +
+            " · gearType=" + (readGearType()?.toString() ?: "—")
     }
 
     fun summaryStatus(): String =
