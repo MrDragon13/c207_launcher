@@ -133,6 +133,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var zoneWindowController: com.c207.drive.ui.controllers.ZoneWindowController
     private lateinit var overlayHost: ShellOverlayWindowHost
     private lateinit var shellController: com.c207.drive.ui.controllers.CockpitShellController
+    private lateinit var quickControlsController: com.c207.drive.ui.controllers.QuickControlsController
+    private lateinit var settingsController: com.c207.drive.ui.controllers.SettingsController
     private lateinit var oemGate: OemActionGate
     private lateinit var mediaController: MediaSessionController
     private lateinit var warmMusicHost: WarmMusicDisplayHost
@@ -645,13 +647,75 @@ class MainActivity : AppCompatActivity() {
         setupDockListeners()
         setupWorkspaceListeners()
         setupStartMenuListeners()
+        quickControlsController = com.c207.drive.ui.controllers.QuickControlsController(
+            context = this,
+            deviceWorker = deviceWorker,
+            uiScheduler = uiScheduler,
+            iEventServiceBridge = iEventServiceBridge,
+            isDestroyed = { isDestroyed },
+            runOnUiThread = { runnable -> runOnUiThread(runnable) },
+            dispatch = { commandRouter.dispatch(it) },
+            showNightDrive = { showNightDrive() },
+            openAllSettings = { opener ->
+                openNestedPanel(opener, CockpitCommand.OpenSettings)
+            },
+            updateDiagnosticsView = { updateDiagnosticsView() },
+            wifiStatusConsumer = { status -> preferredWifiStatus = status }
+        )
+        quickControlsController.bind(
+            com.c207.drive.ui.controllers.QuickControlsViews(
+                btnPreferredWifi = findViewById(R.id.btnPreferredWifi),
+                btnCloseQuickControls = findViewById(R.id.btnCloseQuickControls),
+                btnNormalDisplay = findViewById(R.id.btnNormalDisplay),
+                btnQuickScreenOff = findViewById(R.id.btnQuickScreenOff),
+                btnQuickHeadUnitSettings = findViewById(R.id.btnQuickHeadUnitSettings),
+                btnNightDrive = findViewById(R.id.btnNightDrive),
+                seekQuickBrightness = seekQuickBrightness,
+                tvQuickBrightnessVal = tvQuickBrightnessVal,
+                btnOpenAllSettings = findViewById(R.id.btnOpenAllSettings),
+                btnToggleWifiAdb = btnToggleWifiAdb,
+            )
+        )
+        refreshQuickBrightness = { quickControlsController.refreshBrightnessLabel() }
+
+        settingsController = com.c207.drive.ui.controllers.SettingsController(
+            renderScenePickerFn = { appliedSceneId, s -> renderScenePicker(appliedSceneId) },
+            renderSceneRecoveryActionsFn = { state -> renderSceneRecoveryActions(state) },
+            renderSceneZoneLinksFn = { renderSceneZoneLinks() },
+            renderZoneActionsFn = { state, _ -> renderZoneActions(state) },
+            renderAppTargetPickerFn = { state -> renderAppTargetPicker(state) },
+        )
+        settingsController.bind(
+            com.c207.drive.ui.controllers.SettingsViews(
+                settingsV3Panel = settingsV3Panel,
+                scenePickerPanel = scenePickerPanel,
+                zoneActionsPanel = zoneActionsPanel,
+                appTargetPickerPanel = appTargetPickerPanel,
+                workspaceStudioPanel = workspaceStudioPanel,
+                catalogFloatingControls = catalogFloatingControls,
+                btnPanelFloatingClose = btnPanelFloatingClose,
+                btnRestartZoneApp = btnRestartZoneApp,
+                tvStudioValidation = tvStudioValidation,
+                seekZoneRatio = seekZoneRatio,
+                previewZone1 = previewZone1,
+                previewZone2 = previewZone2,
+                previewZone3 = previewZone3,
+                tvPreviewZone1Title = tvPreviewZone1Title,
+                tvPreviewZone2Title = tvPreviewZone2Title,
+                tvPreviewZone3Title = tvPreviewZone3Title,
+                tvPreviewZone1Dims = tvPreviewZone1Dims,
+                tvPreviewZone2Dims = tvPreviewZone2Dims,
+                tvPreviewZone3Dims = tvPreviewZone3Dims,
+                tvTargetPickerPackage = tvTargetPickerPackage,
+            )
+        )
         setupScenePickerListeners()
-        setupVehicleCenterListeners()
         setupQuickControlsListeners()
         setupSettingsV3Listeners()
         setupAppearanceControls()
         setupWorkspaceStudioListeners()
         setupAppTargetPickerListeners()
+        setupVehicleCenterListeners()
         val shellDockView = findViewById<ViewGroup>(R.id.shellDock)
         dockFocusRoot = shellDockView
         dockFocusRoot.isFocusableInTouchMode = true
@@ -826,7 +890,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (::debugToolsController.isInitialized) debugToolsController.start()
-        if (::preferredWifi.isInitialized && settings.preferredWifiAutoConnect && !cockpitStore.state.accSleeping) preferredWifi.start()
+        if (::quickControlsController.isInitialized && settings.preferredWifiAutoConnect && !cockpitStore.state.accSleeping) quickControlsController.startPreferredWifi()
         cockpitStarted = true
         displayManager.registerDisplayListener(displayListener, mainHandler)
         refreshCockpitDisplayState()
@@ -886,7 +950,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (state.accSleeping && previous?.accSleeping != true) {
                 iEventServiceBridge.setMonitoringEnabled(false)
-                if (::preferredWifi.isInitialized) preferredWifi.stop()
+                if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi()
                 restoreAfterPriority = restoreAfterPriority && settings.autoRestoreAfterAcc
                 mediaController.pauseForSuspend()
                 // ACC sleep pauses playback without a guaranteed MediaSession render;
@@ -962,7 +1026,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         waitingForDisplayReturn = false
-        if (::preferredWifi.isInitialized && settings.preferredWifiAutoConnect) preferredWifi.start()
+        if (::quickControlsController.isInitialized && settings.preferredWifiAutoConnect) quickControlsController.startPreferredWifi()
         vdHost.setDisplayAwake("nav", true, "priority:restore")
         overlayHost.setDockVisible(true)
         updateObservedMusicVisibility(immediate = true)
@@ -1063,7 +1127,7 @@ class MainActivity : AppCompatActivity() {
         if (::debugToolsController.isInitialized) debugToolsController.stop()
         super.onStop()
         vehicleHudController.stopBlinker()
-        if (::preferredWifi.isInitialized) preferredWifi.stop()
+        if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi()
         vdHost.setDisplayAwake("nav", false, "onStop")
         cockpitStarted = false
         displayManager.unregisterDisplayListener(displayListener)
@@ -1090,7 +1154,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (::preferredWifi.isInitialized) preferredWifi.close()
+        if (::quickControlsController.isInitialized) quickControlsController.stopPreferredWifi()
         if (::vehicleArtworkRenderer.isInitialized) vehicleArtworkRenderer.close()
         // Safety net: never leave the panel dimmed if destruction skips onStop's restore.
         restoreNightDriveBrightness()
@@ -2397,76 +2461,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderScenePicker(appliedSceneId: String) {
-        for ((sceneId, button) in scenePickerButtons) {
-            val profile = settings.profile(sceneId)
-            if (sceneId == BuiltInProfiles.ID_CUSTOM) {
-                val saved = sceneId in settings.sceneContents || sceneId == appliedSceneId ||
-                    sceneId == settings.lastSplitSceneId
-                button.visibility = if (saved) View.VISIBLE else View.GONE
-                button.text = profile.title
-            }
-            val selected = sceneId == appliedSceneId
-            button.isSelected = selected
-            val color = if (selected) R.color.accent_amber else R.color.text_secondary
-            val diagram = SceneLayoutDrawable(profile.zones.map { it.fractionPercent }, getColor(color))
-            button.setCompoundDrawablesRelativeWithIntrinsicBounds(diagram, null, null, null)
-        }
+        if (::settingsController.isInitialized) settingsController.renderScenePicker(appliedSceneId, settings)
     }
 
     private fun renderSceneRecoveryActions(state: ShellStateV3) {
-        val retry = state.sceneRetry
-        scenePickerPanel.findViewById<View>(R.id.sceneRecoveryActions).visibility =
-            if (retry == null) View.GONE else View.VISIBLE
-        scenePickerPanel.findViewById<View>(R.id.btnSceneRetry).visibility =
-            if (retry != CockpitCommand.SwitchScene(state.appliedSceneId)) View.VISIBLE else View.GONE
+        if (::settingsController.isInitialized) settingsController.renderSceneRecoveryActions(state)
     }
 
     private fun renderSceneZoneLinks() {
-        // Zone shortcut chips were removed from the picker header: the scene
-        // grid itself is the entry point, and zone actions remain reachable
-        // from the zone frames. Keep every chip hidden regardless of profile.
-        for ((_, buttonId) in sceneZoneButtons) {
-            scenePickerPanel.findViewById<View>(buttonId).visibility = View.GONE
-        }
+        if (::settingsController.isInitialized) settingsController.renderSceneZoneLinks()
     }
 
     private fun renderZoneActions(state: ShellStateV3) {
-        val configured = settings.profile(state.appliedSceneId)
-        val profile = presentedProfile(configured, state.maximizedZoneId)
-        val zone = profile.zones.firstOrNull { it.id == state.zoneActionsTargetId } ?: return
-        val rect = layoutSnapshot.zoneRects(profile).first { it.zoneId == zone.id }
-        val description = when (val content = zone.content) {
-            is ContentSpec.AndroidApp -> studioAppName(content.packageName)
-            is ContentSpec.MiniMedia -> getString(R.string.scene_mini_media)
-            else -> getString(R.string.scene_vehicle_widget)
-        }
-        val zoneLabel = scenePickerPanel.findViewById<Button>(sceneZoneButtons.getValue(zone.id)).text
-        zoneActionsPanel.findViewById<TextView>(R.id.tvZoneActionTitle).text =
-            getString(R.string.zone_action_title, zoneLabel)
-        val size = getString(R.string.scene_preview_dimensions, zone.fractionPercent, rect.widthPx, rect.heightPx)
-        zoneActionsPanel.findViewById<TextView>(R.id.tvZoneActionDetails).text =
-            getString(R.string.zone_action_details, description, size)
-        zoneActionsPanel.findViewById<Button>(R.id.btnZonePresentation).apply {
-            visibility = if (configured.zones.size > 1) View.VISIBLE else View.GONE
-            setText(if (state.maximizedZoneId == zone.id) R.string.zone_action_restore else R.string.zone_action_maximize)
-        }
-        zoneActionsPanel.findViewById<Button>(R.id.btnZoneChooseApp).apply {
-            visibility = if (zone.id != "media" || configured.supportsMediaApp) View.VISIBLE else View.GONE
-            setText(if (zone.id == "vehicle") R.string.scene_vehicle_widget else R.string.zone_action_choose_app)
-        }
-        btnRestartZoneApp.visibility = if (vdHost.activePackageForZone(zone.id) != null) View.VISIBLE else View.GONE
-        val swapTargets = profile.zones.filter { it.id != zone.id }
-        for ((index, id) in listOf(R.id.btnZoneSwapFirst, R.id.btnZoneSwapSecond).withIndex()) {
-            val button = zoneActionsPanel.findViewById<Button>(id)
-            val other = swapTargets.getOrNull(index)
-            button.visibility = if (other == null) View.GONE else View.VISIBLE
-            if (other == null) continue
-            val label = scenePickerPanel.findViewById<Button>(sceneZoneButtons.getValue(other.id)).text
-            button.text = getString(R.string.zone_action_swap, label)
-            button.setOnClickListener {
-                commandRouter.dispatch(CockpitCommand.SwapZones(zone.id, other.id))
-            }
-        }
+        if (::settingsController.isInitialized) settingsController.renderZoneActions(state, settings)
     }
 
     /** Subtype 16 proves a recent factory 0x10 status packet. Only then may the
@@ -2497,141 +2504,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupQuickControlsListeners() {
-        val wifiButton = findViewById<Button>(R.id.btnPreferredWifi)
-        preferredWifi = com.c207.drive.system.PreferredWifiController(this) { status ->
-            preferredWifiStatus = status
-            wifiButton.text = "Wi-Fi В· iPhone 16 pro вЂ” $status"
-        }
-        wifiButton.setOnClickListener {
-            if (preferredWifiStatus == "Подключено" || preferredWifiStatus == "Без интернета" || preferredWifiStatus == "Открыть Wi-Fi" || preferredWifiStatus == "Wi-Fi выключен") {
-                runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
-            } else preferredWifi.connect()
-        }
-        findViewById<ImageButton>(R.id.btnCloseQuickControls).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.ClosePanels)
-        }
-        wifiButton.setOnLongClickListener {
-            runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
-            true
-        }
-        findViewById<Button>(R.id.btnNormalDisplay).isSelected = true
-        findViewById<Button>(R.id.btnNormalDisplay).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.ClosePanels)
-        }
-        findViewById<Button>(R.id.btnQuickScreenOff).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.ScreenOff)
-        }
-        findViewById<Button>(R.id.btnQuickHeadUnitSettings).setOnClickListener {
-            commandRouter.dispatch(CockpitCommand.OpenApp("com.szchoiceway.settings", Destination.Fullscreen))
-        }
-        findViewById<Button>(R.id.btnNightDrive).setOnClickListener {
-            showNightDrive()
-        }
-        var brightnessKnown = false
-        var lastApplied = 0
-        var brightnessTracking = false
-        var activeLight: Int? = null
-        fun brightnessLabel(value: Int): String = when (activeLight) {
-            0 -> "Авто · день · $value%"
-            1 -> "Авто · ночь · $value%"
-            else -> "$value%"
-        }
-        tvQuickBrightnessVal.text = "вЂ”"
-        seekQuickBrightness.isEnabled = false
-        seekQuickBrightness.max = 100
-        refreshQuickBrightness = {
-        deviceWorker.execute {
-            val day = SysVarProbe.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
-            val night = SysVarProbe.readInt(this, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
-            val light = SysVarProbe.readInt(this, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
-            val sysRaw = runCatching {
-                android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
-            }.getOrNull()
-            // Known light flag: show only that profile's stored value. Never present
-            // the current system level as the (missing) day/night profile вЂ” the
-            // slider stays unknown/disabled until the profile value itself is read.
-            // Unknown flag: generic system level is display-only, label stays neutral.
-            val initial = when {
-                light == 1 -> night?.takeIf { it in 0..100 }
-                light == 0 -> day?.takeIf { it in 0..100 }
-                sysRaw != null && sysRaw in 0..255 -> ((sysRaw * 100f) / 255f).toInt().coerceIn(5, 100)
-                else -> null
-            }
-            runOnUiThread {
-                if (!isDestroyed && initial != null && !brightnessTracking) {
-                    activeLight = light
-                    val clamped = initial.coerceIn(5, 100)
-                    lastApplied = clamped
-                    brightnessKnown = true
-                    seekQuickBrightness.progress = clamped
-                    tvQuickBrightnessVal.text = brightnessLabel(clamped)
-                    seekQuickBrightness.isEnabled = true
-                }
-            }
-        }
-        }
-        refreshQuickBrightness?.invoke()
-        seekQuickBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            val commit = Runnable {
-                val value = seekQuickBrightness.progress.coerceIn(5, 100)
-                if (!brightnessKnown || value == lastApplied) return@Runnable
-                deviceWorker.execute {
-                    val sysValue = ((value * 255f) / 100f).toInt().coerceIn(10, 255)
-                    val sysOk = runCatching {
-                        android.provider.Settings.System.putInt(
-                            contentResolver,
-                            android.provider.Settings.System.SCREEN_BRIGHTNESS,
-                            sysValue
-                        )
-                    }.getOrDefault(false)
-                    runCatching {
-                        sendBroadcast(
-                            Intent("ZXW_ACTION_CHANGE_BRIGHTNESS_SYSTEM")
-                                .putExtra("ZXW_ACTION_CHANGE_BRIGHTNESS_EXTRA", value)
-                        )
-                    }
-                    val light = SysVarProbe.readInt(this@MainActivity, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
-                    val curDay = SysVarProbe.readInt(this@MainActivity, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
-                    val curNight = SysVarProbe.readInt(this@MainActivity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
-                    val nextDay = if (light == 0) value else curDay
-                    val nextNight = if (light == 1) value else curNight
-                    val key = when (light) { 0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"; 1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"; else -> null }
-                    val sysVarOk = key?.let { iEventServiceBridge.putSettingInt(it, value) } == true
-                    if (sysVarOk) iEventServiceBridge.commitSetting()
-                    val mcuOk = light != null && nextDay != null && nextNight != null && iEventServiceBridge.setBacklight(nextDay, nextNight)
-                    val ok = sysOk || sysVarOk || mcuOk
-                    runOnUiThread {
-                        if (isDestroyed) return@runOnUiThread
-                        if (ok) lastApplied = value
-                        else if (seekQuickBrightness.progress == value) {
-                            seekQuickBrightness.progress = lastApplied
-                            Toast.makeText(this@MainActivity, "ГУ не приняло яркость", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val clamped = progress.coerceIn(5, 100)
-                if (fromUser && clamped != progress && sb != null) sb.progress = clamped
-                tvQuickBrightnessVal.text = brightnessLabel(clamped)
-                if (fromUser) {
-                    uiScheduler.remove(commit)
-                    uiScheduler.postDelayed(commit, 120L)
-                }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) { brightnessTracking = true }
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                brightnessTracking = false
-                uiScheduler.remove(commit)
-                commit.run()
-            }
-        })
-        findViewById<Button>(R.id.btnOpenAllSettings).setOnClickListener {
-            updateDiagnosticsView()
-            openNestedPanel(it, CockpitCommand.OpenSettings)
-        }
-    }
+    private fun setupQuickControlsListeners() { /* moved to QuickControlsController */ }
 
     private fun setupSettingsV3Listeners() {
         val autoWifi = findViewById<Switch>(R.id.switchPreferredWifiAuto)
@@ -2639,7 +2512,7 @@ class MainActivity : AppCompatActivity() {
         autoWifi.setOnCheckedChangeListener { _, enabled ->
             settings = settings.copy(preferredWifiAutoConnect = enabled)
             settingsStore.save(settings)
-            if (enabled) preferredWifi.start() else preferredWifi.stop()
+            if (enabled) quickControlsController.startPreferredWifi() else quickControlsController.stopPreferredWifi()
         }
         val windowSmart = findViewById<Switch>(R.id.switchWindowSmartLogic)
         windowSmart.isChecked = settings.windowSmartLogic
@@ -4519,15 +4392,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderAppTargetPicker(state: ShellStateV3) {
-        val pkg = state.pendingTargetPackage ?: return
-        val targets = appPlacementTargets(pkg, state)
-        tvTargetPickerPackage.text = curatedApps.firstOrNull { it.packageName == pkg }?.displayLabel ?: pkg
-        val left = appTargetPickerPanel.findViewById<Button>(R.id.btnTargetLeftZone)
-        val right = appTargetPickerPanel.findViewById<Button>(R.id.btnTargetRightZone)
-        left.visibility = if ("nav" in targets) View.VISIBLE else View.GONE
-        left.setText(catalogZoneLabel("nav"))
-        right.visibility = if ("media" in targets) View.VISIBLE else View.GONE
-        right.setText(catalogZoneLabel("media"))
+        if (::settingsController.isInitialized) settingsController.renderAppTargetPicker(state)
     }
 
     private fun openCatalogApp(packageName: String, destination: Destination) {
@@ -5112,65 +4977,11 @@ class MainActivity : AppCompatActivity() {
      * path as the brightness slider and stores the exact previous values so
      * finishNightDrive (also on onStop) restores them.
      */
-    private fun applyNightDriveDim() {
-        if (nightDriveSavedDay != null) return
-        deviceWorker.execute {
-            val day = SysVarProbe.readInt(this, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
-            val night = SysVarProbe.readInt(this, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
-            val system = runCatching {
-                android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS)
-            }.getOrNull()
-            nightDriveSavedDay = day
-            nightDriveSavedNight = night
-            nightDriveSavedSystem = system
-            val dimDay = ((day ?: 68) / 4).coerceIn(5, 30)
-            val dimNight = ((night ?: 60) / 4).coerceIn(5, 30)
-            applyBacklightValues(dimDay, dimNight)
-        }
-    }
+    private fun applyNightDriveDim() { quickControlsController.applyNightDriveDim() }
 
-    private fun restoreNightDriveBrightness() {
-        val day = nightDriveSavedDay ?: return
-        val night = nightDriveSavedNight ?: day
-        val system = nightDriveSavedSystem
-        nightDriveSavedDay = null
-        nightDriveSavedNight = null
-        nightDriveSavedSystem = null
-        deviceWorker.execute {
-            if (system != null) {
-                runCatching {
-                    android.provider.Settings.System.putInt(
-                        contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, system
-                    )
-                }
-            }
-            applyBacklightValues(day, night)
-        }
-    }
+    private fun restoreNightDriveBrightness() { if (::quickControlsController.isInitialized) quickControlsController.restoreNightDriveBrightness() }
 
-    private fun applyBacklightValues(day: Int, night: Int) {
-        val light = SysVarProbe.readInt(this, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
-        val active = if (light == 0) day else night
-        runCatching {
-            android.provider.Settings.System.putInt(
-                contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS,
-                (active * 255f / 100f).toInt().coerceIn(10, 255)
-            )
-        }
-        runCatching {
-            sendBroadcast(
-                Intent("ZXW_ACTION_CHANGE_BRIGHTNESS_SYSTEM")
-                    .putExtra("ZXW_ACTION_CHANGE_BRIGHTNESS_EXTRA", active)
-            )
-        }
-        val key = when (light) {
-            0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
-            1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"
-            else -> null
-        }
-        if (key != null && iEventServiceBridge.putSettingInt(key, active)) iEventServiceBridge.commitSetting()
-        iEventServiceBridge.setBacklight(day, night)
-    }
+    private fun applyBacklightValues(day: Int, night: Int) { if (::quickControlsController.isInitialized) quickControlsController.applyBacklightValues(day, night) }
 
     private fun showNightDrive() {
         if (nightDriveVisible) return
