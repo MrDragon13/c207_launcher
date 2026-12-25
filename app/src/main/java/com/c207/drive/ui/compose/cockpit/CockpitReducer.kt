@@ -32,11 +32,24 @@ object CockpitReducer {
                     source = vehicle.coolantSecondaryC.source
                 ),
                 DiagnosticsItem(
-                    label = "Темп. 0x355.b1 (не КПП)",
+                    label = "Диаг. 0x355.b1 (не КПП)",
                     value = vehicle.temp355B1C.value?.toString() ?: "--",
                     source = "0x355.b1"
                 )
             )
+        )
+
+        val ecoupe = ECoupeUiModel(
+            speedKmh = vehicle.speedKmh.value,
+            rpm = vehicle.rpm.value,
+            fuelValueText = fuelValueText,
+            rangeKm = vehicle.rangeKm.value,
+            rangeEstimated = false,
+            coolantC = vehicle.coolantTempC.value,
+            oilTempC = vehicle.oilTempC.value,
+            limLabel = limLabel,
+            warningText = null,
+            gearboxTempC = null // 0x355.b1 is diagnostics-only; never mapped as gearbox
         )
 
         return CockpitUiState(
@@ -47,7 +60,8 @@ object CockpitReducer {
             limLabel = limLabel,
             diagnostics = diagnostics,
             showFuelLiters = showLiters,
-            openPanel = panel
+            openPanel = panel,
+            ecoupe = ecoupe
         )
     }
 }

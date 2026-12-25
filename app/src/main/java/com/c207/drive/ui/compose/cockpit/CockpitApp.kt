@@ -1,4 +1,4 @@
-package com.c207.drive.ui.compose.cockpit
+﻿package com.c207.drive.ui.compose.cockpit
 
 import android.content.Context
 import android.view.View
@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.settings.DriveSettings
+import com.c207.drive.ui.compose.cockpit.components.ECoupeWidget
 import com.c207.drive.ui.compose.interop.VdZoneHostView
 
 fun previewState(): CockpitUiState = CockpitReducer.reduce(
@@ -62,46 +63,17 @@ fun CockpitApp(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            ECoupeWidget(
+                state = state.ecoupe,
+                onToggleFuelUnit = { onIntent(CockpitIntent.ToggleFuelUnit) }
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.End
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "????????: ${state.speedKmh?.toString() ?: "--"} ??/?",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "???????: ${state.rpm?.toString() ?: "--"}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "???????: ${state.fuelValueText}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (state.limLabel.isNotBlank()) {
-                        Text(
-                            text = state.limLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onIntent(CockpitIntent.ToggleFuelUnit) },
-                        modifier = Modifier.testTag("fuel_toggle")
-                    ) {
-                        Text(if (state.showFuelLiters) "???????? %" else "???????? ?")
-                    }
-                    Button(
-                        onClick = { onIntent(CockpitIntent.OpenPanel(CockpitPanel.DIAGNOSTICS)) }
-                    ) {
-                        Text("???????????")
-                    }
+                Button(onClick = { onIntent(CockpitIntent.OpenPanel(CockpitPanel.DIAGNOSTICS)) }) {
+                    Text("Диагностика")
                 }
             }
 
@@ -138,7 +110,7 @@ private fun DiagnosticsPanel(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
-                text = "???????????",
+                text = "Диагностика",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -155,3 +127,4 @@ private fun DiagnosticsPanel(
         }
     }
 }
+
