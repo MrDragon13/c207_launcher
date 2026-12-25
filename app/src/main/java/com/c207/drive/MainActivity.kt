@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var iEventServiceBridge: IEventServiceBridge
     private lateinit var telemetryController: TelemetryController
     private lateinit var debugToolsController: DebugToolsController
+    private lateinit var platformActions: com.c207.drive.ui.controllers.PlatformActionsController
 
     private var vdHostContainer: FrameLayout? = null
     @Volatile private var latestVehicleState: com.c207.drive.core.model.VehicleState = com.c207.drive.core.model.VehicleState()
@@ -108,8 +109,9 @@ class MainActivity : AppCompatActivity() {
         window.setDecorFitsSystemWindows(false)
 
         settings = runBlocking { settingsRepository.load() }
-        oemGate = OemActionGate(this)
         iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
+        oemGate = OemActionGate(this)
+        platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge)
 
         zoneFrameOverlay = ZoneFrameOverlay(this)
         veilOverlay = ZoneTransitionVeilOverlay(this)
@@ -173,81 +175,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(intent: CockpitIntent) {
         when (intent) {
-            CockpitIntent.QuickActionScreenOff -> screenOff()
-            CockpitIntent.QuickActionOpenHeadUnitSettings -> openHeadUnitSettings()
-            CockpitIntent.QuickActionNightDrive -> dimForNightDrive()
-            CockpitIntent.QuickActionOpenAllSettings -> openAllSettings()
-            CockpitIntent.QuickActionToggleWifiAdb -> toggleWifiAdb()
-            CockpitIntent.QuickActionConnectPreferredWifi -> connectPreferredWifi()
-            is CockpitIntent.QuickActionSetBrightness -> applyBrightness(intent.value)
+            CockpitIntent.QuickActionScreenOff -> platformActions.screenOff()
+            CockpitIntent.QuickActionOpenHeadUnitSettings -> platformActions.openHeadUnitSettings()
+            CockpitIntent.QuickActionNightDrive -> platformActions.dimForNightDrive()
+            CockpitIntent.QuickActionOpenAllSettings -> platformActions.openAllSettings()
+            CockpitIntent.QuickActionToggleWifiAdb -> platformActions.toggleWifiAdb()
+            CockpitIntent.QuickActionConnectPreferredWifi -> platformActions.connectPreferredWifi()
+            is CockpitIntent.QuickActionSetBrightness -> platformActions.applyBrightness(intent.value)
             CockpitIntent.JournalAddMarker -> boardJournalServiceInjected.addEventMarker()
             CockpitIntent.JournalResetSmartJourney -> boardJournalServiceInjected.resetSmartJourney()
             CockpitIntent.JournalCalibrateTpms -> boardJournalServiceInjected.calibrateTpms { }
             CockpitIntent.JournalRequestRefresh -> boardJournalServiceInjected.requestRefresh()
             else -> cockpitViewModel.onIntent(intent)
-        }
-    }
-
-    private fun screenOff() {
-        val res = oemGate.triggerScreenOff()
-        if (!res.success && !isDestroyed) {
-            Toast.makeText(this, "Screen off failed", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun openHeadUnitSettings() {
-        runCatching {
-            startActivity(packageManager.getLaunchIntentForPackage("com.szchoiceway.settings"))
-        }.onFailure {
-            Toast.makeText(this, "Settings app not found", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun openAllSettings() {
-        runCatching {
-            startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
-        }
-    }
-
-    private fun dimForNightDrive() {
-        applyBrightness(10)
-    }
-
-    private fun toggleWifiAdb() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val res = if (wifiAdbAdapter.isTcpEnabled()) wifiAdbAdapter.disableTcp() else wifiAdbAdapter.enableTcp5555()
-            val msg = res.getOrElse { "ADB error: ${it.message}" }
-            withContext(Dispatchers.Main) {
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun connectPreferredWifi() {
-        Toast.makeText(this, "Wi-Fi: auto-connect unavailable", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun applyBrightness(value: Int) {
-        val clamped = value.coerceIn(5, 100)
-        lifecycleScope.launch(Dispatchers.IO) {
-            val sysValue = ((clamped * 255f) / 100f).toInt().coerceIn(10, 255)
-            runCatching {
-                android.provider.Settings.System.putInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, sysValue)
-            }
-            val light = sysVarAdapter.readInt(this@MainActivity, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
-            val key = when (light) {
-                0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
-                1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"
-                else -> null
-            }
-            if (key != null) {
-                if (iEventServiceBridge.putSettingInt(key, clamped)) iEventServiceBridge.commitSetting()
-            }
-            val day = sysVarAdapter.readInt(this@MainActivity, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS") ?: clamped
-            val night = sysVarAdapter.readInt(this@MainActivity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT") ?: clamped
-            val nextDay = if (light == 0) clamped else day
-            val nextNight = if (light == 1) clamped else night
-            iEventServiceBridge.setBacklight(nextDay, nextNight)
         }
     }
 
