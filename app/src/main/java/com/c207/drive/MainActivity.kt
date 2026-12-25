@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settings: DriveSettings
     private lateinit var oemGate: OemActionGate
     private lateinit var vdHost: VirtualDisplayZoneHost
+    private var zoneWindowController: com.c207.drive.ui.controllers.ZoneWindowController? = null
     private lateinit var zoneFrameOverlay: ZoneFrameOverlay
     private lateinit var veilOverlay: ZoneTransitionVeilOverlay
     private lateinit var iEventServiceBridge: IEventServiceBridge
@@ -262,10 +263,15 @@ class MainActivity : AppCompatActivity() {
             vdHost = VirtualDisplayZoneHost(
                 this,
                 container,
-                onZoneTouched = { /* zone focus handled by compose/windowing */ },
-                onZoneClosed = { }
+                onZoneTouched = { zoneId -> vdHost.setFocusedZone(zoneId) },
+                onZoneClosed = { zoneId -> vdHost.hideZone(zoneId) }
             )
             vdHost.setDensityDpi(settings.vdDpi)
+            zoneWindowController = com.c207.drive.ui.controllers.ZoneWindowController(
+                host = vdHost,
+                profileProvider = { id -> com.c207.drive.core.model.BuiltInProfiles.byId(id) },
+                isOperationCurrent = { true }
+            )
         }
         return container
     }
