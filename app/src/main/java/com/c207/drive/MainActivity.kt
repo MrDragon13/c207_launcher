@@ -1,9 +1,7 @@
 package com.c207.drive
 
+import android.content.Intent
 import android.os.Bundle
-import android.widget.FrameLayout
-import android.widget.Toast
-import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -14,17 +12,12 @@ import com.c207.drive.settings.SettingsRepository
 import com.c207.drive.system.SysVarAdapter
 import com.c207.drive.system.WifiAdbAdapter
 import com.c207.drive.telemetry.TelemetryController
-import com.c207.drive.ui.compose.cockpit.CockpitApp
-import com.c207.drive.ui.compose.cockpit.CockpitIntent
 import com.c207.drive.ui.compose.cockpit.CockpitVehicleStateHolder
 import com.c207.drive.ui.compose.cockpit.CockpitViewModel
-import com.c207.drive.ui.compose.theme.CockpitComposeTheme
 import com.c207.drive.ui.controllers.DebugToolsController
+import com.c207.drive.ui.controllers.MainLegacyUiHost
 import com.c207.drive.vehicle.IEventServiceBridge
 import com.c207.drive.vehicle.OemActionGate
-import com.c207.drive.windowing.VirtualDisplayZoneHost
-import com.c207.drive.windowing.ZoneFrameOverlay
-import com.c207.drive.windowing.ZoneTransitionVeilOverlay
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var telemetryController: TelemetryController
     private lateinit var debugToolsController: DebugToolsController
     private lateinit var platformActions: com.c207.drive.ui.controllers.PlatformActionsController
+    private lateinit var uiHost: MainLegacyUiHost
 
     @Volatile private var latestVehicleState: com.c207.drive.core.model.VehicleState = com.c207.drive.core.model.VehicleState()
 
@@ -107,8 +101,9 @@ class MainActivity : AppCompatActivity() {
         iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
         oemGate = OemActionGate(this)
         journalStateHolder = com.c207.drive.ui.controllers.JournalStateHolder(boardJournalServiceInjected)
-        platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
-
+        platformActions = com.c207.drive.ui.controllers.PlatformActionsController(
+            this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder
+        )
         vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { currentSettings }
 
         val runtimeFactory = com.c207.drive.app.MainRuntimeFactory()
@@ -119,6 +114,9 @@ class MainActivity : AppCompatActivity() {
             onVehicleStateChanged = { state ->
                 latestVehicleState = state
                 vehicleStateHolder.update(state)
+                if (::uiHost.isInitialized) {
+                    runOnUiThread { uiHost.onVehicleState(state) }
+                }
             }
         )
 
@@ -138,25 +136,36 @@ class MainActivity : AppCompatActivity() {
             wifiAdbAdapter = wifiAdbAdapter
         )
 
+        uiHost = MainLegacyUiHost(
+            activity = this,
+            vdHostController = vdHostController,
+            boardJournalService = boardJournalServiceInjected,
+            platformActions = platformActions,
+            getSettings = { currentSettings },
+            updateSettings = ::updateSettings,
+            getVehicleState = { latestVehicleState },
+            getEventServiceStatus = { iEventServiceBridge.summaryStatus() },
+            getEventServiceEvents = { iEventServiceBridge.recentEventsDump(120) },
+            onSwitchScene = { profileId ->
+                vdHostController.applyProfile(profileId)
+                updateSettings { it.copy(activeProfileId = profileId) }
+            }
+        )
+        setContentView(uiHost.inflate())
+
         lifecycleScope.launch {
             settingsRepository.settingsFlow().collect { loaded ->
                 settingsState.value = loaded
                 if (::telemetryController.isInitialized) {
                     telemetryController.updateSpeedSource(loaded.speedSource)
                 }
+                if (::uiHost.isInitialized) {
+                    uiHost.applyTheme(loaded)
+                    uiHost.onVehicleState(latestVehicleState)
+                }
                 if (::vdHostController.isInitialized && vdHostController.activeProfileId == null) {
                     vdHostController.applyProfile(loaded.activeProfileId)
                 }
-            }
-        }
-
-        setContent {
-            CockpitComposeTheme {
-                CockpitApp(
-                    viewModel = cockpitViewModel,
-                    vdHostFactory = ::createVdHostContainer,
-                    onIntent = ::handleIntent
-                )
             }
         }
         handleSceneIntent(intent)
@@ -167,17 +176,19 @@ class MainActivity : AppCompatActivity() {
         runtimeControllers.forEach { it.start() }
         if (::platformActions.isInitialized) platformActions.refreshQuickControlsState()
         if (::journalStateHolder.isInitialized) journalStateHolder.start()
+        if (::uiHost.isInitialized) uiHost.start()
         if (::vdHostController.isInitialized) vdHostController.restoreCurrentScene()
     }
 
     override fun onStop() {
+        if (::uiHost.isInitialized) uiHost.stop()
         if (::journalStateHolder.isInitialized) journalStateHolder.stop()
         if (::vdHostController.isInitialized) vdHostController.stop()
         runtimeControllers.forEach { it.stop() }
         super.onStop()
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleSceneIntent(intent)
@@ -189,38 +200,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateSettings(transform: (DriveSettings) -> DriveSettings) {
-        settingsState.value = transform(settingsState.value)
+        val next = transform(settingsState.value)
+        settingsState.value = next
+        if (::uiHost.isInitialized) uiHost.applyTheme(next)
         lifecycleScope.launch(Dispatchers.IO) {
             settingsRepository.update(transform)
         }
     }
 
-    private fun handleSceneIntent(intent: android.content.Intent?) {
+    private fun handleSceneIntent(intent: Intent?) {
         val profileId = intent?.getStringExtra("switch_profile") ?: return
         if (::vdHostController.isInitialized) vdHostController.applyProfile(profileId)
         updateSettings { it.copy(activeProfileId = profileId) }
     }
-
-    private fun handleIntent(intent: CockpitIntent) {
-        when (intent) {
-            CockpitIntent.QuickActionScreenOff -> platformActions.screenOff()
-            CockpitIntent.QuickActionOpenHeadUnitSettings -> platformActions.openHeadUnitSettings()
-            CockpitIntent.QuickActionNightDrive -> platformActions.dimForNightDrive()
-            CockpitIntent.QuickActionOpenAllSettings -> platformActions.openAllSettings()
-            CockpitIntent.QuickActionToggleWifiAdb -> platformActions.toggleWifiAdb()
-            CockpitIntent.QuickActionConnectPreferredWifi -> platformActions.connectPreferredWifi()
-            is CockpitIntent.QuickActionSetBrightness -> platformActions.applyBrightness(intent.value)
-            CockpitIntent.JournalAddMarker -> boardJournalServiceInjected.addEventMarker()
-            CockpitIntent.JournalResetSmartJourney -> boardJournalServiceInjected.resetSmartJourney()
-            CockpitIntent.JournalCalibrateTpms -> boardJournalServiceInjected.calibrateTpms { }
-            CockpitIntent.JournalRequestRefresh -> boardJournalServiceInjected.requestRefresh()
-            is CockpitIntent.SwitchScene -> {
-                if (::vdHostController.isInitialized) vdHostController.applyProfile(intent.profileId)
-                updateSettings { it.copy(activeProfileId = intent.profileId) }
-            }
-            else -> cockpitViewModel.onIntent(intent)
-        }
-    }
-
-    private fun createVdHostContainer(context: android.content.Context): FrameLayout = vdHostController.createContainer()
 }

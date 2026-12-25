@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:tag="cockpit:diagnosticsMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/diagnosticsPanel"
+    android:layout_width="1360px"
+    android:layout_height="620px"
+    android:layout_gravity="center"
+    android:background="@drawable/bg_panel_oem"
+    android:clickable="true"
+    android:orientation="vertical"
+    android:padding="28px"
+    android:visibility="gone">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="56px" android:gravity="center_vertical">
+        <Button
+            android:id="@+id/btnToggleWifiAdb"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="18px"
+            android:paddingEnd="18px"
+            android:text="Wi-Fi ADB: 5555"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button
+            android:id="@+id/btnOpenWireGuard"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="18px"
+            android:paddingEnd="18px"
+            android:text="WireGuard"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button
+            android:id="@+id/btnSaveDiagLog"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="20px"
+            android:paddingEnd="20px"
+            android:text="Снять лог"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button
+            android:id="@+id/btnShareDiagLog"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="20px"
+            android:paddingEnd="20px"
+            android:text="Поделиться"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_amber"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <Button
+            android:id="@+id/btnToggleEvtCallbacks"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="20px"
+            android:paddingEnd="20px"
+            android:text="Наблюдать SysVar"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button
+            android:id="@+id/btnDemoArtworkMotion"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="20px"
+            android:paddingEnd="20px"
+            android:text="Демо обложки"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:visibility="gone" />
+        <Button
+            android:id="@+id/btnOpenVdLab"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="20px"
+            android:paddingEnd="20px"
+            android:text="VD Lab"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_amber"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <Button
+            android:id="@+id/btnToggleDebugRecord"
+            android:layout_width="wrap_content"
+            android:layout_height="56px"
+            android:layout_marginEnd="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:paddingStart="20px"
+            android:paddingEnd="20px"
+            android:text="REC: OFF"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <ImageButton android:tag="cockpit:catalogClose|icon"
+            android:id="@+id/btnCloseDiagnostics"
+            android:layout_width="56px"
+            android:layout_height="56px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="@string/diagnostics_back"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <com.c207.drive.ui.panels.AdaptivePaneLayout android:tag="cockpit:diagPair|"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+    <TextView android:tag="cockpit:diagnosticCard|secondary"
+        android:id="@+id/tvDiagnosticsInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16px"
+        android:background="@drawable/bg_tile_oem"
+        android:padding="16px"
+        android:textColor="@color/text_secondary"
+        android:textSize="11sp"
+        android:textIsSelectable="true" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+    <TextView android:tag="cockpit:|primary"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18px"
+        android:text="@string/diagnostics_events"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <ScrollView android:tag="cockpit:diagnosticCard|"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="9px"
+        android:layout_weight="1"
+        android:background="@drawable/bg_tile_oem">
+
+        <TextView android:tag="cockpit:|secondary"
+            android:id="@+id/tvDiagnosticEvents"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:padding="16px"
+            android:text="@string/diagnostics_no_events"
+            android:textColor="@color/text_secondary"
+            android:textIsSelectable="true"
+            android:textSize="11sp" />
+    </ScrollView>
+        </LinearLayout>
+    </com.c207.drive.ui.panels.AdaptivePaneLayout>
+</LinearLayout>

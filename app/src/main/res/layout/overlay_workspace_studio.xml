@@ -1,0 +1,352 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:tag="cockpit:studioMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/workspaceStudioPanel"
+    android:layout_width="1920px"
+    android:layout_height="680px"
+    android:layout_gravity="center"
+    android:background="@drawable/bg_panel_oem"
+    android:clickable="true"
+    android:focusable="false"
+    android:orientation="vertical"
+    android:padding="28px"
+    android:visibility="gone">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView android:tag="cockpit:|primary"
+            android:id="@+id/tvStudioTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+
+        <ImageButton android:tag="cockpit:catalogClose|icon"
+            android:id="@+id/btnCloseWorkspaceStudio"
+            android:layout_width="56px"
+            android:layout_height="56px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="@string/scene_close_editor"
+            android:focusable="true"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <!-- Profile Presets -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16px"
+        android:orientation="horizontal">
+
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnPreset7030"
+            android:layout_width="0dp"
+            android:layout_height="60px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dock_item_v3"
+            android:focusable="true"
+            android:text="Город 70/30"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnPresetBalance"
+            android:layout_width="0dp"
+            android:layout_height="60px"
+            android:layout_marginStart="10px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dock_item_v3"
+            android:focusable="true"
+            android:text="Баланс 50/50"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnPreset502525"
+            android:layout_width="0dp"
+            android:layout_height="60px"
+            android:layout_marginStart="10px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dock_item_v3"
+            android:focusable="true"
+            android:text="Инфо 50/25/25"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnPresetFocus"
+            android:layout_width="0dp"
+            android:layout_height="60px"
+            android:layout_marginStart="10px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dock_item_v3"
+            android:focusable="true"
+            android:text="Карта 100%"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnPresetMedia"
+            android:layout_width="0dp"
+            android:layout_height="60px"
+            android:layout_marginStart="10px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dock_item_v3"
+            android:focusable="true"
+            android:text="Музыка 100%"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnPresetCustom"
+            android:layout_width="0dp"
+            android:layout_height="60px"
+            android:layout_marginStart="10px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_dock_item_v3"
+            android:focusable="true"
+            android:text="Своя"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Live Proportional Preview -->
+    <LinearLayout android:tag="cockpit:editorPreview|"
+        android:id="@+id/studioPreviewBar"
+        android:layout_width="match_parent"
+        android:layout_height="210px"
+        android:layout_marginTop="16px"
+        android:background="@color/canvas"
+        android:orientation="horizontal"
+        android:padding="8px">
+
+        <LinearLayout
+            android:id="@+id/previewZone1"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="70"
+            android:background="@drawable/bg_pill_amber"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="12px">
+
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvPreviewZone1Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Зона 1 · Навигатор"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView android:tag="cockpit:|accent"
+                android:id="@+id/tvPreviewZone1Dims"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4px"
+                android:text="70% · 1680×680 px (896 dp)"
+                android:textColor="@color/accent_amber"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout android:tag="cockpit:tile|"
+            android:id="@+id/previewZone2"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8px"
+            android:layout_weight="30"
+            android:background="@drawable/bg_tile_oem"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="12px">
+
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvPreviewZone2Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Зона 2 · Музыка"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView android:tag="cockpit:|secondary"
+                android:id="@+id/tvPreviewZone2Dims"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4px"
+                android:text="30% · 720×680 px (384 dp)"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout android:tag="cockpit:tile|"
+            android:id="@+id/previewZone3"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8px"
+            android:layout_weight="25"
+            android:background="@drawable/bg_tile_oem"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="12px"
+            android:visibility="gone">
+
+            <TextView android:tag="cockpit:|primary"
+                android:id="@+id/tvPreviewZone3Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Зона 3 · Авто"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView android:tag="cockpit:|secondary"
+                android:id="@+id/tvPreviewZone3Dims"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4px"
+                android:text="25% · 600×680 px (320 dp)"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/studioRatioControls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16px"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnRatioMinus"
+            android:layout_width="84px"
+            android:layout_height="56px"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="-5%"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+
+        <SeekBar
+            android:id="@+id/seekZoneRatio"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12px"
+            android:layout_marginEnd="12px"
+            android:layout_weight="1"
+            android:max="30"
+            android:progress="20" />
+
+        <Button android:tag="cockpit:tile|primary"
+            android:id="@+id/btnRatioPlus"
+            android:layout_width="84px"
+            android:layout_height="56px"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="+5%"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/studioAppChoices"
+        android:layout_width="match_parent"
+        android:layout_height="64px"
+        android:layout_marginTop="16px"
+        android:orientation="horizontal">
+
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnStudioNavApp"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:gravity="center_vertical|start"
+            android:paddingStart="18px"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnStudioMediaApp"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="10px"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_oem"
+            android:gravity="center_vertical|start"
+            android:paddingStart="18px"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Validation Status -->
+    <TextView
+        android:id="@+id/tvStudioValidation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10px"
+        android:textColor="@color/positive"
+        android:textSize="11sp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <!-- Bottom Action Bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:orientation="horizontal">
+
+        <Button android:tag="cockpit:quickAction|secondary"
+            android:id="@+id/btnStudioCancel"
+            android:layout_width="200px"
+            android:layout_height="60px"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="Отмена"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnStudioReset"
+            android:layout_width="220px"
+            android:layout_height="60px"
+            android:layout_marginStart="12px"
+            android:background="@drawable/bg_tile_oem"
+            android:focusable="true"
+            android:text="@string/scene_reset_draft"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <Button android:tag="cockpit:catalogFooter|accent"
+            android:id="@+id/btnStudioApply"
+            android:layout_width="328px"
+            android:layout_height="60px"
+            android:layout_marginStart="12px"
+            android:background="@drawable/bg_pill_amber"
+            android:focusable="true"
+            android:text="@string/scene_apply_draft"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_amber"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>
