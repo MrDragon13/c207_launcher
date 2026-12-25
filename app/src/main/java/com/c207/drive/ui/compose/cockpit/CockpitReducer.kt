@@ -1,0 +1,53 @@
+﻿package com.c207.drive.ui.compose.cockpit
+
+import com.c207.drive.core.model.VehicleState
+import com.c207.drive.settings.DriveSettings
+
+object CockpitReducer {
+    fun reduce(vehicle: VehicleState, settings: DriveSettings, panel: CockpitPanel?): CockpitUiState {
+        val showLiters = settings.showFuelLiters
+        val fuelLabel = if (showLiters) "л" else "%"
+        val fuelValueText = if (showLiters) {
+            vehicle.fuelLiters.value?.let { "$it л" } ?: "--"
+        } else {
+            vehicle.fuelPercent.value?.let { "$it%" } ?: "--"
+        }
+
+        val limLabel = when {
+            !vehicle.limActive.isUsable() -> ""
+            vehicle.limActive.value == true -> "mode LIM"
+            else -> "mode TEMPO"
+        }
+
+        val diagnostics = DiagnosticsUiState(
+            items = listOf(
+                DiagnosticsItem(
+                    label = "ОЖ (0x355.b0)",
+                    value = vehicle.coolantTempC.value?.toString() ?: "--",
+                    source = vehicle.coolantTempC.source
+                ),
+                DiagnosticsItem(
+                    label = "ОЖ (0x231.b1)",
+                    value = vehicle.coolantSecondaryC.value?.toString() ?: "--",
+                    source = vehicle.coolantSecondaryC.source
+                ),
+                DiagnosticsItem(
+                    label = "Темп. 0x355.b1 (не КПП)",
+                    value = vehicle.temp355B1C.value?.toString() ?: "--",
+                    source = "0x355.b1"
+                )
+            )
+        )
+
+        return CockpitUiState(
+            speedKmh = vehicle.speedKmh.value,
+            rpm = vehicle.rpm.value,
+            fuelLabel = fuelLabel,
+            fuelValueText = fuelValueText,
+            limLabel = limLabel,
+            diagnostics = diagnostics,
+            showFuelLiters = showLiters,
+            openPanel = panel
+        )
+    }
+}
