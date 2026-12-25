@@ -272,7 +272,22 @@ class MainActivity : AppCompatActivity() {
                 profileProvider = { id -> com.c207.drive.core.model.BuiltInProfiles.byId(id) },
                 isOperationCurrent = { true }
             )
+            container.post { applyDefaultSceneIfPossible() }
         }
         return container
+    }
+
+    private fun applyDefaultSceneIfPossible() {
+        if (!::vdHost.isInitialized) return
+        val w = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val h = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val leftW = (w * 0.7f).toInt().coerceIn(1, (w - 1).coerceAtLeast(1))
+        val nav = settings.defaultNavPackage.ifBlank { "ru.yandex.yandexnavi" }
+        val media = settings.preferredMediaPackage?.takeIf { it.isNotBlank() } ?: "com.yandex.music"
+        val expected = linkedMapOf(
+            "nav" to (nav to android.graphics.Rect(0, 0, leftW, h)),
+            "media" to (media to android.graphics.Rect(leftW, 0, w, h))
+        )
+        runCatching { vdHost.applyZones(expected) }
     }
 }
