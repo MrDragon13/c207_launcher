@@ -167,6 +167,10 @@ class VdHostController(
         applyProfile(target)
     }
 
+    fun setZoneFrameModernTrim(accentColor: Int?) {
+        zoneFrameOverlay?.useModernTrim(accentColor)
+    }
+
     fun currentGeneration(): Long = sceneGeneration.get()
 
     fun stop() {

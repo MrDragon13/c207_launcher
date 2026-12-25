@@ -527,6 +527,19 @@ class QuickControlsAndSettingsController(
         tvMusicPreviewSub?.text = subtitle.ifBlank { "Текущие настройки фона и обложки" }
     }
 
+    fun revertUnsavedAppearance() {
+        val s = settingsProvider()
+        val changed = draftTheme != s.cockpitTheme || draftAppearance != s.cockpitAppearance ||
+            draftAccent != s.accentTheme || draftMotion != s.motionMode
+        if (!changed) return
+        draftTheme = s.cockpitTheme
+        draftAppearance = s.cockpitAppearance
+        draftAccent = s.accentTheme
+        draftMotion = s.motionMode
+        renderAppearanceButtons()
+        callbacks.onApplyAppearance(draftTheme, draftAppearance, draftAccent, draftMotion)
+    }
+
     fun updateHomeLauncherLabel(label: String?) {
         btnChooseHomeApp.text = if (label.isNullOrBlank()) {
             btnChooseHomeApp.context.getString(R.string.settings_home_app)

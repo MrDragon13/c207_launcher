@@ -207,11 +207,15 @@ internal class MainRuntimeFactory {
         onReleaseUi: () -> Unit,
     ): LifecycleBound = object : LifecycleBound {
         private var running = false
+        private var telemetryStarted = false
         override fun start() {
             if (running) return
             running = true
             iEventServiceBridge.start()
-            telemetryController.start(accSleeping = isAccSleeping())
+            if (!telemetryStarted) {
+                telemetryStarted = true
+                telemetryController.start(accSleeping = isAccSleeping())
+            }
             mcuLogObserver.start()
             eventCenterBridge.start()
             mediaSessionController.start()
@@ -227,8 +231,9 @@ internal class MainRuntimeFactory {
             preferredWifiController.stop()
         }
         override fun release() {
-            if (running) {
+            if (running || telemetryStarted) {
                 telemetryController.stop()
+                telemetryStarted = false
                 mediaAutostartCoordinator.cancel()
                 eventCenterBridge.release()
                 mcuLogObserver.stop()

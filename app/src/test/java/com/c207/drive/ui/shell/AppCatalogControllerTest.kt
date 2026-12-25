@@ -119,5 +119,9 @@ class AppCatalogControllerTest {
 
         // 3rd back returns false (close panel)
         assertEquals(false, controller.handleBackStep())
+
+        // Zone catalog mode closes immediately instead of collapsing to 3x3
+        controller.setExpanded(true)
+        assertEquals(false, controller.handleBackStep(zoneCatalog = true))
     }
 }

@@ -219,30 +219,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (::shellBinder.isInitialized) shellBinder.inputRouter.onTouchEvent(ev)
+        if (::shellBinder.isInitialized && shellBinder.inputRouter.onTouchEvent(ev)) { MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }.also { super.dispatchTouchEvent(it); it.recycle() }; return true }
         return super.dispatchTouchEvent(ev)
     }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
-        if (::shellBinder.isInitialized && shellBinder.inputRouter.onKeyDown(keyCode)) true else super.onKeyDown(keyCode, event)
-
-    override fun onStart() {
-        super.onStart(); started = true
-        runtimeControllers.forEach { it.start() }
-        clockHandler.post(clockTick); platformActions.refreshQuickControlsState()
-        journalStateHolder.start(); vdHostController.restoreCurrentScene(pendingSceneIntentId)
-        mediaAutostartCoordinator.onLauncherReady()
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && started && event.action == KeyEvent.ACTION_UP && !event.isCanceled && ::shellBinder.isInitialized && event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) { shellBinder.openApplicationsOverlay(); return true }
+        return super.dispatchKeyEvent(event)
     }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean = if (::shellBinder.isInitialized && shellBinder.inputRouter.onKeyDown(keyCode)) true else super.onKeyDown(keyCode, event)
+
+    override fun onStart() { super.onStart(); started = true; runtimeControllers.forEach { it.start() }; clockHandler.post(clockTick); platformActions.refreshQuickControlsState(); journalStateHolder.start(); if (initialSceneApplied) vdHostController.restoreCurrentScene(pendingSceneIntentId); mediaAutostartCoordinator.onLauncherReady() }
 
     override fun onResume() { super.onResume(); hideSystemBars(); mediaAutostartCoordinator.onResume(accSleeping) }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() }
     private fun hideSystemBars() { WindowInsetsControllerCompat(window, window.decorView).apply { systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()) } }
 
-    override fun onStop() {
-        started = false; clockHandler.removeCallbacks(clockTick)
-        journalStateHolder.stop(); vdHostController.stop()
-        runtimeControllers.forEach { it.stop() }; super.onStop()
-    }
+    override fun onStop() { started = false; clockHandler.removeCallbacks(clockTick); journalStateHolder.stop(); vdHostController.stop(); runtimeControllers.forEach { it.stop() }; super.onStop() }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleSceneIntent(intent) }
     override fun onDestroy() { clockHandler.removeCallbacks(clockTick); runtimeControllers.forEach { it.release() }; super.onDestroy() }

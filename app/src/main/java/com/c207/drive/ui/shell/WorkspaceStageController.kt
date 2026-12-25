@@ -284,6 +284,7 @@ class WorkspaceStageController(
 
     fun applyMediaTheme(modern: Boolean, accentColor: Int) {
         activeAccentColor = accentColor
+        pbZone3ClimFan.progressTintList = ColorStateList.valueOf(accentColor)
         grandTouringMedia.applyTheme(modern, accentColor)
         renderedMedia?.let { st ->
             updateReactionButton(btnLike, st.likeSelected, "Нравится", "Уже нравится")

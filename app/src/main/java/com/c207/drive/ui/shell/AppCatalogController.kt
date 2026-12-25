@@ -22,6 +22,7 @@ import com.c207.drive.catalog.AppCategory
 import com.c207.drive.catalog.AppDrawerCatalog
 import com.c207.drive.catalog.AppSort
 import com.c207.drive.catalog.CuratedAppEntry
+import com.c207.drive.catalog.RawAppInfo
 import com.c207.drive.ui.theme.CockpitThemeEngine
 
 /**
@@ -217,7 +218,7 @@ class AppCatalogController(
      * Exact port of `8b17617` `handleCockpitBack` inside the catalog:
      * 1st Back closes search -> 2nd Back returns from expanded 4-col grid to compact 3x3 -> 3rd closes panel.
      */
-    fun handleBackStep(): Boolean {
+    fun handleBackStep(zoneCatalog: Boolean = false): Boolean {
         if (etStartSearch.visibility == View.VISIBLE || searchQuery.isNotEmpty()) {
             searchQuery = ""
             etStartSearch.setText("")
@@ -226,7 +227,7 @@ class AppCatalogController(
             render()
             return true
         }
-        if (expanded) {
+        if (expanded && !zoneCatalog) {
             expanded = false
             callbacks.onCatalogModeChanged(false)
             render()
@@ -253,22 +254,21 @@ class AppCatalogController(
         val pinned = pinnedProvider()
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val activities = runCatching { pm.queryIntentActivities(intent, PackageManager.MATCH_ALL) }.getOrDefault(emptyList())
-        allItems = activities
-            .mapNotNull { ri ->
-                val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-                val act = ri.activityInfo?.name.orEmpty()
-                if (pkg == context.packageName) return@mapNotNull null
-                val rawLabel = runCatching { ri.loadLabel(pm)?.toString() }.getOrNull().orEmpty().ifBlank { pkg }
-                val label = AppDrawerCatalog.displayLabel(pkg, rawLabel)
-                val icon = runCatching { ri.loadIcon(pm) }.getOrNull()
-                Item(
-                    entry = CuratedAppEntry(pkg, act, label, AppCategory.ALL),
-                    shortLabel = AppDrawerCatalog.shortLabel(pkg, label),
-                    icon = icon,
-                    pinned = pkg in pinned
-                )
-            }
-            .distinctBy { it.entry.packageName }
+        val raw = activities.mapNotNull { ri ->
+            val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+            val act = ri.activityInfo?.name.orEmpty()
+            val rawLabel = runCatching { ri.loadLabel(pm)?.toString() }.getOrNull().orEmpty().ifBlank { pkg }
+            RawAppInfo(pkg, act, rawLabel)
+        }
+        allItems = AppDrawerCatalog.curate(raw, showSystemApps = true).map { entry ->
+            val icon = runCatching { pm.getApplicationIcon(entry.packageName) }.getOrNull()
+            Item(
+                entry = entry,
+                shortLabel = AppDrawerCatalog.shortLabel(entry.packageName, entry.displayLabel),
+                icon = icon,
+                pinned = entry.packageName in pinned
+            )
+        }
         render()
     }
 

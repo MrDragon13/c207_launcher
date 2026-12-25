@@ -57,6 +57,12 @@ class VehicleCenterController(
         btnOpenBoardJournal.setOnClickListener { callbacks.onCloseVehicleCenter(); callbacks.onOpenBoardJournal() }
     }
 
+    fun applyAccentAndMotion(accentColor: Int, motionMode: com.c207.drive.shell.v3.MotionMode) {
+        pbClimateFan.progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
+        sportCockpitGauge.motionMode = motionMode
+        carTelemetryOverlay.motionMode = motionMode
+    }
+
     fun render(status: VehicleStatus, settings: DriveSettings, nowMs: Long = SystemClock.elapsedRealtime()) {
         val outside = status.outsideTempC?.let { "%.1f°C".format(it) } ?: "—"
         tvOutsideUnderTitle.text = "За бортом $outside"

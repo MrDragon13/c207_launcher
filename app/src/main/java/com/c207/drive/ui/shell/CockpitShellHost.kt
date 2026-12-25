@@ -99,6 +99,8 @@ class CockpitShellHost(
     )
     private var bootVeil: View? = null
     private var bootVeilDismissed = false
+    private var bootSafetyRunnable: Runnable? = null
+    private var bootSettleRunnable: Runnable? = null
 
     val themeEngine = CockpitThemeEngine(root)
     val motion = MotionChoreographer()
@@ -137,7 +139,8 @@ class CockpitShellHost(
         dockMediaInfo.setOnClickListener { callbacks.onMediaOpen() }
         dockStatusCapsule.setOnClickListener { callbacks.onStatusCapsuleClick() }
         dockIdleClockBar.setOnClickListener { callbacks.onClockToggleSpeed() }
-        tvDockClock.setOnClickListener { callbacks.onClockToggleSpeed() }
+        tvDockClock.isClickable = false
+        tvDockClock.isFocusable = false
         var clockShadeTriggered = false
         val clockDetector = android.view.GestureDetector(
             activity,
@@ -251,13 +254,17 @@ class CockpitShellHost(
         )
         bootVeil = veil
         // Safety fallback so a stalled coroutine can never strand the splash forever.
-        veil.postDelayed({ dismissBootVeil(MotionMode.REDUCED) }, 2500L)
+        val safety = Runnable { dismissBootVeil(MotionMode.REDUCED) }
+        bootSafetyRunnable = safety
+        veil.postDelayed(safety, 2500L)
     }
 
     fun dismissBootVeil(mode: MotionMode = activeMotionMode) {
         if (bootVeilDismissed) return
         bootVeilDismissed = true
         val veil = bootVeil ?: return
+        bootSafetyRunnable?.let(veil::removeCallbacks)
+        bootSafetyRunnable = null
         bootVeil = null
         val fadeMs = when (mode) {
             MotionMode.FULL -> 280L
@@ -266,7 +273,8 @@ class CockpitShellHost(
         }
         val settleMs = if (fadeMs > 0L) 650L else 0L
         val parent = veil.parent as? ViewGroup
-        veil.postDelayed({
+        val settle = Runnable {
+            bootSettleRunnable = null
             if (fadeMs <= 0L) {
                 veil.visibility = View.GONE
                 parent?.removeView(veil)
@@ -276,7 +284,20 @@ class CockpitShellHost(
                     parent?.removeView(veil)
                 }.start()
             }
-        }, settleMs)
+        }
+        bootSettleRunnable = settle
+        veil.postDelayed(settle, settleMs)
+    }
+
+    fun release() {
+        bootVeil?.let { v ->
+            bootSafetyRunnable?.let(v::removeCallbacks)
+            bootSettleRunnable?.let(v::removeCallbacks)
+            v.animate().cancel()
+        }
+        bootSafetyRunnable = null
+        bootSettleRunnable = null
+        bootVeil = null
     }
 
     private fun moveDockToTop() {
@@ -411,13 +432,6 @@ class CockpitShellHost(
         tvContextSubtitle.text = subtitle
         dockStatusChevron.visibility = if (showChevron) View.VISIBLE else View.GONE
         dotColor?.let { viewContextDot.background?.setTint(it) }
-    }
-
-    fun updateNetworkBadge(visible: Boolean, iconRes: Int, label: String, alpha: Float = 1f) {
-        dockSystemShade.visibility = if (visible) View.VISIBLE else View.GONE
-        dockSystemShadeIcon.setImageResource(iconRes)
-        dockSystemShadeLabel.text = label
-        dockSystemShade.alpha = alpha
     }
 
     fun updateSceneIcon(profile: WorkspaceProfile, color: Int = activeAccentColor) {

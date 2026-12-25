@@ -2,9 +2,9 @@
 
 - **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
 - **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
-- **Signed APK SHA-256:** `7BA4AC7F9DB8DC27678A39B7D72C1586CAB6BEC34B50ACB6ECE599754F5B1F0D`
+- **Signed APK SHA-256:** `2019E0A20BAB7A941797F6371E37C7B4A8FE3E357971EF1FD17F2A00A938D5E7`
 - **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
-- **Architecture:** `MainActivity.kt` = **277 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
+- **Architecture:** `MainActivity.kt` = **269 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
 - **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 209 files)
 - **Unit tests:** `:app:testDebugUnitTest --offline` — **BUILD SUCCESSFUL** (incl. new tests for reaction button tint/alpha, double-tap & horizontal swipe artwork gestures, per-zone 3-finger swipe hit-test, 2-finger swipe map gesture + overlay block, catalog step-back, `dockSystemShade` staying `GONE`)
 - **Crash check:** `AndroidRuntime errors: 0`
@@ -52,3 +52,14 @@
 - `ShellOverlayWindowHost` (`TYPE_NAVIGATION_BAR_PANEL` window above system status bar).
 - Hardware CAN / `IEventService` / OEM 360° camera / COMAND / ACC sleep / rotary knob / BT call audio / GPS.
 - WireGuard VPN & real-car audio ducking.
+
+## Post-Audit Fixes Verified (`18_studio_dropdown_real.png`, `01_home_audit_clean.png`, `01_home_audit_speed.png`)
+
+- `MainActivity.dispatchTouchEvent`: sends `ACTION_CANCEL` to children and returns `true` when `inputRouter.onTouchEvent(ev)` consumes a 2/3-finger or shade swipe gesture.
+- `MainActivity.dispatchKeyEvent`: hardware `KEYCODE_BACK` long-press opens App Catalog.
+- `MainActivity.onStart`: guards `restoreCurrentScene` behind `if (initialSceneApplied)` to avoid racing DataStore initial settings.
+- `MainRuntimeFactory`: tracks `telemetryStarted` so `onStart()` never re-registers GPS redundantly while `stop()` resets `running = false`.
+- `AppCatalogController`: uses `AppDrawerCatalog.curate(...)` instead of hardcoded `AppCategory.ALL` + `handleBackStep(zoneCatalog)` closes immediately in zone-assign mode.
+- `CockpitShellBinder`: calls `vd.setFocusedZone(activeZoneId)` on touch/close/launch/profile-apply, clears `temporaryMusicSceneId` on scene switch, clears `STATUS_CAPSULE` on successful launch, binds Studio draft on every open, applies `zoneFrameOverlay.useModernTrim`, `motionMode`, and climate progress bar tints, and removes write-only `lastMediaState`.
+- `CockpitShellHost`: cancels `bootVeil` runnables on dismiss/release, removes dead `updateNetworkBadge()`, keeps `dockSystemShade` intentionally `GONE`, and makes `tvDockClock` non-clickable so swipe-down shade works from the clock digits too.
+- `QuickControlsAndSettingsController`: adds `revertUnsavedAppearance()` on Settings dismiss without Apply.
