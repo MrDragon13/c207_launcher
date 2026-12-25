@@ -27,7 +27,11 @@ import com.c207.drive.windowing.ZoneFrameOverlay
 import com.c207.drive.windowing.ZoneTransitionVeilOverlay
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.lifecycleScope
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
