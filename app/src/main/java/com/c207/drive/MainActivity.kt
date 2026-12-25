@@ -141,7 +141,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun initRuntime() {
         val factory = MainRuntimeFactory()
-        iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter)
+        iEventServiceBridge = IEventServiceBridge(this, sysVarAdapter) { connected ->
+            if (connected) lifecycleScope.launch(Dispatchers.IO) { iEventServiceBridge.readGearType()?.let { g -> runOnUiThread { telemetryController.updateCanState(CanReading.Gear(g)) } } }
+            runOnUiThread { if (::shellBinder.isInitialized) shellBinder.onServiceConnectionChanged() }
+        }
         oemGate = OemActionGate(this)
         accSleeping = oemGate.accSleeping() == true
         preferredWifiController = factory.createPreferredWifiController(this) { status ->
@@ -224,6 +227,7 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean = if (::shellBinder.isInitialized && shellBinder.inputRouter.onKeyDown(keyCode, event?.repeatCount ?: 0)) true else super.onKeyDown(keyCode, event)
     override fun onStart() { super.onStart(); started = true; runtimeControllers.forEach { it.start() }; clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick); platformActions.refreshQuickControlsState(); journalStateHolder.start(); if (initialSceneApplied) vdHostController.restoreCurrentScene(pendingSceneIntentId); mediaAutostartCoordinator.onLauncherReady() }
     override fun onResume() { super.onResume(); hideSystemBars(); mediaAutostartCoordinator.onResume(accSleeping) }
+    override fun onPause() { if (::shellBinder.isInitialized) shellBinder.stopBlinker(); super.onPause() }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() }
     private fun hideSystemBars() { WindowInsetsControllerCompat(window, window.decorView).apply { systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()) } }
     override fun onStop() { started = false; clockHandler.removeCallbacks(clockTick); if (::platformActions.isInitialized) platformActions.restoreNightDriveBrightness(); journalStateHolder.stop(); vdHostController.stop(); runtimeControllers.forEach { it.stop() }; super.onStop() }

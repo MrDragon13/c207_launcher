@@ -2,11 +2,11 @@
 
 - **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
 - **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
-- **Signed APK SHA-256:** `4C79779AFC1D034443DA2DC4F538D84C76DD6AC6EFFC30901B471442201578BE`
+- **Signed APK SHA-256:** `0EF58AE016A0C737F5B8F93DA08CCF4122795D926A083E66F2AD6B726FB1535F`
 - **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
-- **Architecture:** `MainActivity.kt` = **243 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
+- **Architecture:** `MainActivity.kt` = **247 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
 - **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 210 files)
-- **Unit tests:** `:app:testDebugUnitTest --offline` — **474/474 passed** (incl. `ActivityMediaAndPriorityHelperTest`, `MEDIA_PLAY`/`PAUSE` + repeat guard, VD DPI `240 ↔ 300`)
+- **Unit tests:** `:app:testDebugUnitTest --offline` — **486/486 passed** (incl. restored `VehicleStatusChipsTest` & `InstrumentMotionTest`, `ActivityMediaAndPriorityHelperTest`, `MEDIA_PLAY`/`PAUSE` + repeat guard, VD DPI `240 ↔ 300`)
 - **Crash check:** `AndroidRuntime errors: 0`
 
 ## Verified Live Fixes & 1:1 Parity Items (`emulator-5554`)
@@ -79,4 +79,10 @@ Fixed & verified (`474/474` unit tests, live `DEBUG` intent `/state` envelope `{
 - **#10** Respects `startupMode = DRIVING_7030` on cold start.
 - **#12/#14/#18/#19/#20/#21** `clockTick` dedupe, fuel `% ↔ L` tap toggle, Night Drive SysVar save/dim/restore (`onStop`/`onDestroy`), `thirdPartyMediaBroadcast`, Preferred Wi-Fi branch (`connected` → settings), VD DPI `240 ↔ 300`.
 
-Still tracked for follow-up / live HU verification: `#11` (generation-tagged `activities`/`rollbackActivities`), `#13` (standalone blinker timer), `#15` (`readGearType` snapshot-on-connect), `#16` (removing unused Compose/CockpitStore stacks), `#17` (`hideStatusBar` HU check), `#19` (scene-change autostart hysteresis), `#22` (restoring deleted `VehicleStatusChipsTest`/`InstrumentMotionTest`).
+- **#13** Standalone `blinkerTickRunnable` + `blinkerAnimator.stop()` in `VehicleCenterController`, stopped in `onPause()`, `onCloseVehicleCenter()`, and `dismissShellOverlays()`.
+- **#15** `IEventServiceBridge.onConnectionChanged` wired in `MainActivity.kt`: reads `readGearType()` snapshot on connect (`CanReading.Gear(g)`) and notifies `shellBinder.onServiceConnectionChanged()`.
+- **#22** Restored `VehicleStatusChipsTest.kt` and `InstrumentMotionTest.kt` verbatim from `8b17617` (+12 tests, total `486/486`).
+- **Night Drive race fix** (`docs/REVIEW_BUGS_CURRENT_VS_MAIN_2.md`): `useExternalNightDim = true` passed from `CockpitShellBinder` to `QuickControlsAndSettingsController` to eliminate dual brightness writes with `PlatformActionsController.applyNightDriveDim()`.
+- **Classic Zone 3 text views** (`WorkspaceStageController`): populated `tvZone3Gear`, `tvZone3Speed`, `tvZone3Rpm`, `tvZone3Temps`, `tvZone3Power` and section headers via `TemperatureStripFormatter` & `RangeFormatter`.
+
+Still tracked for follow-up / live HU verification: `#11` (generation-tagged `activities`/`rollbackActivities` + `reconcileSceneGeometry`), `#16` (removing unused Compose/`CockpitStore`/`CommandRouter`/`ShellOverlayWindowHost` stacks), `#17` (`hideStatusBar` HU check), `#19` (scene-change `MediaAutostartCoordinator` hysteresis).

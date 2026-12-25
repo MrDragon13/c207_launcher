@@ -318,7 +318,10 @@ internal class CockpitShellBinder(
         )
 
         vehicleCenterController = VehicleCenterController(shellHost.root, object : VehicleCenterController.Callbacks {
-            override fun onCloseVehicleCenter() { shellHost.dismissOverlays() }
+            override fun onCloseVehicleCenter() {
+                vehicleCenterController.stopBlinker()
+                shellHost.dismissOverlays()
+            }
             override fun onOpenBoardJournal() {
                 journalHost.show(BoardJournalOverlay.Tab.OVERVIEW)
             }
@@ -395,7 +398,8 @@ internal class CockpitShellBinder(
                     }
                 }
             },
-            isDebuggable = isDebuggable
+            isDebuggable = isDebuggable,
+            useExternalNightDim = true
         )
 
         inputRouter = CockpitInputRouter(object : CockpitInputRouter.Callbacks {
@@ -480,10 +484,21 @@ internal class CockpitShellBinder(
     }
 
     private fun dismissShellOverlays() {
+        vehicleCenterController.stopBlinker()
         if (shellHost.activeOverlay === quickAndSettings.settingsV3Panel) {
             quickAndSettings.revertUnsavedAppearance()
         }
         shellHost.dismissOverlays()
+    }
+
+    fun onServiceConnectionChanged() {
+        if (::quickAndSettings.isInitialized && shellHost.activeOverlay === quickAndSettings.diagnosticsPanel) {
+            refreshDiagnosticsPanel()
+        }
+    }
+
+    fun stopBlinker() {
+        if (::vehicleCenterController.isInitialized) vehicleCenterController.stopBlinker()
     }
 
     fun onZoneTouched(zoneId: String) {

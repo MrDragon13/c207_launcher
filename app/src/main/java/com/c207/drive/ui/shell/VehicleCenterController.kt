@@ -50,6 +50,15 @@ class VehicleCenterController(
     private val tvClimateModes: TextView = root.findViewById(R.id.tvClimateModes)
     private val pbClimateFan: ProgressBar = root.findViewById(R.id.pbClimateFan)
     private val blinkerAnimator = BlinkerAnimator()
+    private val blinkerHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastRenderedStatus: VehicleStatus? = null
+    private var lastRenderedSettings: DriveSettings = DriveSettings()
+    private val blinkerTickRunnable = Runnable {
+        val st = lastRenderedStatus ?: return@Runnable
+        if (vehicleCenterPanel.visibility == View.VISIBLE) {
+            render(st, lastRenderedSettings, SystemClock.elapsedRealtime())
+        }
+    }
     private var lastChipSignature: String = ""
 
     init {
@@ -63,7 +72,17 @@ class VehicleCenterController(
         carTelemetryOverlay.motionMode = motionMode
     }
 
+    fun stopBlinker() {
+        blinkerHandler.removeCallbacks(blinkerTickRunnable)
+        val frame = blinkerAnimator.stop()
+        lastRenderedStatus?.let { st ->
+            carTelemetryOverlay.update(st.copy(leftTurn = frame.visualLeft, rightTurn = frame.visualRight))
+        }
+    }
+
     fun render(status: VehicleStatus, settings: DriveSettings, nowMs: Long = SystemClock.elapsedRealtime()) {
+        lastRenderedStatus = status
+        lastRenderedSettings = settings
         val outside = status.outsideTempC?.let { "%.1f°C".format(it) } ?: "—"
         tvOutsideUnderTitle.text = "За бортом $outside"
         tvOutsideUnderTitle.alpha = if (status.outsideMuted) 0.55f else 1f
@@ -93,6 +112,11 @@ class VehicleCenterController(
         val effectiveStatus = if (blinkFrame.nextToggleInMs != null) {
             status.copy(leftTurn = blinkFrame.visualLeft, rightTurn = blinkFrame.visualRight)
         } else status
+        blinkerHandler.removeCallbacks(blinkerTickRunnable)
+        val nextMs = blinkFrame.nextToggleInMs
+        if (nextMs != null && vehicleCenterPanel.visibility == View.VISIBLE) {
+            blinkerHandler.postDelayed(blinkerTickRunnable, nextMs)
+        }
 
         sportCockpitGauge.updateMetrics(
             speed = effectiveStatus.speed,

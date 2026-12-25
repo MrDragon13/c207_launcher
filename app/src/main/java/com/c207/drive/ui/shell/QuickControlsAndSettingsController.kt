@@ -37,6 +37,7 @@ class QuickControlsAndSettingsController(
     private val onSettingsMutated: (DriveSettings) -> Unit,
     private val callbacks: Callbacks,
     private val isDebuggable: Boolean = false,
+    private val useExternalNightDim: Boolean = false,
 ) {
     interface Callbacks {
         fun onBrightnessChanged(percent: Int)
@@ -278,7 +279,7 @@ class QuickControlsAndSettingsController(
                 ?.setInterpolator(curve)?.start()
         }
         hint?.animate()?.alpha(0f)?.setStartDelay(2800L)?.setDuration(hintFadeMs)?.start()
-        callbacks.onBrightnessChanged(10)
+        if (!useExternalNightDim) callbacks.onBrightnessChanged(10)
         callbacks.onNightDriveChanged(true)
     }
 
@@ -315,7 +316,7 @@ class QuickControlsAndSettingsController(
         (nightDriveOverlay as? android.view.ViewGroup)?.getChildAt(0)?.alpha = 1f
         val restore = savedBrightnessBeforeNightDrive ?: lastSyncedBrightness
         savedBrightnessBeforeNightDrive = null
-        callbacks.onBrightnessChanged(restore.coerceIn(10, 100))
+        if (!useExternalNightDim) callbacks.onBrightnessChanged(restore.coerceIn(10, 100))
         callbacks.onNightDriveChanged(false)
     }
 

@@ -92,6 +92,11 @@ class WorkspaceStageController(
     val vehicleZoneCard: View = root.findViewById(R.id.vehicleZoneCard)
     val miniCockpitWidget: MiniCockpitWidgetView = root.findViewById(R.id.miniCockpitWidget)
     private val tvZone3EmptyStatus: TextView = root.findViewById(R.id.tvZone3EmptyStatus)
+    private val tvZone3Gear: TextView? = root.findViewById(R.id.tvZone3Gear)
+    private val tvZone3Speed: TextView? = root.findViewById(R.id.tvZone3Speed)
+    private val tvZone3Rpm: TextView? = root.findViewById(R.id.tvZone3Rpm)
+    private val tvZone3Temps: TextView? = root.findViewById(R.id.tvZone3Temps)
+    private val tvZone3Power: TextView? = root.findViewById(R.id.tvZone3Power)
     private val zone3ClimateContainer: View = root.findViewById(R.id.zone3ClimateContainer)
     private val tvZone3ClimL: TextView = root.findViewById(R.id.tvZone3ClimL)
     private val tvZone3ClimR: TextView = root.findViewById(R.id.tvZone3ClimR)
@@ -526,6 +531,38 @@ class WorkspaceStageController(
         tvZone3EmptyStatus.visibility = if (hasAny) View.GONE else View.VISIBLE
         val fuelLiters = status.fuelLiters
         val fuelPct = status.fuelPercent ?: fuelLiters?.let { VehicleSignalSemantics.fuelPercentFromLiters(it) }
+        tvZone3Gear?.text = status.gearLabel ?: "—"
+        tvZone3Speed?.text = status.speed?.toString() ?: "—"
+        tvZone3Rpm?.text = status.rpm?.toString() ?: "—"
+        val temps = com.c207.drive.ui.TemperatureStripFormatter.values(
+            status.coolantTempC, status.oilTempC, status.outsideTempC
+        )
+        tvZone3Temps?.apply {
+            text = temps.joinToString("  /  ")
+            alpha = if (status.outsideMuted && status.coolantTempC == null && status.oilTempC == null) 0.55f else 1f
+            ((parent as? android.widget.LinearLayout)?.getChildAt(0) as? TextView)?.text =
+                com.c207.drive.ui.TemperatureStripFormatter.header(
+                    status.coolantTempC, status.oilTempC, status.outsideTempC
+                )
+        }
+        val fuelText = if (settings.showFuelLiters) {
+            fuelLiters?.let { "${it} л" } ?: fuelPct?.let { "$it%" }
+        } else {
+            fuelPct?.let { "$it%" } ?: fuelLiters?.let { "${it} л" }
+        }
+        val power = listOfNotNull(
+            status.batteryVoltage?.let { "%.1f В".format(it) },
+            fuelText,
+            status.rangeKm?.let { com.c207.drive.ui.RangeFormatter.label(it, status.rangeKmIsEstimate) }
+        )
+        tvZone3Power?.apply {
+            text = power.joinToString("  /  ")
+            ((parent as? android.widget.LinearLayout)?.getChildAt(0) as? TextView)?.text = listOfNotNull(
+                "АКБ".takeIf { status.batteryVoltage != null },
+                (if (settings.showFuelLiters) "БАК (л)" else "БАК").takeIf { fuelPct != null || fuelLiters != null },
+                "ЗАПАС".takeIf { status.rangeKm != null }
+            ).joinToString(" / ")
+        }
         miniCockpitWidget.updateState(
             MiniCockpitWidgetView.State(
                 speedKmh = status.speed,
