@@ -2,7 +2,6 @@ package com.c207.drive.journal.db
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
+@org.robolectric.annotation.Config(sdk = [34], application = android.app.Application::class)
 @RunWith(RobolectricTestRunner::class)
 class BoardJournalRoomMigrationTest {
     @Test
@@ -61,6 +61,58 @@ class BoardJournalRoomMigrationTest {
         } finally {
             room.close()
         }
+    }
+
+    @Test
+    fun productionOpenImportsRealMainFileOnceAndCanRetryAnInterruptedCopy() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val name = LegacyJournal.NAME
+        ctx.deleteDatabase(name)
+        ctx.deleteDatabase(BoardJournalDatabase.DB_NAME)
+        val file = ctx.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.version = 5
+            LEGACY_V5_DDL.forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO trips(id,started_at_ms,distance_km) VALUES(37,1000,3.5)")
+            db.execSQL("INSERT INTO kv_state VALUES('active_trip_id','37')")
+            db.execSQL("INSERT INTO journal_entries(timestamp_ms,category,title) VALUES(1,'trip','C207')")
+            db.execSQL("INSERT INTO trips(id,started_at_ms,distance_km) VALUES(38,2000,NULL)")
+        }
+        val failed = BoardJournalDatabase.open(ctx)
+        try {
+            assertTrue(runCatching { failed.openHelper.writableDatabase }.isFailure)
+            assertTrue(file.exists())
+        } finally {
+            failed.close()
+        }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use {
+            it.execSQL("UPDATE trips SET distance_km=4.5 WHERE id=38")
+        }
+        repeat(2) {
+            val room = BoardJournalDatabase.open(ctx)
+            try {
+                val db = room.openHelper.writableDatabase
+                db.query("SELECT count(*),sum(distance_km) FROM trips").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(2, it.getInt(0))
+                    assertEquals(8.0, it.getDouble(1), 0.0)
+                }
+                db.query("SELECT value FROM kv_state WHERE key='active_trip_id'").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("37", it.getString(0))
+                }
+                db.query("SELECT title FROM journal_entries").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("C207", it.getString(0))
+                }
+            } finally {
+                room.close()
+            }
+        }
+        assertTrue(file.exists())
+        ctx.deleteDatabase(name)
+        ctx.deleteDatabase(BoardJournalDatabase.DB_NAME)
     }
 
     companion object {

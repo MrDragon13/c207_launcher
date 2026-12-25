@@ -37,7 +37,7 @@ class BoardJournalRoomBootstrapTest {
             db.execSQL("CREATE TABLE kv_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         }
 
-        BoardJournalRoomBootstrap.ensureRoomIdentityIfNeeded(ctx, name)
+        LegacyJournal.prepareExisting(ctx, name)
         assertFalse(
             "Missing tables must prevent stamping room_master_table",
             hasRoomMasterTable(ctx, name)
@@ -114,7 +114,7 @@ class BoardJournalRoomBootstrapTest {
             db.execSQL("CREATE TABLE kv_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         }
 
-        BoardJournalRoomBootstrap.ensureRoomIdentityIfNeeded(ctx, name)
+        LegacyJournal.prepareExisting(ctx, name)
         assertFalse(
             "Missing column must prevent stamping room_master_table",
             hasRoomMasterTable(ctx, name)
@@ -123,7 +123,7 @@ class BoardJournalRoomBootstrapTest {
     }
 
     @Test
-    fun completeSchema_stampsRoomIdentityHash() {
+    fun completeSchema_isValidatedByRoomBeforeWritingIdentity() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val name = "bootstrap_complete.db"
         ctx.deleteDatabase(name)
@@ -137,7 +137,11 @@ class BoardJournalRoomBootstrapTest {
             raw.execSQL("DROP TABLE room_master_table")
         }
 
-        BoardJournalRoomBootstrap.ensureRoomIdentityIfNeeded(ctx, name)
+        LegacyJournal.prepareExisting(ctx, name)
+        assertFalse(hasRoomMasterTable(ctx, name))
+        val reopened = BoardJournalDatabase.open(ctx, name)
+        reopened.openHelper.writableDatabase.query("SELECT 1").close()
+        reopened.close()
         assertTrue(hasRoomMasterTable(ctx, name))
         ctx.deleteDatabase(name)
     }
