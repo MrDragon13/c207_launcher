@@ -27,13 +27,15 @@ class CockpitViewModel(
 ) : ViewModel() {
 
     private val selectedPanelState = MutableStateFlow<CockpitPanel?>(null)
+    private val journalTabState = MutableStateFlow("OVERVIEW")
 
     val uiState: StateFlow<CockpitUiState> = combine(
         vehicleStateStore.state,
         settingsRepository.settings,
-        selectedPanelState
-    ) { vehicle, settings, panel ->
-        CockpitReducer.reduce(vehicle, settings, panel)
+        selectedPanelState,
+        journalTabState
+    ) { vehicle, settings, panel, journalTab ->
+        CockpitReducer.reduce(vehicle, settings, panel, journalTab)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -61,11 +63,11 @@ class CockpitViewModel(
             CockpitIntent.QuickActionToggleWifiAdb,
             CockpitIntent.QuickActionConnectPreferredWifi,
             is CockpitIntent.QuickActionSetBrightness,
-            is CockpitIntent.JournalSelectTab,
             CockpitIntent.JournalAddMarker,
             CockpitIntent.JournalResetSmartJourney,
             CockpitIntent.JournalCalibrateTpms,
             CockpitIntent.JournalRequestRefresh -> Unit
+            is CockpitIntent.JournalSelectTab -> journalTabState.value = intent.tab
         }
     }
 }
