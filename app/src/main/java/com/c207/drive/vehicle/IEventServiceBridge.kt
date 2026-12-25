@@ -110,7 +110,7 @@ class IEventServiceBridge(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var running = false
     private var waitMs = 1000L
-    @Volatile private var info = "нет данных"
+    @Volatile private var info = "??? ???????????"
     private val retry = Runnable {
         if (running && !isConnected()) {
             if (bound) runCatching { context.unbindService(connection) }
@@ -369,12 +369,12 @@ class IEventServiceBridge(
     }
 
     fun refreshInfo() {
-        info = "MCU=" + (readMcuVersion() ?: "—") + " · TFT=" + (readTftVersion() ?: "—") +
-            " · gearType=" + (readGearType()?.toString() ?: "—")
+        info = "MCU=" + (readMcuVersion() ?: "?") + " | TFT=" + (readTftVersion() ?: "?") +
+            " | gearType=" + (readGearType()?.toString() ?: "?")
     }
 
     fun summaryStatus(): String =
-        if (isConnected()) "IEventService (Binder, только чтение) подключён: $info" else "IEventService не подключён"
+        if (isConnected()) "IEventService (Binder, ????????): $info" else "IEventService ?? ?????????"
 
     private fun transactString(txCode: Int): String? {
         val svc = binder ?: return null
