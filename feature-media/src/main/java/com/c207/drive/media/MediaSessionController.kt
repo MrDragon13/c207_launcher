@@ -271,7 +271,8 @@ class MediaSessionController(
         // "not selected" wording.
         fun selected(action: PlaybackState.CustomAction?): Boolean {
             val name = action?.name ?: return false
-            return !name.contains("не выбрано", ignoreCase = true)
+            return !name.contains("не выбрано", ignoreCase = true) &&
+                !name.contains("not selected", ignoreCase = true)
         }
 
         onStateChanged(

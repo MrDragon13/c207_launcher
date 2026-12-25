@@ -93,6 +93,12 @@ class CockpitShellHost(
     private val btnCatalogFloatingClose: ImageButton = root.findViewById(R.id.btnCatalogFloatingClose)
     private val btnCatalogSearchToggle: ImageButton = root.findViewById(R.id.btnCatalogSearchToggle)
     private val btnPanelFloatingClose: ImageButton = root.findViewById(R.id.btnPanelFloatingClose)
+    private val dockUnderlay = android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(0xFF111214.toInt(), 0xFF090A0C.toInt())
+    )
+    private var bootVeil: View? = null
+    private var bootVeilDismissed = false
 
     val themeEngine = CockpitThemeEngine(root)
     val motion = MotionChoreographer()
@@ -110,28 +116,167 @@ class CockpitShellHost(
 
     init {
         moveDockToTop()
-        dockBack.setOnClickListener { callbacks.onBack() }
+        dockBack.setOnClickListener { motion.pulseAnchorTap(dockBack, activeMotionMode); callbacks.onBack() }
         dockBack.setOnLongClickListener {
             callbacks.onBackLongPress()
             true
         }
-        dockApps.setOnClickListener { callbacks.onApps() }
-        dockScene.setOnClickListener { callbacks.onScene() }
-        dockComand.setOnClickListener { callbacks.onComand() }
-        dockQuickControls.setOnClickListener { callbacks.onQuickControls() }
-        dockVehicle.setOnClickListener { callbacks.onVehicleCenter() }
-        dockSystemShade.setOnClickListener { callbacks.onSystemShade() }
+        dockApps.setOnClickListener { motion.pulseAnchorTap(dockApps, activeMotionMode); callbacks.onApps() }
+        dockScene.setOnClickListener { motion.pulseAnchorTap(dockScene, activeMotionMode); callbacks.onScene() }
+        dockComand.setOnClickListener { motion.pulseAnchorTap(dockComand, activeMotionMode); callbacks.onComand() }
+        dockQuickControls.setOnClickListener { motion.pulseAnchorTap(dockQuickControls, activeMotionMode); callbacks.onQuickControls() }
+        dockVehicle.setOnClickListener { motion.pulseAnchorTap(dockVehicle, activeMotionMode); callbacks.onVehicleCenter() }
+        dockSystemShade.setOnClickListener { motion.pulseAnchorTap(dockSystemShade, activeMotionMode); callbacks.onSystemShade() }
         overlayScrim.setOnClickListener { callbacks.onScrimDismiss() }
         btnPanelFloatingClose.setOnClickListener { callbacks.onScrimDismiss() }
-        btnCatalogFloatingClose.setOnClickListener { callbacks.onScrimDismiss() }
+        btnCatalogFloatingClose.setOnClickListener { callbacks.onBack() }
         btnCatalogSearchToggle.setOnClickListener { callbacks.onCatalogSearchToggle() }
         btnDockPrev.setOnClickListener { callbacks.onMediaPrev() }
         btnDockPlayPause.setOnClickListener { callbacks.onMediaPlayPause() }
         btnDockNext.setOnClickListener { callbacks.onMediaNext() }
         dockMediaInfo.setOnClickListener { callbacks.onMediaOpen() }
         dockStatusCapsule.setOnClickListener { callbacks.onStatusCapsuleClick() }
+        dockIdleClockBar.setOnClickListener { callbacks.onClockToggleSpeed() }
         tvDockClock.setOnClickListener { callbacks.onClockToggleSpeed() }
+        var clockShadeTriggered = false
+        val clockDetector = android.view.GestureDetector(
+            activity,
+            object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: android.view.MotionEvent): Boolean {
+                    clockShadeTriggered = false
+                    return true
+                }
+                override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                    if (clockShadeTriggered) return false
+                    callbacks.onClockToggleSpeed()
+                    return true
+                }
+                override fun onScroll(
+                    e1: android.view.MotionEvent?,
+                    e2: android.view.MotionEvent,
+                    dx: Float,
+                    dy: Float
+                ): Boolean {
+                    val totalY = if (e1 != null) e2.y - e1.y else 0f
+                    val totalX = if (e1 != null) e2.x - e1.x else 0f
+                    if (!clockShadeTriggered && totalY > 30f && kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.15f) {
+                        clockShadeTriggered = true
+                        callbacks.onSystemShade()
+                        return true
+                    }
+                    return false
+                }
+                override fun onFling(
+                    e1: android.view.MotionEvent?,
+                    e2: android.view.MotionEvent,
+                    vx: Float,
+                    vy: Float
+                ): Boolean {
+                    val totalY = if (e1 != null) e2.y - e1.y else 0f
+                    val totalX = if (e1 != null) e2.x - e1.x else 0f
+                    if (!clockShadeTriggered && totalY > 24f && kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.15f) {
+                        clockShadeTriggered = true
+                        callbacks.onSystemShade()
+                        return true
+                    }
+                    return false
+                }
+            }
+        )
+        dockIdleClockBar.setOnTouchListener { _, ev -> clockDetector.onTouchEvent(ev) }
+        motion.attachTactilePress(
+            views = listOf(dockBack, dockApps, dockScene, dockComand, dockQuickControls, dockVehicle, dockSystemShade, btnDockPrev, btnDockPlayPause, btnDockNext),
+            modeProvider = { activeMotionMode }
+        )
+        listOf(
+            R.id.startMenuPanel to true,
+            R.id.scenePickerPanel to false,
+            R.id.settingsV3Panel to false,
+            R.id.diagnosticsPanel to false
+        ).forEach { (id, isCatalog) ->
+            root.findViewById<View>(id)?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (activeOverlay === v && v.visibility == View.VISIBLE) {
+                    val floating = if (isCatalog) catalogFloatingControls else btnPanelFloatingClose
+                    positionFloatingNextTo(floating, v, fromLeft = false)
+                }
+            }
+        }
+        root.findViewById<View>(R.id.quickControlsPanel)?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (activeOverlay === v && v.visibility == View.VISIBLE) {
+                positionFloatingNextTo(btnPanelFloatingClose, v, fromLeft = true)
+            }
+        }
         setContextSlot(ContextSlotMode.CLOCK)
+        installCenterClockAlignment()
+        installBootVeil(activity)
+    }
+
+    /**
+     * Keeps `dockContextSlot` (clock / speed / media pill / status capsule) locked
+     * to the exact horizontal center of `shellDock` (`x = width / 2`), matching the
+     * symmetric champagne silk arc even when left/right button labels have different widths.
+     */
+    private fun installCenterClockAlignment() {
+        val slot = root.findViewById<View>(R.id.dockContextSlot) ?: return
+        val row = slot.parent as? View ?: return
+        val align = {
+            if (row.width > 0 && slot.width > 0) {
+                val targetTx = (row.width / 2f) - (slot.left + slot.width / 2f)
+                if (kotlin.math.abs(slot.translationX - targetTx) > 0.5f) {
+                    slot.translationX = targetTx
+                }
+            }
+        }
+        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> align() }
+        slot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> align() }
+    }
+
+    /**
+     * Reuses `activity_boot_home.xml` seamlessly on top of the root shell so
+     * Frame 1 never exposes raw XML before DataStore emits theme & active scene.
+     */
+    private fun installBootVeil(activity: Activity) {
+        val rootFrame = root as? FrameLayout ?: return
+        val veil = LayoutInflater.from(activity).inflate(R.layout.activity_boot_home, rootFrame, false).apply {
+            isClickable = true
+            isFocusable = true
+            elevation = 64f
+        }
+        rootFrame.addView(
+            veil,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        bootVeil = veil
+        // Safety fallback so a stalled coroutine can never strand the splash forever.
+        veil.postDelayed({ dismissBootVeil(MotionMode.REDUCED) }, 2500L)
+    }
+
+    fun dismissBootVeil(mode: MotionMode = activeMotionMode) {
+        if (bootVeilDismissed) return
+        bootVeilDismissed = true
+        val veil = bootVeil ?: return
+        bootVeil = null
+        val fadeMs = when (mode) {
+            MotionMode.FULL -> 280L
+            MotionMode.REDUCED -> 140L
+            MotionMode.OFF -> 0L
+        }
+        val settleMs = if (fadeMs > 0L) 650L else 0L
+        val parent = veil.parent as? ViewGroup
+        veil.postDelayed({
+            if (fadeMs <= 0L) {
+                veil.visibility = View.GONE
+                parent?.removeView(veil)
+            } else {
+                veil.animate().alpha(0f).setDuration(fadeMs).withEndAction {
+                    veil.visibility = View.GONE
+                    parent?.removeView(veil)
+                }.start()
+            }
+        }, settleMs)
     }
 
     private fun moveDockToTop() {
@@ -146,6 +291,23 @@ class CockpitShellHost(
                 parent.addView(divider, 1)
             }
         }
+        applyDockAlignment(lastIsModern)
+    }
+
+    private fun applyDockAlignment(modern: Boolean) {
+        val lp = shellDock.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val hInset = if (modern) 14 else 0
+        val tInset = if (modern) 14 else 0
+        val targetH = if (modern) 98 else 112
+        if (lp.leftMargin != hInset || lp.rightMargin != hInset || lp.topMargin != tInset || lp.height != targetH) {
+            lp.setMargins(hInset, tInset, hInset, 0)
+            lp.height = targetH
+            shellDock.layoutParams = lp
+        }
+        val parent = shellDock.parent as? View ?: return
+        if (modern) {
+            parent.background = dockUnderlay
+        }
     }
 
     fun applyTheme(
@@ -158,6 +320,7 @@ class CockpitShellHost(
         lastIsModern = theme == CockpitTheme.MODERN
         motion.modernTheme = lastIsModern
         activeAccentColor = themeEngine.apply(theme, appearance, accent)
+        applyDockAlignment(lastIsModern)
         selectionIndicator.configure(lastIsModern, activeAccentColor, motionMode)
         return activeAccentColor
     }
@@ -169,9 +332,37 @@ class CockpitShellHost(
         dockStatusCapsule.visibility = if (mode == ContextSlotMode.STATUS_CAPSULE) View.VISIBLE else View.INVISIBLE
     }
 
-    fun updateClock(text: String) {
-        tvDockClock.text = text
+    fun updateClock(text: String, stale: Boolean = false) {
+        if (tvDockClock.text != text) tvDockClock.text = text
+        tvDockClock.alpha = if (stale) 0.55f else 1f
     }
+
+    private var renderedNetworkLabel: Int = 0
+
+    fun updateNetworkBadgeFromContext(context: android.content.Context) {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val (icon, label) = when {
+            caps == null -> R.drawable.ic_dock_network to R.string.network_offline
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ->
+                R.drawable.ic_dock_wifi to R.string.network_wifi
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                R.drawable.ic_dock_cellular to R.string.network_cellular
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ->
+                R.drawable.ic_dock_network to R.string.network_ethernet
+            else -> R.drawable.ic_dock_network to R.string.network_generic
+        }
+        if (renderedNetworkLabel == label) return
+        renderedNetworkLabel = label
+        dockSystemShadeIcon.setImageResource(icon)
+        dockSystemShadeIcon.imageAlpha = if (caps == null) 128 else 255
+        dockSystemShadeLabel.setText(label)
+        dockSystemShade.contentDescription = context.getString(R.string.open_system_shade_with_network, context.getString(label))
+    }
+
+    private var lastDockPlaying: Boolean? = null
+    private var lastDockCover: Bitmap? = null
+    private var lastDockPackage: String? = null
 
     fun updateMediaPill(
         title: String,
@@ -179,15 +370,39 @@ class CockpitShellHost(
         isPlaying: Boolean,
         cover: Bitmap? = null,
         showDivider: Boolean = false,
+        activePackage: String? = null,
     ) {
+        val prevCover = lastDockCover
+        val prevPlaying = lastDockPlaying
+        val prevPkg = lastDockPackage
+        lastDockPackage = activePackage
         tvDockTrack.text = title
         tvDockArtist.text = artist
-        btnDockPlayPause.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-        dockMediaDivider.visibility = if (showDivider) View.VISIBLE else View.GONE
-        if (cover != null) {
-            ivDockCover.setImageBitmap(cover)
-        } else {
-            ivDockCover.setImageResource(R.drawable.ic_music_note)
+        dockMediaDivider.visibility = if (showDivider && lastIsModern) View.VISIBLE else View.GONE
+
+        if (prevPlaying != isPlaying) {
+            lastDockPlaying = isPlaying
+            val iconRes = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+            val flipMode = if (prevPlaying == null) MotionMode.OFF else activeMotionMode
+            motion.flipIcon(btnDockPlayPause, ContextCompat.getDrawable(btnDockPlayPause.context, iconRes), flipMode)
+            btnDockPlayPause.contentDescription = if (isPlaying) "Пауза" else "Воспроизвести"
+        }
+
+        // Hold old dock cover while metadata arrives without artwork for the same player.
+        val artworkPending = prevCover != null && cover == null &&
+            activePackage != null && activePackage == prevPkg
+        if (!artworkPending && (prevCover !== cover || (prevCover == null && cover == null && prevPlaying == null))) {
+            val oldDockCover = motion.artworkTarget(ivDockCover)
+            lastDockCover = cover
+            if (cover != null) {
+                ivDockCover.setImageBitmap(cover)
+            } else {
+                ivDockCover.setImageResource(R.drawable.ic_music_note)
+            }
+            val dockMode = if (currentContextSlot == ContextSlotMode.MEDIA_PILL && prevCover != null && cover != null) {
+                activeMotionMode
+            } else MotionMode.OFF
+            motion.transitionArtwork(ivDockCover, oldDockCover, dockMode, move = false)
         }
     }
 
@@ -234,6 +449,7 @@ class CockpitShellHost(
         selectedDockAnchor: View? = null,
         floatingCloseFromLeft: Boolean? = null,
         showCatalogControls: Boolean = false,
+        showCatalogSearch: Boolean = showCatalogControls,
     ) {
         val previous = activeOverlay
         if (previous != null && previous !== panel) {
@@ -246,7 +462,7 @@ class CockpitShellHost(
         panel.alpha = 1f
         panel.bringToFront()
         setSelectedDockButton(selectedDockAnchor)
-        updateFloatingControls(panel, floatingCloseFromLeft, showCatalogControls)
+        updateFloatingControls(panel, floatingCloseFromLeft, showCatalogControls, showCatalogSearch)
         if (activeMotionMode != MotionMode.OFF) {
             motion.showPanel(panel, overlayScrim, selectedDockAnchor ?: panel, activeMotionMode)
         }
@@ -265,9 +481,11 @@ class CockpitShellHost(
         panel: View,
         floatingCloseFromLeft: Boolean?,
         showCatalogControls: Boolean,
+        showCatalogSearch: Boolean = showCatalogControls,
     ) {
         btnPanelFloatingClose.visibility = if (floatingCloseFromLeft != null && !showCatalogControls) View.VISIBLE else View.GONE
         catalogFloatingControls.visibility = if (showCatalogControls) View.VISIBLE else View.GONE
+        btnCatalogSearchToggle.visibility = if (showCatalogControls && showCatalogSearch) View.VISIBLE else View.GONE
         if (floatingCloseFromLeft != null && !showCatalogControls) {
             positionFloatingNextTo(btnPanelFloatingClose, panel, floatingCloseFromLeft)
             btnPanelFloatingClose.bringToFront()

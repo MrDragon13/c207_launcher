@@ -54,12 +54,6 @@ class DebugToolsController(
         val recordFile: String?,
     )
 
-    private var btnHttp: Button? = null
-    private var btnRecord: Button? = null
-    private var btnExport: Button? = null
-    private var btnShare: Button? = null
-    private var infoView: TextView? = null
-
     private val debugSnapshotRef = AtomicReference(
         DebugRecordSnapshot(
             state = VehicleState(),
@@ -77,26 +71,10 @@ class DebugToolsController(
     @Volatile private var lastDiagReport: File? = null
     private val bgExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
-    fun bindViews(btnHttp: Button, btnRecord: Button, btnExport: Button, btnShare: Button, info: TextView) {
-        this.btnHttp = btnHttp
-        this.btnRecord = btnRecord
-        this.btnExport = btnExport
-        this.btnShare = btnShare
-        this.infoView = info
-
-        btnHttp.setOnClickListener {
-            val next = !getSettings().debugHttpEnabled
-            setSettings(getSettings().copy(debugHttpEnabled = next))
-            syncHttp()
-            refreshUi()
-        }
-        btnRecord.setOnClickListener {
-            if (diagnosticsOwner.recorder()?.isRunning() == true) stopDebugRecorder() else startDebugRecorder()
-            updateDebugButtons()
-            refreshInfoText()
-        }
-        btnExport.setOnClickListener { exportDiagnostics(shareAfter = false) }
-        btnShare.setOnClickListener { exportDiagnostics(shareAfter = true) }
+    fun toggleRecorder(): Boolean {
+        if (diagnosticsOwner.recorder()?.isRunning() == true) stopDebugRecorder() else startDebugRecorder()
+        refreshUi()
+        return isRecording()
     }
 
     override fun start() {
@@ -121,20 +99,10 @@ class DebugToolsController(
         // detach UI callbacks only; NEVER stop diagnostics owner
         diagnosticsOwner.detachCallbacks()
         bgExecutor.shutdownNow()
-        btnHttp = null
-        btnRecord = null
-        btnExport = null
-        btnShare = null
-        infoView = null
     }
 
-    fun onSettingsChanged(settings: DriveSettings) {
-        // Keep settings-driven state in sync for UI; server start/stop is explicit via syncHttp().
+    fun onSettingsChanged(@Suppress("UNUSED_PARAMETER") settings: DriveSettings) {
         refreshUi()
-        // settings param is part of the controller contract; current UI reads via getSettings().
-        if (settings.debugHttpEnabled != getSettings().debugHttpEnabled) {
-            // no-op: source of truth is getSettings()
-        }
     }
 
     fun publishSnapshot(state: VehicleState, nowMs: Long = android.os.SystemClock.elapsedRealtime()) {
@@ -166,7 +134,7 @@ class DebugToolsController(
             shareDiagFile(existing)
             return
         }
-        val summary = diagnosticsSummarySupplier().ifBlank { infoView?.text?.toString().orEmpty() }
+        val summary = diagnosticsSummarySupplier()
         val events = diagnosticsEventsSupplier()
         onMessage("Сбор диагностики...")
         runCatching {
@@ -315,12 +283,7 @@ class DebugToolsController(
         }
     }
 
-    private fun updateDebugButtons() {
-        val settings = getSettings()
-        btnHttp?.text = if (settings.debugHttpEnabled) "Debug HTTP: ON" else "Debug HTTP: OFF"
-        val recOn = diagnosticsOwner.recorder()?.isRunning() == true
-        btnRecord?.text = if (recOn) "REC: ON" else "REC: OFF"
-    }
+    private fun updateDebugButtons() = Unit
 
     private fun refreshInfoText() {
         onStatusChanged()

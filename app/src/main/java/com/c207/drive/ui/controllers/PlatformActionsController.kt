@@ -21,6 +21,7 @@ internal class PlatformActionsController(
     private val wifiAdbAdapter: WifiAdbAdapter,
     private val iEventServiceBridge: IEventServiceBridge,
     private val quickControlsStateHolder: QuickControlsStateHolder? = null,
+    private val preferredWifiController: com.c207.drive.system.PreferredWifiController? = null,
 ) {
     fun screenOff() {
         val res = oemGate.triggerScreenOff()
@@ -56,7 +57,13 @@ internal class PlatformActionsController(
     }
 
     fun connectPreferredWifi() {
-        showToast("Wi-Fi: auto-connect unavailable")
+        val controller = preferredWifiController
+        if (controller != null) {
+            controller.connect()
+        } else {
+            runCatching { activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                .onFailure { showToast("Настройки Wi-Fi недоступны") }
+        }
     }
 
     private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {

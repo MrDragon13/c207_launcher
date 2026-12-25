@@ -18,6 +18,10 @@ foreach ($m in $modules) {
     if (Test-Path $valuesDir) {
         $files += Get-ChildItem -Recurse -File $valuesDir -Include *.xml
     }
+    $layoutDir = "$m/src/main/res/layout"
+    if (Test-Path $layoutDir) {
+        $files += Get-ChildItem -Recurse -File $layoutDir -Include *.xml
+    }
     foreach ($srcDir in @("$m/src/main/java", "$m/src/main/kotlin")) {
         if (Test-Path $srcDir) {
             $files += Get-ChildItem -Recurse -File $srcDir -Include *.kt, *.java

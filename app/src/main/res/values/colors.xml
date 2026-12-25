@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="canvas">#0D1116</color>
+    <color name="c207_boot_bg">#0B0F14</color>
     <color name="surface_0">#171D24</color>
     <color name="surface_1">#202833</color>
     <color name="surface_glass">#F0242D38</color>

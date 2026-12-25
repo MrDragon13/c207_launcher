@@ -2,8 +2,10 @@
 
 import com.c207.drive.MainActivity
 import com.c207.drive.domain.LifecycleBound
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -11,6 +13,11 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class MainActivityWiringTest {
+
+    private fun mainActivitySource(): String = File("src/main/java/com/c207/drive/MainActivity.kt")
+        .let { if (it.exists()) it else File("../app/src/main/java/com/c207/drive/MainActivity.kt") }
+        .readText()
+
     @Test
     fun mainActivityDelegatesLifecycleToControllers() {
         val controller = FakeLifecycleBound()
@@ -22,11 +29,25 @@ class MainActivityWiringTest {
     }
 
     @Test
-    fun mainActivityHasNoDirectThreadCreation() {
-        val source = java.io.File("src/main/java/com/c207/drive/MainActivity.kt")
-            .let { if (it.exists()) it else java.io.File("../app/src/main/java/com/c207/drive/MainActivity.kt") }
-            .readText()
+    fun mainActivityStaysThinWithoutRawThreadsAndWiresAllHardwareStacks() {
+        val source = mainActivitySource()
+        val lineCount = source.lines().size
+        assertTrue("MainActivity.kt must be <= 280 LOC, got $lineCount", lineCount <= 280)
         assertFalse("MainActivity must not create raw Thread directly", Regex("""\bThread\s*\(""").containsMatchIn(source))
+        listOf(
+            "iEventServiceBridge",
+            "mcuLogObserver",
+            "eventCenterBridge",
+            "mediaSessionController",
+            "mediaAutostartCoordinator",
+            "preferredWifiController",
+            "warmMusicHost",
+            "oemGate.openComand()",
+            "initialSceneApplied",
+            "pendingSceneIntentId"
+        ).forEach { symbol ->
+            assertTrue("Expected $symbol to be wired in MainActivity.kt", source.contains(symbol))
+        }
     }
 
     private class FakeLifecycleBound : LifecycleBound {

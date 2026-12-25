@@ -92,7 +92,10 @@ class VdHostControllerTest {
         )
         controller.createContainer()
         controller.requestExplicitProfile(BuiltInProfiles.byId("focus_100").id)
-        assertTrue(controller.currentGeneration() >= 1L)
+        val genBeforeRestore = controller.currentGeneration()
+        controller.restoreCurrentScene(pendingIntentProfileId = "media_100")
+        assertTrue("Expected restoreCurrentScene to advance generation", controller.currentGeneration() > genBeforeRestore)
+        assertEquals("media_100", controller.activeProfileId)
         controller.release()
     }
 }

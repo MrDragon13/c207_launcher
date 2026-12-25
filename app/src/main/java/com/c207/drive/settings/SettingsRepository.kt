@@ -55,6 +55,13 @@ class SettingsRepository @Inject constructor(
     suspend fun appUseCount(packageName: String): Long =
         dataStore.data.first()[SettingsKeys.useCount(packageName)] ?: 0L
 
+    suspend fun appUseCounts(): Map<String, Long> =
+        dataStore.data.first().asMap().entries.mapNotNull { (k, v) ->
+            val name = k.name
+            val count = v as? Long ?: return@mapNotNull null
+            if (name.startsWith("use_count_")) name.removePrefix("use_count_") to count else null
+        }.toMap()
+
     suspend fun recentApps(): List<String> =
         (dataStore.data.first()[SettingsKeys.RECENT_APPS].orEmpty())
             .split('|').filter(String::isNotBlank)

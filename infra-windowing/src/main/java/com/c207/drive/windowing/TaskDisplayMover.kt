@@ -13,10 +13,6 @@ object PlatformReflectionGateway : ReflectionGateway {
     }.getOrNull()
 }
 
-class FakeReflectionGateway(private val service: Any?) : ReflectionGateway {
-    override fun taskManagerService(): Any? = service
-}
-
 /**
  * Moves existing root tasks between displays through the hidden ActivityTaskManager service.
  * Requires android.uid.system (UID 1000), matching [VirtualDisplayZoneHost].

@@ -1,8 +1,22 @@
 package com.c207.drive.ui.shell
 
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -10,17 +24,23 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.ContextCompat
 import com.c207.drive.R
 import com.c207.drive.core.geometry.DisplayLayoutSnapshot
 import com.c207.drive.core.model.ContentSpec
 import com.c207.drive.core.model.WorkspaceProfile
 import com.c207.drive.media.MediaUiState
 import com.c207.drive.settings.DriveSettings
+import com.c207.drive.shell.v3.MotionChoreographer
+import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.ui.MiniCockpitWidgetView
 import com.c207.drive.ui.art.CarRenderView
 import com.c207.drive.ui.art.blurAlbumBackdrop
+import com.c207.drive.ui.panels.GrandTouringMedia
 import com.c207.drive.vehicle.VehicleStatus
 import com.c207.drive.vehicle.domain.VehicleSignalSemantics
+import kotlin.math.abs
 
 /**
  * Owns the native workspace panels inside `workspaceLayer`:
@@ -31,6 +51,7 @@ import com.c207.drive.vehicle.domain.VehicleSignalSemantics
 class WorkspaceStageController(
     root: View,
     private val callbacks: Callbacks,
+    private val motion: MotionChoreographer? = null,
 ) {
     interface Callbacks {
         fun onLaunchNavigatorInZone()
@@ -79,20 +100,38 @@ class WorkspaceStageController(
     private val tvZone3TripFooter: TextView = root.findViewById(R.id.tvZone3TripFooter)
 
     private var userSeeking = false
+    private val grandTouringMedia = GrandTouringMedia(root)
+    private val mediaHandler = Handler(Looper.getMainLooper())
+    private var activeAccentColor: Int = Color.parseColor("#E0BD87")
+    private var renderedMedia: MediaUiState? = null
+    private var deferredMedia: MediaUiState? = null
+    private var lastLiveMedia: MediaUiState? = null
+    private var lastLiveSettings: DriveSettings? = null
+    private var backdropSource: Bitmap? = null
+    private var backdropBlurred: Boolean = false
+    private var softArtworkCache: Pair<Bitmap, Bitmap>? = null
+    private var demoGeneration: Long = 0L
+    private var demoActive: Boolean = false
+
+    private val mediaCoverTimeout = Runnable {
+        val pending = deferredMedia ?: return@Runnable
+        deferredMedia = null
+        val settings = lastLiveSettings ?: return@Runnable
+        renderMediaInternal(pending, settings, pending.cover, instant = true)
+    }
 
     init {
         btnLaunchNavigator.setOnClickListener { callbacks.onLaunchNavigatorInZone() }
-        val amber = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0BD87"))
-        seekTrack.progressTintList = amber
-        seekTrack.thumbTintList = amber
-        seekTrack.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#44FFFFFF"))
+        grandTouringMedia.applyTheme(modern = true, color = activeAccentColor)
         btnNavigationZoneActions.setOnClickListener { callbacks.onOpenNavigationZoneActions() }
         coverFrame.setOnClickListener { callbacks.onOpenMediaPlayer() }
+        installMediaArtworkGestures()
         btnPrev.setOnClickListener { callbacks.onMediaPrev() }
         btnPlayPause.setOnClickListener { callbacks.onMediaPlayPause() }
         btnNext.setOnClickListener { callbacks.onMediaNext() }
         btnLike.setOnClickListener { callbacks.onMediaLike() }
         btnDislike.setOnClickListener { callbacks.onMediaDislike() }
+        installMediaControlFocusRing()
         vehicleZoneCard.setOnClickListener { callbacks.onOpenVehicleCenter() }
         tvZone3TripFooter.setOnClickListener { callbacks.onOpenBoardJournalCurrent() }
         seekTrack.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -106,11 +145,93 @@ class WorkspaceStageController(
         })
     }
 
+    private fun installMediaControlFocusRing() {
+        for (control in listOf(btnLike, btnPrev, btnPlayPause, btnNext, btnDislike)) {
+            control.isFocusable = true
+            control.isFocusableInTouchMode = false
+            control.foreground = StateListDrawable().apply {
+                addState(
+                    intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused),
+                    GradientDrawable().apply {
+                        setColor(Color.TRANSPARENT)
+                        cornerRadius = 24f
+                        setStroke(3, 0xFFD8B47A.toInt())
+                    }
+                )
+                addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+            }
+        }
+    }
+
+    /**
+     * Exact port of `8b17617` `musicArtworkGestures`:
+     * - Double-tap opens Yandex Music (`coverFrame.performClick()`)
+     * - Horizontal swipe (>= 48dp, dx >= 1.4*dy) skips Next/Prev track
+     */
+    private fun installMediaArtworkGestures() {
+        val ctx = coverFrame.context
+        val vc = ViewConfiguration.get(ctx)
+        val touchSlop = vc.scaledTouchSlop
+        val swipeDistance = 48f * ctx.resources.displayMetrics.density
+        val doubleTapSlop = vc.scaledDoubleTapSlop
+        val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
+        val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+        var downX = 0f
+        var downY = 0f
+        var moved = false
+        var multiplePointers = false
+        var lastTapAt = -1L
+        var tapX = 0f
+        var tapY = 0f
+        coverFrame.setOnTouchListener { view, event ->
+            val dx = event.x - downX
+            val dy = event.y - downY
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    moved = false
+                    multiplePointers = false
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    multiplePointers = true
+                    lastTapAt = -1L
+                }
+                MotionEvent.ACTION_CANCEL -> lastTapAt = -1L
+                MotionEvent.ACTION_MOVE -> moved = moved || abs(dx) > touchSlop || abs(dy) > touchSlop
+                MotionEvent.ACTION_UP -> if (!multiplePointers) {
+                    if (abs(dx) >= swipeDistance && abs(dx) >= abs(dy) * 1.4f) {
+                        lastTapAt = -1L
+                        if (dx < 0f) callbacks.onMediaNext() else callbacks.onMediaPrev()
+                    } else if (!moved && abs(dx) <= touchSlop && abs(dy) <= touchSlop) {
+                        val now = event.eventTime
+                        if (now - event.downTime <= longPressTimeout) {
+                            if (lastTapAt >= 0L && now - lastTapAt <= doubleTapTimeout &&
+                                abs(event.x - tapX) <= doubleTapSlop && abs(event.y - tapY) <= doubleTapSlop
+                            ) {
+                                lastTapAt = -1L
+                                view.performClick()
+                            } else {
+                                lastTapAt = now
+                                tapX = event.x
+                                tapY = event.y
+                            }
+                        } else {
+                            lastTapAt = -1L
+                        }
+                    }
+                }
+            }
+            true
+        }
+    }
+
     fun layoutForProfile(
         profile: WorkspaceProfile,
         layout: DisplayLayoutSnapshot,
         showNavStandby: Boolean,
         navAppLabel: String = "Yandex Navi",
+        showMediaWidget: Boolean = true,
     ) {
         val rects = layout.zoneRects(profile)
         val zonesById = profile.zones.associateBy { it.id }
@@ -135,8 +256,11 @@ class WorkspaceStageController(
                     }
                 }
                 is ContentSpec.MiniMedia -> {
-                    placeView(musicCompanionPanel, r.left, localTop, r.widthPx, r.heightPx)
-                    musicCompanionPanel.visibility = View.VISIBLE
+                    if (showMediaWidget) {
+                        placeView(musicCompanionPanel, r.left, localTop, r.widthPx, r.heightPx)
+                        grandTouringMedia.resize(r.widthPx)
+                        musicCompanionPanel.visibility = View.VISIBLE
+                    }
                 }
                 is ContentSpec.VehicleWidget -> {
                     placeView(vehicleZoneCard, r.left, localTop, r.widthPx, r.heightPx)
@@ -158,35 +282,234 @@ class WorkspaceStageController(
         view.layoutParams = lp
     }
 
+    fun applyMediaTheme(modern: Boolean, accentColor: Int) {
+        activeAccentColor = accentColor
+        grandTouringMedia.applyTheme(modern, accentColor)
+        renderedMedia?.let { st ->
+            updateReactionButton(btnLike, st.likeSelected, "Нравится", "Уже нравится")
+            updateReactionButton(btnDislike, st.dislikeSelected, "Не нравится", "Уже не нравится")
+        }
+    }
+
     fun renderMedia(state: MediaUiState, settings: DriveSettings, artwork: Bitmap? = state.cover) {
-        tvTitle.text = state.title.ifBlank { "Нет активного трека" }
-        tvArtist.text = state.subtitle.ifBlank { "Откройте Яндекс Музыку" }
-        btnPlayPause.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-        tvElapsed.text = state.elapsedLabel
-        tvDuration.text = state.durationLabel
-        if (!userSeeking) {
-            seekTrack.progress = state.progressPermille.coerceIn(0, 1000)
+        val prevLive = lastLiveMedia
+        lastLiveMedia = state
+        lastLiveSettings = settings
+        if (demoActive && (prevLive == null || prevLive.cover !== state.cover || prevLive.title != state.title ||
+                prevLive.subtitle != state.subtitle || prevLive.activePackage != state.activePackage)
+        ) {
+            stopArtworkDemo()
         }
-        ivMediaBackgroundTexture.visibility = if (settings.musicBackgroundTexture) View.VISIBLE else View.GONE
-        if (artwork != null && settings.musicArtworkBackground) {
-            val bg = if (settings.blurMusicArtwork) blurAlbumBackdrop(artwork) else artwork
-            ivCover.setImageBitmap(bg)
-            ivCover.visibility = View.VISIBLE
-            ivMediaPlaceholder.visibility = View.GONE
-        } else {
-            ivCover.visibility = View.INVISIBLE
-            ivMediaPlaceholder.visibility = if (artwork == null) View.VISIBLE else View.GONE
+        if (demoActive) return
+        renderMediaInternal(state, settings, artwork, instant = false)
+    }
+
+    private fun renderMediaInternal(state: MediaUiState, settings: DriveSettings, artwork: Bitmap?, instant: Boolean) {
+        val previous = renderedMedia
+        val effective = if (artwork !== state.cover) state.copy(cover = artwork) else state
+        if (previous == effective) return
+        if (!instant && artwork == null && previous?.cover != null &&
+            effective.activePackage != null && effective.activePackage == previous.activePackage
+        ) {
+            val firstPending = deferredMedia == null
+            deferredMedia = effective
+            if (firstPending) mediaHandler.postDelayed(mediaCoverTimeout, 1600L)
+            return
         }
-        if (artwork != null && settings.showCenteredMusicArtwork) {
+        deferredMedia = null
+        mediaHandler.removeCallbacks(mediaCoverTimeout)
+        renderedMedia = effective
+
+        val mode = settings.motionMode
+        val artworkMode = if (instant) MotionMode.OFF else mode
+        val textMode = if (previous == null) MotionMode.OFF else artworkMode
+        val textDuration = settings.artworkTransitionMs.toLong().coerceIn(500L, 5000L)
+        val nextTitle = effective.title.ifBlank { "Нет активного трека" }
+        val nextSubtitle = effective.subtitle.ifBlank { "Откройте Яндекс Музыку" }
+        if (previous?.title != effective.title || previous == null) {
+            if (motion != null) motion.transitionMediaText(tvTitle, nextTitle, textMode, textDuration)
+            else tvTitle.text = nextTitle
+        }
+        if (previous?.subtitle != effective.subtitle || previous == null) {
+            if (motion != null) motion.transitionMediaText(tvArtist, nextSubtitle, textMode, textDuration)
+            else tvArtist.text = nextSubtitle
+        }
+
+        if (previous == null || previous.cover !== artwork) {
+            motion?.layoutMotion?.cancel(ivModernAlbum)
+            val oldAlbum = motion?.artworkTarget(ivModernAlbum)
+            val oldBackground = motion?.artworkTarget(ivCover)
+            val interruptedBackdrop = if (motion != null && artworkMode == MotionMode.FULL &&
+                !settings.blurMusicArtwork && !settings.showCenteredMusicArtwork && ivCover.isShown
+            ) motion.backdropSnapshot(ivCover) else null
+            val oldBackgroundBitmap = interruptedBackdrop ?: (oldBackground as? BitmapDrawable)?.bitmap
+
             ivModernAlbum.setImageBitmap(artwork)
-            ivModernAlbum.visibility = View.VISIBLE
-        } else {
-            ivModernAlbum.visibility = View.GONE
+            updateMediaArtworkPresentation(artwork, settings)
+
+            val centered = ivModernAlbum.isShown
+            if (artwork == null) softArtworkCache = null
+            if (motion != null) {
+                if (!centered && artworkMode == MotionMode.FULL && !settings.blurMusicArtwork &&
+                    ivCover.isShown && oldBackgroundBitmap != null && artwork != null
+                ) {
+                    val oldSoft = softArtworkCache?.takeIf { it.first === oldBackgroundBitmap }?.second
+                        ?: blurAlbumBackdrop(oldBackgroundBitmap)
+                    val newSoft = blurAlbumBackdrop(artwork)
+                    softArtworkCache = artwork to newSoft
+                    motion.transitionBackdropArtwork(
+                        ivCover, oldBackgroundBitmap, oldSoft, artwork, newSoft, artworkMode,
+                        durationMs = textDuration
+                    )
+                } else {
+                    val softFocus = if (artworkMode == MotionMode.FULL &&
+                        ((centered && oldAlbum != null) ||
+                            (!centered && ivCover.isShown && oldBackground != null && !settings.blurMusicArtwork))
+                    ) artwork?.let(::blurAlbumBackdrop) else null
+                    motion.transitionArtwork(ivModernAlbum, oldAlbum, artworkMode, move = true, softFocus = softFocus.takeIf { centered }, totalMs = textDuration)
+                    motion.transitionArtwork(ivCover, oldBackground, artworkMode, move = false, softFocus = softFocus.takeUnless { centered }, totalMs = textDuration)
+                }
+            }
         }
-        btnLike.visibility = if (state.hasLike) View.VISIBLE else View.GONE
-        btnDislike.visibility = if (state.hasDislike) View.VISIBLE else View.GONE
-        btnLike.isSelected = state.likeSelected
-        btnDislike.isSelected = state.dislikeSelected
+
+        if (previous == null || previous.activePackage != effective.activePackage) {
+            val enabled = effective.activePackage != null
+            btnPlayPause.isEnabled = true
+            btnPrev.isEnabled = enabled
+            btnPrev.alpha = if (enabled) 1f else 0.38f
+            btnNext.isEnabled = enabled
+            btnNext.alpha = if (enabled) 1f else 0.38f
+        }
+        if (previous == null || previous.durationMs != effective.durationMs) {
+            grandTouringMedia.updateDuration(effective.durationMs)
+        }
+        if (!userSeeking && (previous?.progressPermille != effective.progressPermille || previous == null)) {
+            seekTrack.progress = effective.progressPermille.coerceIn(0, 1000)
+        }
+        if (previous?.elapsedLabel != effective.elapsedLabel || previous == null) tvElapsed.text = effective.elapsedLabel
+        if (previous?.durationLabel != effective.durationLabel || previous == null) tvDuration.text = effective.durationLabel
+        if (previous?.isPlaying != effective.isPlaying || previous == null) {
+            val iconRes = if (effective.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+            val flipMode = if (previous == null || instant) MotionMode.OFF else mode
+            if (motion != null) {
+                motion.flipIcon(btnPlayPause, ContextCompat.getDrawable(btnPlayPause.context, iconRes), flipMode)
+            } else {
+                btnPlayPause.setImageResource(iconRes)
+            }
+            btnPlayPause.contentDescription = if (effective.isPlaying) "Пауза" else "Воспроизвести"
+        }
+        if (previous?.hasLike != effective.hasLike || previous == null) {
+            if (motion != null && previous != null && !instant) {
+                motion.animateVisibility(btnLike, effective.hasLike, mode)
+            } else {
+                btnLike.visibility = if (effective.hasLike) View.VISIBLE else View.GONE
+            }
+        }
+        if (previous?.hasDislike != effective.hasDislike || previous == null) {
+            if (motion != null && previous != null && !instant) {
+                motion.animateVisibility(btnDislike, effective.hasDislike, mode)
+            } else {
+                btnDislike.visibility = if (effective.hasDislike) View.VISIBLE else View.GONE
+            }
+        }
+        if (previous?.likeSelected != effective.likeSelected || previous?.hasLike != effective.hasLike) {
+            updateReactionButton(btnLike, effective.likeSelected, "Нравится", "Уже нравится")
+        }
+        if (previous?.dislikeSelected != effective.dislikeSelected || previous?.hasDislike != effective.hasDislike) {
+            updateReactionButton(btnDislike, effective.dislikeSelected, "Не нравится", "Уже не нравится")
+        }
+    }
+
+    private fun updateMediaArtworkPresentation(cover: Bitmap?, settings: DriveSettings) {
+        val background = cover.takeIf { settings.musicArtworkBackground }
+        val blurred = background != null && settings.blurMusicArtwork
+        ivMediaBackgroundTexture.visibility = if (settings.musicBackgroundTexture) View.VISIBLE else View.GONE
+        if (settings.musicBackgroundTexture) ivMediaBackgroundTexture.alpha = if (background != null) 0.32f else 1f
+        if (backdropSource !== background || backdropBlurred != blurred) {
+            backdropSource = background
+            backdropBlurred = blurred
+            motion?.forgetArtworkTransition(ivCover)
+            ivCover.setImageBitmap(if (blurred && background != null) blurAlbumBackdrop(background) else background)
+        }
+        val showCenter = cover != null && settings.showCenteredMusicArtwork
+        ivModernAlbum.visibility = if (showCenter) View.VISIBLE else View.GONE
+        ivCover.visibility = if (background != null) View.VISIBLE else View.INVISIBLE
+        ivMediaPlaceholder.visibility = if (background != null || showCenter) View.INVISIBLE else View.VISIBLE
+        grandTouringMedia.centerArtwork(showCenter || ivMediaPlaceholder.visibility == View.VISIBLE)
+        val backdropAlpha = if (showCenter) 0.38f else 1f
+        if (abs(ivCover.alpha - backdropAlpha) > 0.01f) {
+            ivCover.animate().cancel()
+            ivCover.alpha = backdropAlpha
+        }
+    }
+
+    private fun updateReactionButton(view: ImageButton, selected: Boolean, idleLabel: String, selectedLabel: String) {
+        view.isSelected = selected
+        view.alpha = if (selected) 1f else 0.62f
+        view.imageTintList = if (selected) ColorStateList.valueOf(activeAccentColor) else null
+        view.contentDescription = if (selected) selectedLabel else idleLabel
+    }
+
+    fun runArtworkMotionDemo(settings: DriveSettings) {
+        stopArtworkDemo()
+        val generation = ++demoGeneration
+        mediaHandler.postDelayed({
+            if (generation != demoGeneration) return@postDelayed
+            if (!musicCompanionPanel.isShown) {
+                Toast.makeText(musicCompanionPanel.context, "Откройте сцену с музыкальным виджетом", Toast.LENGTH_SHORT).show()
+                return@postDelayed
+            }
+            fun demoCover(hue: Float): Bitmap {
+                val size = 800
+                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.shader = LinearGradient(
+                    0f, 0f, size.toFloat(), size.toFloat(),
+                    Color.HSVToColor(floatArrayOf(hue, 0.65f, 0.85f)),
+                    Color.HSVToColor(floatArrayOf((hue + 70f) % 360f, 0.75f, 0.30f)),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawColor(Color.BLACK)
+                canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+                paint.shader = null
+                paint.color = 0xFFE9D9B6.toInt()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f
+                for (radius in 60..360 step 30) canvas.drawCircle(400f, 400f, radius.toFloat(), paint)
+                paint.style = Paint.Style.FILL
+                paint.textSize = 82f
+                canvas.drawText("E COUPÉ", 190f, 420f, paint)
+                return bitmap
+            }
+            demoActive = true
+            val base = lastLiveMedia ?: MediaUiState()
+            val first = base.copy(cover = demoCover(25f), title = "Демо · Amber", subtitle = "E Coupé", activePackage = base.activePackage ?: "ru.yandex.music")
+            val second = base.copy(cover = demoCover(205f), title = "Демо · Blue", subtitle = "E Coupé", activePackage = base.activePackage ?: "ru.yandex.music")
+            renderMediaInternal(first, settings, first.cover, instant = true)
+            mediaHandler.postDelayed({
+                if (generation == demoGeneration && demoActive && musicCompanionPanel.isShown) {
+                    renderMediaInternal(second, settings, second.cover, instant = false)
+                } else if (generation == demoGeneration) stopArtworkDemo()
+            }, 350L)
+            mediaHandler.postDelayed({
+                if (generation == demoGeneration) stopArtworkDemo()
+            }, 350L + settings.artworkTransitionMs + 900L)
+        }, 380L)
+    }
+
+    fun stopArtworkDemo() {
+        demoGeneration++
+        if (!demoActive) return
+        demoActive = false
+        val settings = lastLiveSettings ?: return
+        val live = lastLiveMedia ?: MediaUiState()
+        renderMediaInternal(live, settings, live.cover, instant = true)
+    }
+
+    fun release() {
+        demoGeneration++
+        mediaHandler.removeCallbacksAndMessages(null)
     }
 
     fun renderVehicle(status: VehicleStatus, settings: DriveSettings) {

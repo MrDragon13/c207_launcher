@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.C207Drive.Boot" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/c207_boot_bg</item>
+        <item name="android:colorBackground">@color/c207_boot_bg</item>
+        <item name="android:statusBarColor">@color/c207_boot_bg</item>
+        <item name="android:navigationBarColor">@color/c207_boot_bg</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -21,11 +22,13 @@ import com.c207.drive.catalog.AppCategory
 import com.c207.drive.catalog.AppDrawerCatalog
 import com.c207.drive.catalog.AppSort
 import com.c207.drive.catalog.CuratedAppEntry
+import com.c207.drive.ui.theme.CockpitThemeEngine
 
 /**
- * Owns `overlay_start_menu.xml` and `overlay_app_target_picker.xml`:
- * frequent/recent tabs, full catalog (`Избранные`/`Частые`/`Последние`/`А–Я`),
- * search, favorites pin toggle, launch inside VD zone, and explicit placement picker.
+ * 1:1 port of `main` (`8b17617`) app catalog inside `overlay_start_menu.xml` & `overlay_app_target_picker.xml`:
+ * - Compact mode: `catalogSort` (`Часто`/`Недавние`) + 3×3 `Button` glass tiles (`104×104` icon above label, no stars) + `catalogFooter`.
+ * - Expanded mode: `catalogFilterBar`/`catalogFilters` (`Избранные`/`Частые`/`Последние`/`А–Я`) + 4-column `item_catalog_card.xml` grid with clickable `★`/`☆`.
+ * - Panel dimensions (`1650×730`) are owned by `CatalogPresentation` inside `CockpitThemeEngine` — never overwritten here.
  */
 class AppCatalogController(
     private val context: Context,
@@ -33,6 +36,8 @@ class AppCatalogController(
     private val pinnedProvider: () -> Set<String>,
     private val recentProvider: () -> List<String>,
     private val callbacks: Callbacks,
+    private val useCountsProvider: () -> Map<String, Long> = { emptyMap() },
+    private val themeEngine: CockpitThemeEngine? = null,
 ) {
     interface Callbacks {
         fun onLaunchInZone(packageName: String, zoneId: String? = null)
@@ -55,11 +60,14 @@ class AppCatalogController(
     val startMenuPanel: View = root.findViewById(R.id.startMenuPanel)
     val etStartSearch: EditText = root.findViewById(R.id.etStartSearch)
     private val catalogTabsRow: LinearLayout = root.findViewById(R.id.catalogTabsRow)
+    private val catalogFilterBar: View = root.findViewById(R.id.catalogFilterBar)
     private val catalogFilters: LinearLayout = root.findViewById(R.id.catalogFilters)
+    private val catalogSort: LinearLayout = root.findViewById(R.id.catalogSort)
     private val catalogQuickGrid: LinearLayout = root.findViewById(R.id.catalogQuickGrid)
     private val catalogGrid: GridView = root.findViewById(R.id.catalogGrid)
     private val tvAppsEmpty: TextView = root.findViewById(R.id.tvAppsEmpty)
-    private val btnAllApps: View = root.findViewById(R.id.btnAllApps)
+    private val catalogFooter: View = root.findViewById(R.id.catalogFooter)
+    private val btnAllApps: Button = root.findViewById(R.id.btnAllApps)
 
     val appTargetPickerPanel: View = root.findViewById(R.id.appTargetPickerPanel)
     private val btnCloseAppTarget: View = root.findViewById(R.id.btnCloseAppTarget)
@@ -69,21 +77,23 @@ class AppCatalogController(
     private val btnTargetFullscreen: Button = root.findViewById(R.id.btnTargetFullscreen)
 
     private var allItems: List<Item> = emptyList()
-    private var useCounts: Map<String, Long> = emptyMap()
     private var activeFilter: CatalogFilter = CatalogFilter.FREQUENT
     private var expanded: Boolean = false
     private var pendingTargetPackage: String? = null
     private var searchQuery: String = ""
+    private val compactTabButtons = mutableListOf<Pair<CatalogFilter, Button>>()
+    private val fullTabButtons = mutableListOf<Pair<CatalogFilter, Button>>()
 
-    private val listAdapter = CatalogRowAdapter(
+    private val cardAdapter = CatalogCardAdapter(
         context,
-        onLaunch = { callbacks.onLaunchInZone(it.entry.packageName) },
+        themeEngine = themeEngine,
+        onLaunch = { callbacks.onLaunchFullscreen(it.entry.packageName) },
         onPlace = { callbacks.onOpenTargetPicker(it.entry.packageName, it.shortLabel) },
         onPin = { callbacks.onTogglePinned(it.entry.packageName) }
     )
 
     init {
-        catalogGrid.adapter = listAdapter
+        catalogGrid.adapter = cardAdapter
         btnAllApps.setOnClickListener {
             expanded = true
             callbacks.onCatalogModeChanged(true)
@@ -114,59 +124,123 @@ class AppCatalogController(
     }
 
     private fun setupFilterTabs() {
-        catalogTabsRow.removeAllViews()
+        catalogSort.removeAllViews()
+        compactTabButtons.clear()
         listOf("Часто" to CatalogFilter.FREQUENT, "Недавние" to CatalogFilter.RECENT).forEach { (title, filter) ->
-            catalogTabsRow.addView(makeTabButton(title) {
-                activeFilter = filter
-                render()
+            val btn = Button(context).apply {
+                text = title
+                isAllCaps = false
+                textSize = 16f
+                minimumHeight = 0
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 0)
+                setOnClickListener {
+                    activeFilter = filter
+                    render()
+                }
+            }
+            compactTabButtons += filter to btn
+            catalogSort.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                setMargins(5, 4, 5, 4)
             })
         }
+
         catalogFilters.removeAllViews()
-        listOf(
+        fullTabButtons.clear()
+        val tabs = listOf(
             "Избранные" to CatalogFilter.FAVORITES,
             "Частые" to CatalogFilter.FREQUENT,
             "Последние" to CatalogFilter.RECENT,
             "А–Я" to CatalogFilter.ALL
-        ).forEach { (title, filter) ->
-            catalogFilters.addView(makeTabButton(title) {
-                activeFilter = filter
-                render()
+        )
+        tabs.forEachIndexed { idx, (title, filter) ->
+            val btn = Button(context).apply {
+                text = title
+                isAllCaps = false
+                textSize = 14f
+                minimumHeight = 0
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setPadding(28, 0, 28, 0)
+                setOnClickListener {
+                    activeFilter = filter
+                    render()
+                }
+            }
+            fullTabButtons += filter to btn
+            catalogFilters.addView(btn, LinearLayout.LayoutParams(0, 48, 1f).apply {
+                if (idx < tabs.lastIndex) marginEnd = 14
             })
+        }
+        updateTabHighlights()
+    }
+
+    fun refreshThemeStyles() {
+        updateTabHighlights()
+        render()
+    }
+
+    private fun updateTabHighlights() {
+        compactTabButtons.forEach { (filter, btn) ->
+            val selected = filter == activeFilter
+            btn.isSelected = selected
+            btn.setTextColor(context.getColor(if (selected) R.color.text_primary else R.color.text_secondary))
+            if (themeEngine != null) {
+                themeEngine.styleControl(btn, "catalogTab", R.drawable.bg_tile_oem)
+            } else {
+                btn.setBackgroundResource(if (selected) R.drawable.bg_pill_amber else R.drawable.bg_tile_oem)
+            }
+        }
+        fullTabButtons.forEach { (filter, btn) ->
+            val selected = filter == activeFilter
+            btn.isSelected = selected
+            val fallbackColor = context.getColor(if (selected) R.color.accent_amber else R.color.text_secondary)
+            btn.setTextColor(themeEngine?.styledColor(if (selected) "accent" else "secondary", fallbackColor) ?: fallbackColor)
+            if (themeEngine != null) {
+                themeEngine.styleControl(btn, "catalogTab", R.drawable.bg_dock_item_v3)
+            } else {
+                btn.setBackgroundResource(if (selected) R.drawable.bg_pill_amber else R.drawable.bg_dock_item_v3)
+            }
         }
     }
 
-    private fun makeTabButton(title: String, onClick: () -> Unit): Button =
-        Button(context).apply {
-            text = title
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(android.graphics.Color.parseColor("#F1EFEB"))
-            setPadding(16, 0, 16, 0)
-            minHeight = 0
-            minimumHeight = 0
-            gravity = android.view.Gravity.CENTER
-            includeFontPadding = false
-            setBackgroundResource(R.drawable.bg_tile_oem)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                marginEnd = 8
-            }
-            setOnClickListener { onClick() }
-        }
-
     fun setExpanded(isExpanded: Boolean) {
         expanded = isExpanded
+        searchQuery = ""
+        etStartSearch.setText("")
         etStartSearch.visibility = View.GONE
         render()
     }
 
+    /**
+     * Exact port of `8b17617` `handleCockpitBack` inside the catalog:
+     * 1st Back closes search -> 2nd Back returns from expanded 4-col grid to compact 3x3 -> 3rd closes panel.
+     */
+    fun handleBackStep(): Boolean {
+        if (etStartSearch.visibility == View.VISIBLE || searchQuery.isNotEmpty()) {
+            searchQuery = ""
+            etStartSearch.setText("")
+            etStartSearch.visibility = View.GONE
+            etStartSearch.clearFocus()
+            render()
+            return true
+        }
+        if (expanded) {
+            expanded = false
+            callbacks.onCatalogModeChanged(false)
+            render()
+            return true
+        }
+        return false
+    }
+
+    fun installedAppEntries(): List<CuratedAppEntry> = allItems.map { it.entry }
+
     fun toggleSearchVisibility() {
         val next = if (etStartSearch.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         etStartSearch.visibility = next
-        if (next == View.VISIBLE) {
-            etStartSearch.requestFocus()
-        } else {
-            etStartSearch.setText("")
-        }
+        if (next == View.VISIBLE) etStartSearch.requestFocus() else etStartSearch.setText("")
     }
 
     fun bindTargetPicker(packageName: String, label: String) {
@@ -174,8 +248,7 @@ class AppCatalogController(
         tvTargetPickerPackage.text = label.ifBlank { packageName }
     }
 
-    fun reloadInstalledApps(counts: Map<String, Long> = emptyMap()) {
-        useCounts = counts
+    fun reloadInstalledApps() {
         val pm = context.packageManager
         val pinned = pinnedProvider()
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -190,7 +263,7 @@ class AppCatalogController(
                 val icon = runCatching { ri.loadIcon(pm) }.getOrNull()
                 Item(
                     entry = CuratedAppEntry(pkg, act, label, AppCategory.ALL),
-                    shortLabel = label,
+                    shortLabel = AppDrawerCatalog.shortLabel(pkg, label),
                     icon = icon,
                     pinned = pkg in pinned
                 )
@@ -206,6 +279,7 @@ class AppCatalogController(
         val matching = source.filter { item ->
             val inQuery = query.isEmpty() ||
                 item.shortLabel.lowercase().contains(query) ||
+                item.entry.displayLabel.lowercase().contains(query) ||
                 item.entry.packageName.lowercase().contains(query)
             val inTab = if (activeFilter == CatalogFilter.FAVORITES) item.entry.packageName in pinned else true
             inQuery && inTab
@@ -220,88 +294,88 @@ class AppCatalogController(
             apps = matching.map { it.entry },
             sort = sort,
             recent = recent,
-            counts = useCounts,
+            counts = useCountsProvider(),
             defaults = listOf("ru.yandex.yandexnavi", "ru.yandex.music", "ru.dublgis.dgismobile")
         )
-        return sorted.mapNotNull { byPkg[it.packageName] }
+        return sorted.mapNotNull { e ->
+            byPkg[e.packageName]?.copy(pinned = e.packageName in pinned)
+        }
     }
 
     fun render() {
+        updateTabHighlights()
         val items = filterItems()
         val isEmpty = items.isEmpty()
         tvAppsEmpty.visibility = if (isEmpty) View.VISIBLE else View.GONE
-        catalogTabsRow.visibility = if (expanded) View.GONE else View.VISIBLE
-        catalogFilters.visibility = if (expanded) View.VISIBLE else View.GONE
+        catalogTabsRow.visibility = if (expanded) View.VISIBLE else View.GONE
+        catalogFilterBar.visibility = if (expanded) View.VISIBLE else View.GONE
+        catalogSort.visibility = if (expanded) View.GONE else View.VISIBLE
+        catalogFooter.visibility = if (expanded) View.GONE else View.VISIBLE
         btnAllApps.visibility = if (expanded) View.GONE else View.VISIBLE
         catalogQuickGrid.visibility = if (!expanded && !isEmpty) View.VISIBLE else View.GONE
         catalogGrid.visibility = if (expanded && !isEmpty) View.VISIBLE else View.GONE
         if (expanded) {
-            listAdapter.submit(items)
+            cardAdapter.submit(items)
         } else {
-            renderQuickCards(items.take(9))
+            renderQuickCatalog(items.take(9))
         }
     }
 
-    private fun renderQuickCards(items: List<Item>) {
+    private fun renderQuickCatalog(items: List<Item>) {
         catalogQuickGrid.removeAllViews()
-        val inflater = LayoutInflater.from(context)
-        items.chunked(3).forEach { rowItems ->
+        catalogQuickGrid.clipChildren = false
+        val columns = 3
+        val rowCount = ((items.size + columns - 1) / columns).coerceIn(1, 3)
+        repeat(rowCount) { rowIndex ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f
-                ).apply { bottomMargin = 10 }
+                clipChildren = false
             }
-            for (i in 0 until 3) {
-                val item = rowItems.getOrNull(i)
-                if (item != null) {
-                    val card = inflater.inflate(R.layout.item_catalog_card, row, false)
-                    card.findViewById<ImageView?>(R.id.cardIcon)?.setImageDrawable(item.icon)
-                    card.findViewById<TextView?>(R.id.cardName)?.text = item.shortLabel
-                    card.setOnClickListener { callbacks.onLaunchInZone(item.entry.packageName) }
-                    card.setOnLongClickListener {
-                        callbacks.onOpenTargetPicker(item.entry.packageName, item.shortLabel)
-                        true
-                    }
-                    card.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                        if (i < 2) marginEnd = 10
-                    }
-                    row.addView(card)
+            catalogQuickGrid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            repeat(columns) { column ->
+                val item = items.getOrNull(rowIndex * columns + column)
+                val params = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(5, 6, 5, 6)
+                }
+                if (item == null) {
+                    row.addView(View(context), params)
                 } else {
-                    row.addView(View(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                    })
+                    val icon = item.icon?.constantState?.newDrawable(context.resources)?.mutate() ?: item.icon?.mutate()
+                    icon?.setBounds(0, 0, 104, 104)
+                    val tile = Button(context).apply {
+                        isAllCaps = false
+                        text = item.shortLabel
+                        tag = item.entry.packageName
+                        contentDescription = "${item.entry.displayLabel} · открыть; удержание — выбрать зону"
+                        textSize = 17f
+                        gravity = Gravity.CENTER
+                        minimumHeight = 0
+                        includeFontPadding = false
+                        setPadding(10, 8, 10, 6)
+                        compoundDrawablePadding = 8
+                        setCompoundDrawables(null, icon, null, null)
+                        val fallbackText = context.getColor(R.color.text_primary)
+                        setTextColor(themeEngine?.styledColor("primary", fallbackText) ?: fallbackText)
+                        if (themeEngine != null) {
+                            themeEngine.styleControl(this, "quickAction", R.drawable.bg_tile_oem)
+                        } else {
+                            setBackgroundResource(R.drawable.bg_tile_oem)
+                        }
+                        setOnClickListener { callbacks.onLaunchFullscreen(item.entry.packageName) }
+                        setOnLongClickListener {
+                            callbacks.onOpenTargetPicker(item.entry.packageName, item.shortLabel)
+                            true
+                        }
+                    }
+                    row.addView(tile, params)
                 }
             }
-            catalogQuickGrid.addView(row)
         }
     }
 
     private class CatalogCardAdapter(
         private val context: Context,
-        private val onLaunch: (Item) -> Unit,
-        private val onPlace: (Item) -> Unit,
-    ) : BaseAdapter() {
-        private var items: List<Item> = emptyList()
-        fun submit(next: List<Item>) { items = next; notifyDataSetChanged() }
-        override fun getCount(): Int = items.size
-        override fun getItem(position: Int): Item = items[position]
-        override fun getItemId(position: Int): Long = items[position].entry.packageName.hashCode().toLong()
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val v = convertView ?: LayoutInflater.from(context).inflate(R.layout.item_catalog_card, parent, false)
-            val item = items[position]
-            v.findViewById<ImageView?>(R.id.cardIcon)?.setImageDrawable(item.icon)
-            v.findViewById<TextView?>(R.id.cardName)?.text = item.shortLabel
-            v.setOnClickListener { onLaunch(item) }
-            v.setOnLongClickListener { onPlace(item); true }
-            return v
-        }
-    }
-
-    private class CatalogRowAdapter(
-        private val context: Context,
+        private val themeEngine: CockpitThemeEngine?,
         private val onLaunch: (Item) -> Unit,
         private val onPlace: (Item) -> Unit,
         private val onPin: (Item) -> Unit,
@@ -312,16 +386,26 @@ class AppCatalogController(
         override fun getItem(position: Int): Item = items[position]
         override fun getItemId(position: Int): Long = items[position].entry.packageName.hashCode().toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val v = convertView ?: LayoutInflater.from(context).inflate(R.layout.row_app_catalog, parent, false)
+            val card = convertView ?: LayoutInflater.from(context).inflate(R.layout.item_catalog_card, parent, false)
             val item = items[position]
-            v.findViewById<ImageView?>(R.id.appIcon)?.setImageDrawable(item.icon)
-            v.findViewById<TextView?>(R.id.appName)?.text = item.shortLabel
-            v.findViewById<TextView?>(R.id.appDestination)?.text = if (item.pinned) "★" else "☆"
-            v.findViewById<View?>(R.id.appDestination)?.setOnClickListener { onPin(item) }
-            v.findViewById<View?>(R.id.appLaunch)?.setOnClickListener { onLaunch(item) }
-            v.findViewById<View?>(R.id.appPlace)?.setOnClickListener { onPlace(item) }
-            v.setOnClickListener { onLaunch(item) }
-            return v
+            card.tag = item.entry.packageName
+            card.findViewById<ImageView>(R.id.cardIcon).setImageDrawable(item.icon)
+            card.findViewById<TextView>(R.id.cardName).apply {
+                text = item.shortLabel
+                val fallbackText = context.getColor(R.color.text_primary)
+                setTextColor(themeEngine?.styledColor("primary", fallbackText) ?: fallbackText)
+            }
+            card.findViewById<TextView>(R.id.cardPin).apply {
+                text = if (item.pinned) "★" else "☆"
+                setTextColor(context.getColor(if (item.pinned) R.color.accent_amber else R.color.text_secondary))
+                contentDescription = if (item.pinned) "Убрать из избранного" else "В избранное"
+                setOnClickListener { onPin(item) }
+            }
+            card.background = themeEngine?.styledSurface("catalogCard", null)
+                ?: context.getDrawable(R.drawable.bg_tile_oem)
+            card.setOnClickListener { onLaunch(item) }
+            card.setOnLongClickListener { onPlace(item); true }
+            return card
         }
     }
 }

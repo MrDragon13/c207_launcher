@@ -1,29 +1,54 @@
-# Emulator acceptance (emulator-5554)
+# E Coupé / C207 Drive — Emulator-5554 Acceptance Report
 
-Date: 2026-12-25
-Branch: `redesign-techdebt`
-Device: `emulator-5554` only (`192.168.1.92:5555` not used)
+- **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
+- **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
+- **Signed APK SHA-256:** `7BA4AC7F9DB8DC27678A39B7D72C1586CAB6BEC34B50ACB6ECE599754F5B1F0D`
+- **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
+- **Architecture:** `MainActivity.kt` = **277 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
+- **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 209 files)
+- **Unit tests:** `:app:testDebugUnitTest --offline` — **BUILD SUCCESSFUL** (incl. new tests for reaction button tint/alpha, double-tap & horizontal swipe artwork gestures, per-zone 3-finger swipe hit-test, 2-finger swipe map gesture + overlay block, catalog step-back, `dockSystemShade` staying `GONE`)
+- **Crash check:** `AndroidRuntime errors: 0`
 
-## Build / install (S1–S8 verification)
-- Built: `:app:testDebugUnitTest :app:assembleDebug --offline` (`BUILD SUCCESSFUL`, 225 tasks)
-- Quality gates: `check-no-raw-thread`, `check-no-double-bang`, `check-utf8` (154 files across all 11 modules), `check-modules` — all `OK`
-- Signed: AOSP platform key (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`, `versionCode = 2`, `sharedUserId = android.uid.system`), SHA-256 `70AAC2E105683C6EE9C52262EA5106D97C4BC4BF1841EC52A4CE7F28DC6C5447`
-- Install: `adb -s emulator-5554 install -r app-debug-platform.apk` → `Success`
-- Launch PID: `1928`
-- Scene switch (`--es switch_profile split_50_50`) → `force-stop` → relaunch PID: `1987`
+## Verified Live Fixes & 1:1 Parity Items (`emulator-5554`)
 
-## Logcat
-- `logcat -d -b crash`: empty (0 crashes)
-- `FATAL EXCEPTION / ANR in com.c207.drive / Process: com.c207.drive`: 0 matches
+1. **Top Command Bar (`01_home_info_centered.png`, `01_home_centered_clock.png`):**
+   - Floating `14px` L/R/T margins, `98px` height, champagne rim & dark underlay.
+   - Removed Wi-Fi shade button (`dockSystemShade` stays `View.GONE`, matching `8b17617`).
+   - Exact horizontal centering of `dockContextSlot` (`HH:mm` clock measured `x = 1142..1251`, center **`1196.5px`** vs `1200px`; previously `1161.5px`). Top Media Pill in `focus_100` also dead-centered in the silk arc.
+   - Clock tap toggles `HH:mm ↔ speed` without recursion (`AndroidRuntime errors: 0`).
+2. **Music Widget (`01_home_verified.png`, `01_home_after_playpause.png`, `01_home_liked.png`):**
+   - Fixed root cause of dead buttons after `onStop() → onStart()`: `MainRuntimeFactory.createHardwareLifecycle().stop()` now resets `running = false`, so `mediaSessionController`, `eventCenterBridge`, `mcuLogObserver`, and `preferredWifiController` restart properly. Verified live: `PLAYING → PAUSED → Settings (onStop) → Home (onStart) → PLAYING`.
+   - Fixed English-locale reaction detection (`"not selected"` alongside `"не выбрано"`) in `MediaSessionController.kt`.
+   - Ported `updateReactionButton` (`alpha 1f / 0.62f`, accent amber tint, `contentDescription`, `motion.animateVisibility`). Verified live in `dumpsys media_session` (`Like Selected`) + visually (`01_home_liked.png`).
+   - Ported `motion.flipIcon` on `btnPlayPause` & `btnDockPlayPause`, `transitionArtwork` / `transitionBackdropArtwork` + `deferredMedia` (1600ms), `btnPrev`/`btnNext` disabled alpha (`0.38f`), champagne focus rings, and full Amber→Blue `runArtworkMotionDemo()`.
+   - Ported `musicArtworkGestures` (double-tap opens Yandex Music in `media` zone while preserving `nav`, single tap stays on widget, horizontal swipe ≥48dp skips Next/Prev). Verified live (`01_home_cover_singletap.png`, `01_home_music_doubletap.png`, `01_home_back_from_music.png`).
+3. **Back Button & Recents (`recents_longpress.png`):**
+   - Ported `sendBackToActiveZone()` verbatim from `8b17617:5394-5410` (injects `KEYCODE_BACK` into active VD zone; closes temporary cover-tap Music via `closeZoneExplicit("media")` to avoid black `EntryScreen` flash).
+   - Ported `expandSystemRecents()` (`StatusBarManager.expandRecentsPanel` + `KEYCODE_APP_SWITCH` fallback). Verified live opening Android 14 Recents (`recents_longpress.png`).
+   - Connected `onZoneTouchedListener` and `onZoneClosedListener` on `VdHostController` so closing a VD zone restores native `musicCompanionPanel` or `leftZonePlaceholder`.
+4. **Multitouch Gestures:**
+   - `CockpitInputRouter` + `CockpitShellBinder`: per-zone 3-finger swipe down (`vdHost.visibleZoneAt` across all 3 pointers + `closeZoneAnimated`), 2-finger horizontal swipe (`handleNavigationGesture`: RIGHT maximizes `nav`, LEFT restores previous snapshot), `gestureConsumed`, and `overlayOpen` gating.
+5. **Startup Splash (`Theme.C207Drive.Boot` + `bootVeil`):**
+   - Added `res/values/styles.xml` (`#0B0F14` window background, no window animation) on `BootHomeActivity` and `MainActivity`.
+   - Added seamless `bootVeil` (`activity_boot_home.xml` reused verbatim) inside `CockpitShellHost` that stays visible until DataStore emits real settings, `applyTheme` + `applyActiveProfile` complete, and layout settles (`650ms` + `280ms` fade-out, `2500ms` safety cap).
+6. **Catalog, Studio, Scene Picker, Night Drive, Diagnostics, Vehicle Center, Board Journal:**
+   - Compact 3×3 (`03_apps_freq.png`) & Expanded 4-col (`17_apps_all.png`) 1:1 with `8b17617`, plus `handleBackStep()` (search → compact 3×3 → close).
+   - Studio inline `ListPopupWindow` app picker, active preset highlight, `studioRatioControls` hidden unless `Своя`, `%` labels, friendly Russian app names (`resolveAppLabel`).
+   - `Night Drive` smooth fade-out (`400/160/0ms`) + `nightHint` fade after `2800ms`.
+   - `overlay_diagnostics.xml` restored byte-exact from `8b17617` with real `Wi-Fi ADB` status probe.
+   - `Vehicle Center` single `E` chip + all 8 `Board Journal` tabs verified visually.
+   - `applyTheme` now updates `vdHost.setBorderStyle` / `borderAnimations`, `sportCockpitGauge.setPalette`, and `carTelemetryOverlay.setPalette`.
 
-## Previous Interactive Checklist Screenshots (same directory)
-- `01-home-compose.png` — Home / Compose shell + E-Coupe widget + VD host
-- `02-quick-controls.png` — Quick Controls panel
-- `03-journal.png` — Journal panel
-- `04-journal-tab-switched.png` — Journal tab switch
-- `05-settings.png` — Settings panel
-- `06-diagnostics.png` — Diagnostics panel
-- `07-after-restore.png` — after force-stop + relaunch (restore)
-- `08-scene-city-70-30.png` — scene applied (`city_70_30`)
-- `09-scene-switch-split-50-50.png` — scene switched to `split_50_50` via intent
-- `10-scene-restored-after-restart.png` — restart without extra restores `split_50_50`
+## Retained Approved Improvements vs `8b17617`
+
+1. Unclipped 2-line Car-tab hint in `overlay_settings_v3.xml`.
+2. Real `Wi-Fi ADB: OFF` status via `probeStatus(checkSocket = true)` (no hardcoded `5555`).
+3. Clean UTF-8 `IEventService` + `check-utf8.ps1` scanning `res/layout/*.xml`.
+4. Real brightness/Night Drive restore + unit-tested settings labels.
+5. Clean modular architecture (`MainActivity.kt` 277 LOC + 8 focused controllers + 10 dead files removed).
+
+## Deferred to Live Head Unit (C207 Android 14 HU)
+
+- `ShellOverlayWindowHost` (`TYPE_NAVIGATION_BAR_PANEL` window above system status bar).
+- Hardware CAN / `IEventService` / OEM 360° camera / COMAND / ACC sleep / rotary knob / BT call audio / GPS.
+- WireGuard VPN & real-car audio ducking.

@@ -468,17 +468,23 @@
         </LinearLayout>
 
         <!-- 4. Автомобиль -->
-        <LinearLayout
+        <ScrollView
             android:id="@+id/settingsPageCar"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical"
+            android:fillViewport="true"
+            android:scrollbars="none"
             android:visibility="gone">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="16px">
 
             <Switch android:tag="cockpit:quickAction|primary"
                 android:id="@+id/switchWindowSmartLogic"
                 android:layout_width="match_parent"
-                android:layout_height="72px"
+                android:layout_height="62px"
                 android:background="@drawable/bg_tile_oem"
                 android:focusable="true"
                 android:paddingStart="22px"
@@ -491,12 +497,13 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="10px"
                 android:orientation="horizontal">
 
                 <Button android:tag="cockpit:quickAction|primary"
                     android:id="@+id/btnToggleSpeedSource"
                     android:layout_width="0dp"
-                    android:layout_height="82px"
+                    android:layout_height="70px"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_oem"
                     android:focusable="true"
@@ -508,7 +515,7 @@
                 <Button android:tag="cockpit:quickAction|primary"
                     android:id="@+id/btnToggleAccRestore"
                     android:layout_width="0dp"
-                    android:layout_height="82px"
+                    android:layout_height="70px"
                     android:layout_marginStart="14px"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_oem"
@@ -522,13 +529,13 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14px"
+                android:layout_marginTop="10px"
                 android:orientation="horizontal">
 
                 <Button android:tag="cockpit:quickAction|primary"
                     android:id="@+id/btnSyncCarTime"
                     android:layout_width="0dp"
-                    android:layout_height="82px"
+                    android:layout_height="70px"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_oem"
                     android:focusable="true"
@@ -540,7 +547,7 @@
                 <Button android:tag="cockpit:quickAction|primary"
                     android:id="@+id/btnToggleWheelArtwork"
                     android:layout_width="0dp"
-                    android:layout_height="82px"
+                    android:layout_height="70px"
                     android:layout_marginStart="14px"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_oem"
@@ -553,7 +560,7 @@
                 <Button android:tag="cockpit:quickAction|primary"
                     android:id="@+id/btnSteeringThreshold"
                     android:layout_width="0dp"
-                    android:layout_height="82px"
+                    android:layout_height="70px"
                     android:layout_marginStart="14px"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_oem"
@@ -567,13 +574,13 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14px"
+                android:layout_marginTop="10px"
                 android:orientation="horizontal">
 
                 <Button android:tag="cockpit:quickAction|primary"
                     android:id="@+id/btnBlinkerSpeed"
                     android:layout_width="0dp"
-                    android:layout_height="82px"
+                    android:layout_height="70px"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile_oem"
                     android:focusable="true"
@@ -586,11 +593,12 @@
             <TextView android:tag="cockpit:|secondary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20px"
+                android:layout_marginTop="12px"
                 android:text="CAN является основным источником скорости; при пропадании GPS в городе последнее значение не сбрасывается в 0. Синхронизация RTC отправляется только вручную."
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
+        </ScrollView>
 
         <!-- 5. Система -->
         <LinearLayout
