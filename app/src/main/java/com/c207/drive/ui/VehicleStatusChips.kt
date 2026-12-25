@@ -48,7 +48,7 @@ object VehicleStatusChips {
             status.wiperStage?.takeIf { it > 0 }?.let { StatusChip("Дворники AUTO $it", 1) },
             StatusChip("Свет салона", 1).takeIf { status.interiorLightOn == true },
             StatusChip("ECO Start/Stop", 1).takeIf { status.ecoStartStop == true },
-            status.limActive?.let { if (it) StatusChip("????? LIM", 1) else StatusChip("????? TEMPO", 1) },
+            status.limActive?.let { if (it) StatusChip("Режим LIM", 1) else StatusChip("Режим TEMPO", 1) },
             StatusChip("PDC выкл", 1).takeIf { status.pdcOff == true },
             StatusChip("Люк откр", 1).takeIf { status.sunroofState == 1 },
             StatusChip("Люк проветр", 1).takeIf { status.sunroofState == 2 },

@@ -109,6 +109,7 @@ class CockpitShellHost(
     private var lastIsModern: Boolean = true
 
     init {
+        moveDockToTop()
         dockBack.setOnClickListener { callbacks.onBack() }
         dockBack.setOnLongClickListener {
             callbacks.onBackLongPress()
@@ -131,6 +132,20 @@ class CockpitShellHost(
         dockStatusCapsule.setOnClickListener { callbacks.onStatusCapsuleClick() }
         tvDockClock.setOnClickListener { callbacks.onClockToggleSpeed() }
         setContextSlot(ContextSlotMode.CLOCK)
+    }
+
+    private fun moveDockToTop() {
+        val parent = shellDock.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(shellDock)
+        if (index > 0) {
+            val divider = parent.getChildAt(index - 1)
+            parent.removeView(shellDock)
+            parent.addView(shellDock, 0)
+            if (divider != null && divider.layoutParams?.height == 1) {
+                parent.removeView(divider)
+                parent.addView(divider, 1)
+            }
+        }
     }
 
     fun applyTheme(

@@ -243,7 +243,7 @@ internal class CockpitShellBinder(
                         appendLine(vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized")
                     }
                     quickAndSettings.renderDiagnostics(info, iEventServiceBridge.recentEventsDump(120), debugToolsController.isRecording())
-                    shellHost.showOverlay(quickAndSettings.diagnosticsPanel, shellHost.dockQuickControls, floatingCloseFromLeft = false)
+                    shellHost.showOverlay(quickAndSettings.diagnosticsPanel, shellHost.dockQuickControls, floatingCloseFromLeft = null)
                 }
                 override fun onToggleWifiAdb() { platformActions.toggleWifiAdb() }
                 override fun onOpenWireGuard() {

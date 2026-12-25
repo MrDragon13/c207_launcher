@@ -139,6 +139,13 @@ class AppCatalogController(
         Button(context).apply {
             text = title
             isAllCaps = false
+            textSize = 14f
+            setTextColor(android.graphics.Color.parseColor("#F1EFEB"))
+            setPadding(16, 0, 16, 0)
+            minHeight = 0
+            minimumHeight = 0
+            gravity = android.view.Gravity.CENTER
+            includeFontPadding = false
             setBackgroundResource(R.drawable.bg_tile_oem)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                 marginEnd = 8

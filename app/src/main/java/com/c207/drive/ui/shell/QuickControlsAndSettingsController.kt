@@ -156,6 +156,11 @@ class QuickControlsAndSettingsController(
     }
 
     private fun bindQuickControls() {
+        val amber = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0BD87"))
+        val trackBg = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#44FFFFFF"))
+        seekQuickBrightness.progressTintList = amber
+        seekQuickBrightness.thumbTintList = amber
+        seekQuickBrightness.progressBackgroundTintList = trackBg
         btnCloseQuickControls.setOnClickListener { callbacks.onCloseOverlay() }
         btnNormalDisplay.setOnClickListener { exitNightDrive() }
         btnNightDrive.setOnClickListener { enterNightDrive() }
@@ -409,6 +414,10 @@ class QuickControlsAndSettingsController(
             }
         }"
         btnToggleAccent.text = "Акцент · ${accentLabel(draftAccent)}"
+        settingsV3Panel.findViewById<View?>(R.id.appearancePreview)?.visibility = View.VISIBLE
+        settingsV3Panel.findViewById<TextView?>(R.id.tvThemePreviewTitle)?.text =
+            if (draftTheme == CockpitTheme.MODERN) "Modern Living Cockpit v4" else "Classic / Material Flat"
+        settingsV3Panel.findViewById<TextView?>(R.id.tvThemePreviewDetail)?.text = accentLabel(draftAccent)
     }
 
     private fun accentLabel(accent: AccentTheme): String = when (accent) {

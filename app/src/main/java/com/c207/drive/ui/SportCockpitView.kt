@@ -462,8 +462,8 @@ class SportCockpitView @JvmOverloads constructor(
                 c.drawLine(left, y - 16f, left, y + 67f, paint)
             }
             val value = metricLabels[metric.ordinal]
-            val warning = (metric == Metric.BATTERY && s.voltage!! < 12f) ||
-                (metric == Metric.FUEL && s.fuel!! <= 15) ||
+            val warning = (metric == Metric.BATTERY && s.voltage != null && s.voltage < 12f) ||
+                (metric == Metric.FUEL && s.fuel != null && s.fuel <= 15) ||
                 (metric == Metric.RANGE && s.range != null && s.range <= 80)
             val tint = if (warning) 0xffe6ad58.toInt() else primary
             val iconX = left + slotWidth * .20f

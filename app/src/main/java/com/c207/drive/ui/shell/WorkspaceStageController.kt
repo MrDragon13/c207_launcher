@@ -82,6 +82,10 @@ class WorkspaceStageController(
 
     init {
         btnLaunchNavigator.setOnClickListener { callbacks.onLaunchNavigatorInZone() }
+        val amber = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E0BD87"))
+        seekTrack.progressTintList = amber
+        seekTrack.thumbTintList = amber
+        seekTrack.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#44FFFFFF"))
         btnNavigationZoneActions.setOnClickListener { callbacks.onOpenNavigationZoneActions() }
         coverFrame.setOnClickListener { callbacks.onOpenMediaPlayer() }
         btnPrev.setOnClickListener { callbacks.onMediaPrev() }
