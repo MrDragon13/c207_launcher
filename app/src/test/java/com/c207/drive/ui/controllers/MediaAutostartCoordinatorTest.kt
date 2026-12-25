@@ -133,4 +133,22 @@ class MediaAutostartCoordinatorTest {
         coordinator.onResume(accSleeping = false)
         assertNotNull("autostart should be scheduled again after stop/resume", scheduler.pending)
     }
+
+    @Test fun loneSignalSettlesAndSleepCancelsNextSignal() {
+        var now = 0L
+        val fake = FakeMusicAutostartGateway()
+        val queue = mutableListOf<Runnable>()
+        val c = MediaAutostartCoordinator(fake, { ShellStateV3() },
+            schedule = { task, delay -> assertEquals(220L, delay); queue.add(task) },
+            cancelTask = { queue.remove(it) }, clockMs = { now })
+        c.onMusicVisibilityChanged(true)
+        c.onMusicVisibilityChanged(false)
+        assertEquals(1, queue.size)
+        now = 220
+        queue.removeAt(0).run()
+        assertEquals(1, fake.launcherReadyCount)
+        c.onMusicVisibilityChanged(true)
+        c.onAccSleepStarted()
+        assertTrue(queue.isEmpty())
+    }
 }

@@ -41,11 +41,11 @@ class JournalRepository @Inject constructor(
         db.close()
     }
 
-    private val backupTables = listOf(
-        "trips", "refuels", "crank_events", "parking_sessions", "warmup_events",
-        "accel_runs", "service_items", "journal_entries", "route_clusters",
-        "wheel_ratio_history", "contour_events", "kv_state"
-    )
+    private val backupTables = com.c207.drive.journal.db.LegacyJournal.tables
+
+    fun hasSeparateLegacyHistory(): Boolean = readable().query(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='c207_legacy_import'"
+    ).use { !it.moveToFirst() }
 
     fun exportBackup(): JSONObject = transaction {
         val tables = JSONObject()
@@ -113,8 +113,9 @@ class JournalRepository @Inject constructor(
                     writable().insert(table, SQLiteDatabase.CONFLICT_NONE, values)
                 }
             }
+            putKv("active_trip_id", "0")
+            repairOwnerHistoryOilDatesIfNeeded()
         }
-        repairOwnerHistoryOilDatesIfNeeded()
     }
 
     fun seedOwnerHistoryIfEmpty() {

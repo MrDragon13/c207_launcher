@@ -114,7 +114,7 @@ class QuickControlsAndSettingsTest {
 
         // Diagnostics shows real port or OFF (never hardcoded 5555 when null)
         controller.renderDiagnostics("status", "events", recording = true, wifiAdbPort = null)
-        assertEquals("Wi-Fi ADB: OFF", root.findViewById<Button>(R.id.btnToggleWifiAdb).text.toString())
+        assertEquals("Wi-Fi ADB: нет подтверждения", root.findViewById<Button>(R.id.btnToggleWifiAdb).text.toString())
         assertEquals("REC: ON", root.findViewById<Button>(R.id.btnToggleDebugRecord).text.toString())
     }
 }

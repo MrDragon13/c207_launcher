@@ -39,6 +39,8 @@ class BoardJournalService(
             defaultDispatcher.limitedParallelism(1)
         }
     private val scope = CoroutineScope(SupervisorJob() + journalDispatcher)
+    @Volatile var startupWarning: String? = null
+        private set
     private val initialized = AtomicBoolean(false)
     private val closing = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
@@ -56,13 +58,19 @@ class BoardJournalService(
 
     internal fun isRunningForTest(): Boolean = startRequested.get() && !released.get()
 
-    private fun submit(block: () -> Unit) {
+    private fun submit(starting: Boolean = false, block: () -> Unit) {
         if (closing.get() || released.get()) return
         scope.launch {
             if (closing.get() || released.get()) return@launch
+            if (!starting && !initialized.get()) return@launch
             try {
                 block()
             } catch (e: Exception) {
+                if (starting) {
+                    startupWarning = "Бортжурнал недоступен. Исходная история сохранена. Откройте журнал для повтора."
+                    acceptingSamples = false
+                    startRequested.set(false)
+                }
                 android.util.Log.e("C207-Journal", "Journal operation failed", e)
             }
         }
@@ -77,7 +85,7 @@ class BoardJournalService(
         }
         val job = scope.launch {
             try {
-                if (canOwned.get() && sourceGeneration.get() == generation) {
+                if (initialized.get() && canOwned.get() && sourceGeneration.get() == generation) {
                     block()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -170,9 +178,12 @@ class BoardJournalService(
     override fun start() {
         if (released.get() || closing.get() || !startRequested.compareAndSet(false, true)) return
         acceptingSamples = true
-        submit {
-            if (!initialized.compareAndSet(false, true)) return@submit
-            repo.seedOwnerHistoryIfEmpty()
+        submit(starting = true) {
+            if (initialized.get()) return@submit
+            val separate = context.getDatabasePath(com.c207.drive.journal.db.LegacyJournal.NAME).exists() &&
+                repo.hasSeparateLegacyHistory()
+            startupWarning = if (separate) "Найдены две истории. Старая БД сохранена отдельно." else null
+            if (!separate) repo.seedOwnerHistoryIfEmpty()
             engineHours = repo.getKv("engine_hours")?.toDoubleOrNull() ?: 0.0
             lowBeamHours = repo.getKv("low_beam_hours")?.toDoubleOrNull() ?: 0.0
             highBeamHours = repo.getKv("high_beam_hours")?.toDoubleOrNull() ?: 0.0
@@ -188,6 +199,7 @@ class BoardJournalService(
             accelEngine.passiveEnabled = repo.getKv("passive_accel_enabled") != "0"
             repo.queryLatestContours().forEach { (k, v) -> lastContours[k] = v.isOpen }
             refreshSnapshotLocked(force = true)
+            initialized.set(true)
         }
         periodicJob.getAndSet(scope.launch {
             while (isActive) {
@@ -251,6 +263,11 @@ class BoardJournalService(
     }
 
     fun currentSnapshot(): JournalSummarySnapshot = lastSnapshot
+
+    // PREPARE can be followed by a cancelled sleep. Checkpoint without ending the trip.
+    fun prepareForSuspend() {
+        submit { persistCountersLocked() }
+    }
 
     fun onAccSleeping(sleeping: Boolean) {
         acceptingSamples = !sleeping
@@ -725,25 +742,55 @@ class BoardJournalService(
         }
     }
 
+    private fun requireParked() {
+        val now = System.currentTimeMillis()
+        fun recent(type: Class<*>) = observedAt[type]?.let { now - it in 0..5_000 } == true
+        val stopped = recent(RawCanC207Decoder.Reading.WheelSpeeds::class.java) && speedKmh?.let { it < 1f } == true
+        val engineOff = (recent(RawCanC207Decoder.Reading.Engine::class.java) && rpm?.let { it <= 150 } == true) ||
+            (recent(RawCanC207Decoder.Reading.Ignition::class.java) && ignition in setOf("ACC", "OFF"))
+        require(acceptingSamples && canOwned.get() && !tripAggregator.isActive() && stopped && engineOff) {
+            "Для восстановления нужна подтверждённая стоянка с выключенным двигателем"
+        }
+    }
+
+    private val restoring = AtomicBoolean()
+
     fun restoreBackup(uri: android.net.Uri, onDone: (Result<Unit>) -> Unit) {
-        submit {
+        if (!restoring.compareAndSet(false, true)) {
+            onDone(Result.failure(IllegalStateException("Восстановление уже выполняется")))
+            return
+        }
+        scope.launch {
             val result = runCatching {
-                require(!tripAggregator.isActive() && (rpm ?: 0) <= 150 && (speedKmh ?: 0f) < 1f) { "Завершите поездку перед восстановлением" }
-                val data = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val buffer = java.io.ByteArrayOutputStream()
-                    val chunk = ByteArray(8192)
-                    while (true) {
-                        val count = stream.read(chunk)
-                        if (count < 0) break
-                        require(buffer.size() + count <= 64 * 1024 * 1024) { "Слишком большой файл" }
-                        buffer.write(chunk, 0, count)
-                    }
-                    buffer.toString(Charsets.UTF_8.name())
-                } ?: error("Файл недоступен")
+                check(initialized.get() && !closing.get()) { "Бортжурнал недоступен" }
+                requireParked()
+                val generation = sourceGeneration.get()
+                val data = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val buffer = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        while (true) {
+                            val count = stream.read(chunk)
+                            if (count < 0) break
+                            require(buffer.size() + count <= 64 * 1024 * 1024) { "Слишком большой файл" }
+                            buffer.write(chunk, 0, count)
+                        }
+                        buffer.toString(Charsets.UTF_8.name())
+                    } ?: error("Файл недоступен")
+                    org.json.JSONObject(raw)
+                }
+                check(!closing.get() && generation == sourceGeneration.get()) { "Сессия автомобиля изменилась" }
+                requireParked()
                 persistCountersLocked()
-                File(JournalExporter.directory(context), "c207_before_restore_${System.currentTimeMillis()}.json").writeText(repo.exportBackup().toString())
-                repo.restoreBackup(org.json.JSONObject(data))
-                recoveryTrip = null; activeTripId = 0L; repo.putKv("active_trip_id", "0")
+                val before = File(JournalExporter.directory(context), "c207_before_restore_${System.currentTimeMillis()}.json")
+                before.outputStream().use {
+                    it.write(repo.exportBackup().toString().toByteArray(Charsets.UTF_8))
+                    it.fd.sync()
+                }
+                requireParked()
+                check(generation == sourceGeneration.get())
+                repo.restoreBackup(data)
+                recoveryTrip = null; activeTripId = 0L
                 engineHours = repo.getKv("engine_hours")?.toDoubleOrNull() ?: 0.0
                 lowBeamHours = repo.getKv("low_beam_hours")?.toDoubleOrNull() ?: 0.0
                 highBeamHours = repo.getKv("high_beam_hours")?.toDoubleOrNull() ?: 0.0
@@ -759,6 +806,7 @@ class BoardJournalService(
                 lastContours.clear(); repo.queryLatestContours().forEach { (k, v) -> lastContours[k] = v.isOpen }
                 refreshSnapshotLocked(force = true)
             }
+            restoring.set(false)
             postToMain { onDone(result) }
         }
     }

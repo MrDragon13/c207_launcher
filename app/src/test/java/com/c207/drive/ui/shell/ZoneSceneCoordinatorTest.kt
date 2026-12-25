@@ -19,7 +19,11 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ZoneSceneCoordinatorTest {
 
-    private fun createCoordinator(): Pair<ZoneSceneCoordinator, MutableList<String>> {
+    private fun createCoordinator(
+        placement: (com.c207.drive.core.model.WorkspaceProfile, DriveSettings, (Boolean?) -> Unit) -> Unit =
+            { _, _, result -> result(true) },
+        saved: (DriveSettings) -> Unit = {},
+    ): Pair<ZoneSceneCoordinator, MutableList<String>> {
         val activity = Robolectric.buildActivity(AppCompatActivity::class.java).setup().get()
         activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
         val root = LayoutInflater.from(activity).inflate(R.layout.activity_main, null, false)
@@ -60,8 +64,9 @@ class ZoneSceneCoordinatorTest {
         val coordinator = ZoneSceneCoordinator(
             activity = activity,
             settingsProvider = { settings },
-            updateSettings = { transform -> settings = transform(settings) },
+            updateSettings = { transform -> settings = transform(settings); saved(settings) },
             vdHostController = vdController,
+            place = placement,
             shellHost = shellHost,
             stageController = stage,
             layoutProvider = { DisplayLayoutSnapshot.DEFAULT_GT7_BASELINE },
@@ -115,5 +120,41 @@ class ZoneSceneCoordinatorTest {
         assertEquals("Медиа", coordinator.friendlyZoneName("media"))
         assertEquals("Автомобиль", coordinator.friendlyZoneName("vehicle"))
         assertEquals("AUX", coordinator.friendlyZoneName("aux"))
+    }
+
+    @Test fun failedPlacementKeepsSettingsAndRetriesExactTargetOnlyAfterVerification() {
+        val attempts = mutableListOf<String>()
+        val saved = mutableListOf<DriveSettings>()
+        lateinit var complete: (Boolean?) -> Unit
+        val (coordinator, events) = createCoordinator({ profile, _, result ->
+            attempts += profile.id
+            complete = result
+        }, { saved += it })
+        val target = BuiltInProfiles.ID_CUSTOM
+        coordinator.applyActiveProfile(target, true, 62)
+        assertTrue(saved.isEmpty())
+        complete(false)
+        assertTrue(coordinator.sceneApplyFailed)
+        assertTrue(saved.isEmpty())
+        assertFalse(events.any { it.startsWith("scene:") })
+        coordinator.retryLast()
+        assertEquals(listOf(target, target), attempts)
+        complete(true)
+        assertEquals(62, saved.single().customPrimaryPercent)
+        assertEquals(target, saved.single().activeProfileId)
+        assertFalse(coordinator.sceneApplyFailed)
+    }
+
+    @Test fun closedZoneAndTemporaryPlayerSurviveRestoreWithoutPersistence() {
+        var seen = emptyList<String>()
+        val (coordinator, _) = createCoordinator({ profile, _, done ->
+            seen = profile.zones.mapNotNull { (it.content as? com.c207.drive.core.model.ContentSpec.AndroidApp)?.packageName }
+            done(true)
+        }, { error("Temporary changes must not persist") })
+        coordinator.applyActiveProfile(BuiltInProfiles.ID_CITY_70_30, false)
+        coordinator.onZoneClosed("nav")
+        coordinator.openPreferredMedia("test.player")
+        coordinator.applyActiveProfile(BuiltInProfiles.ID_CITY_70_30, false)
+        assertEquals(listOf("test.player"), seen)
     }
 }

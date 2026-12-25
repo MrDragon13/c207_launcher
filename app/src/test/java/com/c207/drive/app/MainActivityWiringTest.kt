@@ -1,4 +1,4 @@
-﻿package com.c207.drive.app
+package com.c207.drive.app
 
 import com.c207.drive.MainActivity
 import com.c207.drive.domain.LifecycleBound
@@ -26,13 +26,17 @@ class MainActivityWiringTest {
         activity.testControllers = listOf(controller)
         ac.pause().stop()
         assertEquals(listOf("stop"), controller.calls)
+        activity.testControllers = null
+        ac.destroy()
     }
 
     @Test
     fun mainActivityStaysThinWithoutRawThreadsAndWiresAllHardwareStacks() {
         val source = mainActivitySource()
+        val session = File("src/main/java/com/c207/drive/app/RuntimeSession.kt").readText()
         val lineCount = source.lines().size
         assertTrue("MainActivity.kt must be <= 280 LOC, got $lineCount", lineCount <= 280)
+        assertTrue("Keep lifecycle code readable", source.lineSequence().all { it.length <= 160 })
         assertFalse("MainActivity must not create raw Thread directly", Regex("""\bThread\s*\(""").containsMatchIn(source))
         listOf(
             "iEventServiceBridge",
@@ -41,12 +45,11 @@ class MainActivityWiringTest {
             "mediaSessionController",
             "mediaAutostartCoordinator",
             "preferredWifiController",
-            "warmMusicHost",
             "oemGate.openComand()",
-            "initialSceneApplied",
-            "pendingSceneIntentId"
+            "SceneResumeGate",
+            "onPriorityChanged"
         ).forEach { symbol ->
-            assertTrue("Expected $symbol to be wired in MainActivity.kt", source.contains(symbol))
+            assertTrue("Expected $symbol to be wired in MainActivity.kt", source.contains(symbol) || session.contains(symbol))
         }
     }
 

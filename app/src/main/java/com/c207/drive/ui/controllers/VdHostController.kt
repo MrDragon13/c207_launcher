@@ -30,6 +30,9 @@ class VdHostController(
     private var veilOverlay: ZoneTransitionVeilOverlay? = null
     private val sceneGeneration = AtomicLong(0L)
     private var lastAppliedWindows: Map<String, Pair<String, Rect>> = emptyMap()
+    private var lastActivities: Map<String, String?> = emptyMap()
+    private var pending: ((Boolean?) -> Unit)? = null
+    val inTransition get() = pending != null
     private var pendingExplicitProfileId: String? = null
 
     var activeProfileId: String? = null
@@ -77,7 +80,6 @@ class VdHostController(
                 controller.bind(ZoneOverlayViews(frameOverlay, transitionVeil))
             }
             zoneWindowController = controller
-            container.post { applyDefaultSceneIfPossible(host) }
         }
         return container
     }
@@ -125,38 +127,68 @@ class VdHostController(
     }
 
     fun applyProfile(profileId: String, host: VirtualDisplayZoneHost? = vdHost) {
-        if (host == null) return
-        val controller = zoneWindowController ?: return
-        val settings = settingsProvider()
-        val profile = profileResolver(profileId)
-        val layout = layoutProvider()
-        val expected = computeExpectedWindows(profile, layout, settings)
+        if (host !== vdHost) return
+        transition(profileResolver(profileId), settingsProvider()) {}
+    }
+
+    /** true = verified, false = failed, null = superseded by lifecycle or another request. */
+    fun transition(profile: WorkspaceProfile, settings: DriveSettings, complete: (Boolean?) -> Unit) {
+        val host = vdHost ?: return complete(false)
+        val controller = zoneWindowController ?: return complete(false)
+        val expected = computeExpectedWindows(profile, layoutProvider(), settings)
+        val activities = profile.zones.associate { it.id to (it.content as? ContentSpec.AndroidApp)?.activityName }
         val gen = sceneGeneration.incrementAndGet()
-        val previous = lastAppliedWindows
-        if (expected.isEmpty()) {
-            activeProfileId = profile.id
-            lastAppliedWindows = emptyMap()
-            pendingExplicitProfileId = null
-            runCatching { host.releaseInactiveZones(emptySet()) }
-            return
+        // Preserve the last confirmed placement across a burst of competing requests.
+        if (pending == null) {
+            val visible = controller.visibleZoneIds(lastAppliedWindows)
+            lastAppliedWindows = lastAppliedWindows.filterKeys { it in visible }
         }
-        runCatching {
+        pending?.invoke(null)
+        pending = complete
+        val previous = lastAppliedWindows
+        val oldDensity = settingsProvider().vdDpi
+        fun finish(success: Boolean, recovered: Boolean = true) {
+            if (gen != sceneGeneration.get() || pending == null) return
+            pending = null
+            pendingExplicitProfileId = null
+            if (success) {
+                activeProfileId = profile.id
+                lastAppliedWindows = expected
+                lastActivities = activities
+            } else {
+                host.setDensityDpi(oldDensity)
+                if (!recovered) {
+                    activeProfileId = null
+                    lastAppliedWindows = emptyMap()
+                    lastActivities = emptyMap()
+                }
+            }
+            complete(success)
+        }
+        try {
+            host.setDensityDpi(settings.vdDpi)
             controller.applySceneTransition(
                 expected = expected,
-                activities = emptyMap(),
+                activities = activities,
                 previousVisible = previous,
-                rollbackActivities = emptyMap(),
+                rollbackActivities = lastActivities,
                 generation = gen,
-                onCommit = {
-                    activeProfileId = profile.id
-                    lastAppliedWindows = expected
-                    pendingExplicitProfileId = null
-                },
-                onRollback = { recovered ->
-                    if (!recovered) activeProfileId = null
-                }
+                onFirstResult = { if (!it) host.setDensityDpi(oldDensity) },
+                onCommit = { finish(true) },
+                onRollback = { recovered -> finish(false, recovered) },
             )
+        } catch (error: RuntimeException) {
+            if (pending == null) throw error
+            android.util.Log.w("VdHost", "Scene placement failed", error)
+            host.setDensityDpi(oldDensity)
+            val rollback = runCatching { host.applyZones(previous, lastActivities) }.getOrNull()
+            if (rollback == null) finish(false, false)
+            else host.awaitPlacement(rollback, { gen == sceneGeneration.get() }) { finish(false, it) }
         }
+    }
+
+    fun reconcile() {
+        if (!inTransition) zoneWindowController?.reconcileSceneGeometry(com.c207.drive.shell.v3.ShellStateV3())
     }
 
     fun restoreCurrentScene(pendingIntentProfileId: String? = null) {
@@ -174,10 +206,16 @@ class VdHostController(
     fun currentGeneration(): Long = sceneGeneration.get()
 
     fun stop() {
+        sceneGeneration.incrementAndGet()
+        val cancelled = pending
+        pending = null
+        pendingExplicitProfileId = null
         zoneWindowController?.stop()
+        cancelled?.invoke(null)
     }
 
     fun release() {
+        stop()
         val controller = zoneWindowController
         if (controller != null) {
             runCatching { controller.release() }

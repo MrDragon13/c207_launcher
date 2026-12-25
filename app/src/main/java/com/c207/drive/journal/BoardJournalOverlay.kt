@@ -98,6 +98,10 @@ class BoardJournalOverlay(
     }
 
     fun show(initialTab: Tab = currentTab) {
+        service.startupWarning?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            service.start()
+        }
         currentTab = initialTab
         rootView.visibility = View.VISIBLE
         service.addListener(snapshotListener)

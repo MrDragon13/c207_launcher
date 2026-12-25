@@ -36,6 +36,7 @@ import com.c207.drive.shell.v3.MotionChoreographer
 import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.ui.MiniCockpitWidgetView
 import com.c207.drive.ui.art.CarRenderView
+import com.c207.drive.ui.climate.ClimateComposer
 import com.c207.drive.ui.art.blurAlbumBackdrop
 import com.c207.drive.ui.panels.GrandTouringMedia
 import com.c207.drive.vehicle.VehicleStatus
@@ -244,23 +245,30 @@ class WorkspaceStageController(
         showNavStandby: Boolean,
         navAppLabel: String = "Yandex Navi",
         showMediaWidget: Boolean = true,
+        mode: MotionMode = MotionMode.OFF,
     ) {
         val rects = layout.zoneRects(profile)
         val zonesById = profile.zones.associateBy { it.id }
         val topOffset = layout.effectiveInsetTop
 
-        leftZonePlaceholder.visibility = View.GONE
-        musicCompanionPanel.visibility = View.GONE
-        vehicleZoneCard.visibility = View.GONE
+        val panels = listOf(leftZonePlaceholder, musicCompanionPanel, vehicleZoneCard)
+        val layoutMotion = motion?.layoutMotion
+        val before = panels.associateWith { layoutMotion?.bounds(it) }
+        val visible = mutableSetOf<View>()
 
         for (r in rects) {
             val spec = zonesById[r.zoneId] ?: continue
             val localTop = (r.top - topOffset).coerceAtLeast(0)
             when (spec.content) {
                 is ContentSpec.AndroidApp -> {
+                    if (spec.id == "media" && showMediaWidget) {
+                        placeView(musicCompanionPanel, r.left, localTop, r.widthPx, r.heightPx)
+                        grandTouringMedia.resize(r.widthPx)
+                        visible += musicCompanionPanel
+                    }
                     if (showNavStandby && spec.id == "nav") {
                         placeView(leftZonePlaceholder, r.left, localTop, r.widthPx, r.heightPx)
-                        leftZonePlaceholder.visibility = View.VISIBLE
+                        visible += leftZonePlaceholder
                         btnLaunchNavigator.text = btnLaunchNavigator.context.getString(
                             R.string.navigation_standby_open_app,
                             navAppLabel
@@ -271,14 +279,24 @@ class WorkspaceStageController(
                     if (showMediaWidget) {
                         placeView(musicCompanionPanel, r.left, localTop, r.widthPx, r.heightPx)
                         grandTouringMedia.resize(r.widthPx)
-                        musicCompanionPanel.visibility = View.VISIBLE
+                        visible += musicCompanionPanel
                     }
                 }
                 is ContentSpec.VehicleWidget -> {
                     placeView(vehicleZoneCard, r.left, localTop, r.widthPx, r.heightPx)
-                    vehicleZoneCard.visibility = View.VISIBLE
+                    visible += vehicleZoneCard
                 }
                 else -> Unit
+            }
+        }
+        for (panel in panels) {
+            if (panel in visible) {
+                panel.visibility = View.VISIBLE
+                layoutMotion?.move(panel, before[panel], mode, maxTranslationPx = 180f)
+            } else if (motion != null) {
+                motion.toggleNative(panel, false, mode)
+            } else {
+                panel.visibility = View.GONE
             }
         }
     }
@@ -526,8 +544,7 @@ class WorkspaceStageController(
     }
 
     fun renderVehicle(status: VehicleStatus, settings: DriveSettings) {
-        val hasAny = status.speed != null || status.rpm != null || status.coolantTempC != null ||
-            status.batteryVoltage != null || status.fuelPercent != null
+        val hasAny = status.speed != null || status.hasCarReadings || status.fuelLiters != null
         tvZone3EmptyStatus.visibility = if (hasAny) View.GONE else View.VISIBLE
         val fuelLiters = status.fuelLiters
         val fuelPct = status.fuelPercent ?: fuelLiters?.let { VehicleSignalSemantics.fuelPercentFromLiters(it) }
@@ -575,21 +592,18 @@ class WorkspaceStageController(
                 fuelLiters = fuelLiters,
                 showFuelLiters = settings.showFuelLiters,
                 rangeKm = status.rangeKm,
+                rangeEstimated = status.rangeKmIsEstimate,
                 isParked = status.gearLabel == "P" || status.parkGear == true,
                 isFrost = (status.outsideTempC ?: 10f) <= 3f
             )
         )
-        val hasClimate = status.climateTempDriverC != null || status.climateTempPassengerC != null || status.climateFanLevelCan1 != null
-        zone3ClimateContainer.visibility = if (hasClimate) View.VISIBLE else View.GONE
-        if (hasClimate) {
-            tvZone3ClimL.text = status.climateTempDriverC?.let { "${it.toInt()}°" } ?: "--°"
-            tvZone3ClimR.text = status.climateTempPassengerC?.let { "${it.toInt()}°" } ?: "--°"
-            pbZone3ClimFan.progress = (status.climateFanLevelCan1 ?: 0).coerceIn(0, 5)
-            tvZone3ClimStatus.text = when {
-                status.climateAutoCan1 == true -> "КЛИМАТ · AUTO"
-                status.climateFanAutoCan1 == true -> "КЛИМАТ · AUTO FAN"
-                else -> "КЛИМАТ · CAN1"
-            }
+        val climate = status.combinedClimate()
+        zone3ClimateContainer.visibility = if (climate.available) View.VISIBLE else View.GONE
+        if (climate.available) {
+            tvZone3ClimL.text = ClimateComposer.tempLabel(climate.driverTemp)
+            tvZone3ClimR.text = ClimateComposer.tempLabel(climate.passengerTemp)
+            pbZone3ClimFan.progress = climate.fanLevel ?: 0
+            tvZone3ClimStatus.text = listOf(climate.airflow(), climate.modes()).filter(String::isNotEmpty).joinToString(" · ")
         }
     }
 

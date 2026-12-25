@@ -219,6 +219,15 @@ class TelemetryController(
      */
     fun onRawCanObserved(frames: Map<Int, com.c207.drive.vehicle.RawCanC207Decoder.Reading>, nowMs: Long): Boolean {
         if (suspended) return false
+        // The coalescer only delivers changed values. A steady 60 km/h is still a new sample.
+        var sampled = false
+        frames.forEach { (id, reading) ->
+            if (reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.WheelSpeeds ||
+                reading is com.c207.drive.vehicle.RawCanC207Decoder.Reading.Engine) {
+                vehicleRepo.onDecodedCanFrame(id, reading)
+                sampled = true
+            }
+        }
         var turnSignalFreshEdge = false
         if (frames.values.any { it is com.c207.drive.vehicle.RawCanC207Decoder.Reading.DriverControls }) {
             val wasFresh = vehicleRepo.isTurnSignalSourceFresh(nowMs)
@@ -235,6 +244,7 @@ class TelemetryController(
             syncTripFuelStats(nowMs)
             if (visibleRange() != before) emitState()
         }
+        if (sampled || turnSignalFreshEdge) emitState(force = turnSignalFreshEdge)
         return turnSignalFreshEdge
     }
 
@@ -334,6 +344,7 @@ class TelemetryController(
                 val temp = match?.groupValues?.get(1)?.toDoubleOrNull()?.toInt()
                 if (temp != null) {
                     mainHandler.post {
+                        if (!started || suspended) return@post
                         val label = "${temp}°C"
                         vehicleRepo.onWeatherUpdated(temp, label)
                         emitState()

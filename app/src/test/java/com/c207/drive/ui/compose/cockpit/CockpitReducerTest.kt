@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.compose.cockpit
+package com.c207.drive.ui.compose.cockpit
 
 import com.c207.drive.core.model.VehicleSignal
 import com.c207.drive.core.model.VehicleState

@@ -56,6 +56,10 @@ class CockpitShellHost(
 
     val root: View = existingRoot ?: LayoutInflater.from(activity).inflate(R.layout.activity_main, null, false)
     val workspaceLayer: FrameLayout = root.findViewById(R.id.workspaceLayer)
+    val container = FrameLayout(activity).apply {
+        if (root.parent == null) addView(root, FrameLayout.LayoutParams(-1, -1))
+    }
+    var onOverlayChanged: ((View?) -> Unit)? = null
     val overlayPanels: FrameLayout = root.findViewById(R.id.overlayPanels)
     val overlayScrim: View = root.findViewById(R.id.overlayScrim)
     val shellDock: ViewGroup = root.findViewById(R.id.shellDock)
@@ -238,7 +242,7 @@ class CockpitShellHost(
      * Frame 1 never exposes raw XML before DataStore emits theme & active scene.
      */
     private fun installBootVeil(activity: Activity) {
-        val rootFrame = root as? FrameLayout ?: return
+        val rootFrame = container
         val veil = LayoutInflater.from(activity).inflate(R.layout.activity_boot_home, rootFrame, false).apply {
             isClickable = true
             isFocusable = true
@@ -264,7 +268,6 @@ class CockpitShellHost(
         val veil = bootVeil ?: return
         bootSafetyRunnable?.let(veil::removeCallbacks)
         bootSafetyRunnable = null
-        bootVeil = null
         val fadeMs = when (mode) {
             MotionMode.FULL -> 280L
             MotionMode.REDUCED -> 140L
@@ -277,10 +280,12 @@ class CockpitShellHost(
             if (fadeMs <= 0L) {
                 veil.visibility = View.GONE
                 parent?.removeView(veil)
+                bootVeil = null
             } else {
                 veil.animate().alpha(0f).setDuration(fadeMs).withEndAction {
                     veil.visibility = View.GONE
                     parent?.removeView(veil)
+                    bootVeil = null
                 }.start()
             }
         }
@@ -289,10 +294,12 @@ class CockpitShellHost(
     }
 
     fun release() {
+        motion.cancelAll()
         bootVeil?.let { v ->
             bootSafetyRunnable?.let(v::removeCallbacks)
             bootSettleRunnable?.let(v::removeCallbacks)
             v.animate().cancel()
+            (v.parent as? ViewGroup)?.removeView(v)
         }
         bootSafetyRunnable = null
         bootSettleRunnable = null
@@ -382,6 +389,8 @@ class CockpitShellHost(
 
     private var lastDockPlaying: Boolean? = null
     private var lastDockCover: Bitmap? = null
+    private var lastDockTitle: String? = null
+    private var lastDockArtist: String? = null
     private var lastDockPackage: String? = null
 
     fun updateMediaPill(
@@ -391,13 +400,17 @@ class CockpitShellHost(
         cover: Bitmap? = null,
         showDivider: Boolean = false,
         activePackage: String? = null,
+        textDurationMs: Long = 1400L,
     ) {
         val prevCover = lastDockCover
         val prevPlaying = lastDockPlaying
         val prevPkg = lastDockPackage
         lastDockPackage = activePackage
-        tvDockTrack.text = title
-        tvDockArtist.text = artist
+        val mode = if (prevPlaying != null && currentContextSlot == ContextSlotMode.MEDIA_PILL) activeMotionMode else MotionMode.OFF
+        if (lastDockTitle != title) motion.transitionMediaText(tvDockTrack, title, mode, textDurationMs)
+        if (lastDockArtist != artist) motion.transitionMediaText(tvDockArtist, artist, mode, textDurationMs)
+        lastDockTitle = title
+        lastDockArtist = artist
         dockMediaDivider.visibility = if (showDivider && lastIsModern) View.VISIBLE else View.GONE
 
         if (prevPlaying != isPlaying) {
@@ -469,6 +482,7 @@ class CockpitShellHost(
             previous.visibility = View.GONE
         }
         activeOverlay = panel
+        onOverlayChanged?.invoke(panel)
         overlayScrim.visibility = View.VISIBLE
         overlayScrim.alpha = 1f
         panel.visibility = View.VISIBLE
@@ -484,6 +498,7 @@ class CockpitShellHost(
     fun dismissOverlays() {
         activeOverlay?.visibility = View.GONE
         activeOverlay = null
+        onOverlayChanged?.invoke(null)
         overlayScrim.visibility = View.GONE
         btnPanelFloatingClose.visibility = View.GONE
         catalogFloatingControls.visibility = View.GONE

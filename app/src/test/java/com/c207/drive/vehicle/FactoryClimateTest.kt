@@ -154,23 +154,21 @@ class FactoryClimateTest {
         assertEquals(SignalQuality.UNVERIFIED, active.parkGear.quality)
         assertTrue(active.climate.value!!.hasVerifiedReading())
 
-        // CAN values never expire: the last received speed is still current, and
-        // GPS cannot displace a live CAN value.
         now += VehicleStateRepository.SPEED_TTL_MS + 500L
-        assertEquals(SignalQuality.VALID, repo.currentState().speedKmh.quality)
+        assertEquals(SignalQuality.STALE, repo.currentState().speedKmh.quality)
         assertEquals(0, repo.currentState().speedKmh.value)
         repo.onGpsSpeed(42)
-        assertEquals(0, repo.currentState().speedKmh.value)
-        assertEquals("zxw_can_speed", repo.currentState().speedKmh.source)
+        assertEquals(42, repo.currentState().speedKmh.value)
+        assertEquals("gps", repo.currentState().speedKmh.source)
 
         // CAN returns -> takes priority over GPS again
         repo.onCanSpeed(48)
         assertEquals(48, repo.currentState().speedKmh.value)
         assertEquals("zxw_can_speed", repo.currentState().speedKmh.source)
 
-        // Advance way past all TTLs -> CAN values are held as last known
+        // Sampled RPM expires independently from event-driven state.
         now += 120_000L
-        assertEquals(SignalQuality.VALID, repo.currentState().rpm.quality)
+        assertEquals(SignalQuality.STALE, repo.currentState().rpm.quality)
         assertEquals(SignalQuality.VALID, repo.currentState().gearLabel.quality)
         assertEquals(SignalQuality.UNVERIFIED, repo.currentState().parkGear.quality)
         assertEquals(SignalQuality.VALID, repo.currentState().climate.quality)

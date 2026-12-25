@@ -72,6 +72,14 @@ class SceneMenuControllerTest {
         controller.bindZoneActions("nav", "NAV", "desc", false, listOf("media" to "MEDIA"))
         root.findViewById<View>(R.id.btnZoneSwapFirst).performClick()
         assertEquals("swap:nav:media", events.last())
+        controller.updateStudioDraft(BuiltInProfiles.ID_INFO_50_25_25, 50)
+        root.findViewById<View>(R.id.previewZone3).performLongClick()
+        assertEquals("actions:vehicle", events.last())
+        controller.bindZoneActions("vehicle", "Автомобиль", "", false, emptyList())
+        assertEquals(View.GONE, root.findViewById<View>(R.id.btnZoneChooseApp).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.btnRestartZoneApp).visibility)
+        controller.updateStudioDraft(BuiltInProfiles.ID_CUSTOM, 85)
+        assertEquals("80 %", root.findViewById<TextView>(R.id.tvPreviewZone1Dims).text.toString())
     }
 
     @Test

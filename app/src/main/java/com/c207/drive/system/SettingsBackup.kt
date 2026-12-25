@@ -229,6 +229,10 @@ object BackupCodec {
                 require(ms in 500..5000) { "artworkTransitionMs вне диапазона (500..5000): $ms" }
             } ?: fallback.artworkTransitionMs,
             showSteeringArtwork = reqBool("showSteeringArtwork") ?: fallback.showSteeringArtwork,
+            steeringThresholdDeg = reqInt("steeringThresholdDeg")?.also { require(it in 5..60) }
+                ?: fallback.steeringThresholdDeg,
+            blinkerHalfPeriodMs = reqInt("blinkerHalfPeriodMs")?.also { require(it in 150..1000) }
+                ?: fallback.blinkerHalfPeriodMs,
             windowSmartLogic = reqBool("windowSmartLogic") ?: fallback.windowSmartLogic,
             debugHttpEnabled = reqBool("debugHttpEnabled") ?: fallback.debugHttpEnabled,
             showFuelLiters = showFuelLiters,

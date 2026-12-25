@@ -23,6 +23,7 @@ import java.util.TimeZone
  */
 class RealCanLogReplayTest {
     private val realLogFile = File(
+        System.getenv("C207_CAN_REPLAY") ?:
         "C:\\Users\\Maksim\\.gemini\\antigravity\\brain\\77acfffe-293c-4abc-acd8-58a60e9ec533\\scratch\\can1_fulltank_2237.log"
     )
 

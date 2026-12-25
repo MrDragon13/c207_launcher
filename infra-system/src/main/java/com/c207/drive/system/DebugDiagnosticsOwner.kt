@@ -29,6 +29,12 @@ open class DebugDiagnosticsOwner(
         uiCallback = onStateChanged
     }
 
+    /** Releasing an older Activity must not detach the new Activity's callback. */
+    fun detachIfCurrent(callback: () -> Unit, releasing: Boolean) {
+        if (uiCallback != null && uiCallback !== callback) return
+        if (releasing) detachCallbacks() else detachUi()
+    }
+
     open fun detachUi() {
         uiCallback = null
     }
@@ -139,7 +145,7 @@ open class DebugDiagnosticsOwner(
         val hasAction = uiCb != null || onStateChanged !== NOOP
         if (!hasAction) return
         mainPoster(Runnable {
-            uiCb?.let { cb ->
+            uiCb?.takeIf { it === uiCallback }?.let { cb ->
                 runCatching { cb() }.onFailure { onError("uiCallback failed", it) }
             }
             if (onStateChanged !== NOOP) {

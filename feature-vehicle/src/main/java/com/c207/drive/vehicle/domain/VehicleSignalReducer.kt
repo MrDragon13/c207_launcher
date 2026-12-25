@@ -87,11 +87,11 @@ object VehicleSignalReducer {
         var ctxUpdate = ReducerContextUpdate()
         var s = state
 
-        fun <T> applyIfNotValid(old: VehicleSignal<T>, value: T?, verified: Boolean = false): VehicleSignal<T> {
+        fun <T> applyIfNotValid(old: VehicleSignal<T>, value: T?, verified: Boolean = false, sampled: Boolean = false): VehicleSignal<T> {
             if (value == null) return old
             if (!SourcePriorityPolicy.shouldApplyIncoming(old, tag, verified)) return old
             val quality = if (verified) SignalQuality.VALID else SignalQuality.PROVISIONAL
-            if (old.value == value && old.source == tag && old.quality == quality) return old
+            if (old.value == value && old.source == tag && old.quality == quality && !sampled) return old
             return VehicleSignal(value, quality, tag, nowMs, RawCanC207Decoder.DECODER_VERSION)
         }
 
@@ -334,7 +334,7 @@ object VehicleSignalReducer {
                 autoHighBeam = applyIfNotValid(s.autoHighBeam, reading.autoHighBeam, verified = true)
             )
             is RawCanC207Decoder.Reading.Engine -> s.copy(
-                rpm = applyIfNotValid(s.rpm, reading.rpm),
+                rpm = applyIfNotValid(s.rpm, reading.rpm, sampled = true),
                 coolantTempC = applyIfNotValid(s.coolantTempC, reading.coolantTempC),
                 gasPedalPercent = applyIfNotValid(s.gasPedalPercent, round(reading.gasPedalRaw * 100f / 255f).toInt().coerceIn(0, 100))
             )

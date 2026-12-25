@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout android:tag="cockpit:dock|" xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/shellDock"
     android:layout_width="match_parent"
     android:layout_height="@dimen/top_command_bar_height"
@@ -410,7 +411,7 @@
                 android:importantForAccessibility="no"
                 android:translationY="-1px"
                 android:src="@drawable/ic_dock_network"
-                android:tint="@color/text_primary" />
+                app:tint="@color/text_primary" />
 
             <TextView android:tag="cockpit:|dockLabel"
                 android:id="@+id/dockSystemShadeLabel"

@@ -1,4 +1,4 @@
-﻿pluginManagement {
+pluginManagement {
     repositories {
         maven { url = uri("tools/offline-plugin-markers") }
         google()

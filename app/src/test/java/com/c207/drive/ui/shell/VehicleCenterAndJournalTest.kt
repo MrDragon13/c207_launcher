@@ -42,7 +42,8 @@ class VehicleCenterAndJournalTest {
             driveMode = DriveMode.E,
             centralLock = CentralLockState.UNLOCKED,
             outsideTempC = 12.5f,
-            climateTempDriverC = 21f,
+            tripDistanceKm = 14.3f,
+            climateTempDriverC = 21.5f,
             climateTempPassengerC = 22f,
             climateFanLevelCan1 = 3,
             climateAutoCan1 = true,
@@ -57,10 +58,11 @@ class VehicleCenterAndJournalTest {
         assertTrue("Expected E chip in $labels", labels.any { it == "E" })
         assertTrue("Expected unlock chip in $labels", labels.any { it.contains("отперт") })
         assertTrue("Expected Режим LIM chip in $labels", labels.any { it == "Режим LIM" })
-        assertTrue("Expected diagnostic 0x355.b1 label in $labels", labels.any { it.contains("0x355.b1") && it.contains("диагн") })
+        assertTrue(labels.none { it.contains("0x355") || it.contains("87°C") })
+        assertTrue(root.findViewById<TextView>(R.id.tvVehicleStatus).text.contains("поездка"))
 
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.vehicleClimate).visibility)
-        assertEquals("21°", root.findViewById<TextView>(R.id.tvClimateTempLeft).text.toString())
+        assertEquals("21.5°", root.findViewById<TextView>(R.id.tvClimateTempLeft).text.toString())
         assertEquals("22°", root.findViewById<TextView>(R.id.tvClimateTempRight).text.toString())
         assertEquals("AUTO", root.findViewById<TextView>(R.id.tvClimateStatus).text.toString())
 

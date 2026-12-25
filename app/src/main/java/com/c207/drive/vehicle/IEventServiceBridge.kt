@@ -118,7 +118,7 @@ class IEventServiceBridge(
     }
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private var running = false
+    @Volatile private var running = false
     private var waitMs = 1000L
     @Volatile private var info = "подключение"
     private val retry = Runnable {
@@ -152,6 +152,7 @@ class IEventServiceBridge(
 
         override fun onServiceDisconnected(name: ComponentName?) {
             binder = null
+            ownedCanBus = 0
             onConnectionChanged(false)
             reconnect()
         }
@@ -166,7 +167,7 @@ class IEventServiceBridge(
      */
     @Volatile private var desiredCanBus = 0
     @Volatile private var ownedCanBus = 0
-    fun ownsCan1Stream(): Boolean = ownedCanBus == 1 && desiredCanBus == 1
+    fun ownsCan1Stream(): Boolean = running && ownedCanBus == 1 && desiredCanBus == 1 && isConnected()
     private val canStreamPoll = object : Runnable {
         override fun run() {
             if (!running) return
@@ -182,7 +183,7 @@ class IEventServiceBridge(
     }
 
     private fun reconcileCanStream() {
-        val factoryCapture = sysVarAdapter.canCaptureIndex(context) ?: return
+        val factoryCapture = sysVarAdapter.canCaptureIndex(context)
         if (factoryCapture != 0) {
             ownedCanBus = 0
             return

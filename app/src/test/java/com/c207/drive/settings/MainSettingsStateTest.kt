@@ -34,4 +34,24 @@ class MainSettingsStateTest {
         }
         assertTrue("Unexpected runBlocking in MainActivity:\n${hits.joinToString("\n")}", hits.isEmpty())
     }
+
+    @Test fun importIsStagedAndRecoversOnFailureWithoutLosingQueuedEdits() = runTest {
+        val repo = SettingsRepository.createForTest(ApplicationProvider.getApplicationContext())
+        val original = repo.load()
+        val candidate = original.copy(activeProfileId = "split_50_50")
+        lateinit var edit: kotlinx.coroutines.Deferred<Boolean>
+        val ok = repo.importWithPlacement(candidate) {
+            assertEquals(original, repo.pendingHostImport())
+            assertEquals(original, repo.load())
+            edit = repo.enqueue { it.copy(clockShowsSpeed = true) }
+            false
+        }
+        assertTrue(!ok)
+        assertTrue(edit.await())
+        assertEquals(original.copy(clockShowsSpeed = true), repo.load())
+        assertEquals(null, repo.pendingHostImport())
+        assertTrue(repo.importWithPlacement(candidate) { true })
+        assertEquals(candidate, repo.load())
+        assertEquals(null, repo.pendingHostImport())
+    }
 }

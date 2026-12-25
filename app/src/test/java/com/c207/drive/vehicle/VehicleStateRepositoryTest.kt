@@ -31,17 +31,25 @@ class VehicleStateRepositoryTest {
     }
 
     @Test
-    fun canSpeedKeepsLastValueWithoutUpdates() {
+    fun canSpeedKeepsRawSampleButRevokesLiveValueOnSilence() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanSpeed(72)
         assertEquals(SignalQuality.VALID, repo.currentState().speedKmh.quality)
 
-        // No update means unchanged, not expired.
+        // Raw diagnostics survive loss of the source.
         now += VehicleStateRepository.SPEED_TTL_MS + 500L
         val held = repo.currentState()
-        assertEquals(SignalQuality.VALID, held.speedKmh.quality)
+        assertEquals(SignalQuality.STALE, held.speedKmh.quality)
         assertEquals(72, held.speedKmh.value)
+        assertNull(VehicleStatus.from(held).displaySpeed)
+        repo.onGpsSpeed(0)
+        assertEquals(0, VehicleStatus.from(repo.currentState()).speed)
+        repo.resetVehicleReadings()
+        repo.restoreSnapshot(VehicleStatus(speed = 72, speedFromGps = false, rpm = 1800))
+        assertNull(VehicleStatus.from(repo.currentState()).displaySpeed)
+        repo.onGpsSpeed(0)
+        assertEquals(0, VehicleStatus.from(repo.currentState()).speed)
     }
 
     @Test
@@ -62,30 +70,32 @@ class VehicleStateRepositoryTest {
     }
 
     @Test
-    fun coastDownSampleDisplaysZeroAndKeepsRawReadingUntilRestart() {
+    fun coastDownDisplaysZeroOnlyWhileFresh() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanReading(CanReading.Dashboard(0, 407, null))
         now += 400L
         repo.onCanReading(CanReading.Dashboard(0, 37, null))
-        now += 60_000L
         val stopped = VehicleStatus.from(repo.currentState(), now)
         assertEquals(37, stopped.rpm)
         assertEquals(0, stopped.displayRpm)
+        now += 60_000L
+        assertNull(VehicleStatus.from(repo.currentState()).displayRpm)
+        assertEquals(37, repo.currentState().rpm.value)
         repo.onCanReading(CanReading.Dashboard(0, 720, null))
         assertEquals(720, VehicleStatus.from(repo.currentState(), now).displayRpm)
         repo.resetVehicleReadings()
         assertNull(VehicleStatus.from(repo.currentState(), now).displayRpm)
     }
     @Test
-    fun dashboardSignalsPersistIndefinitely() {
+    fun dashboardSignalsExpireAfterSilence() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanReading(CanReading.Dashboard(64, 1800, 12f))
         now += 10 * 60_000L
         val held = repo.currentState()
-        assertEquals(SignalQuality.VALID, held.speedKmh.quality)
-        assertEquals(SignalQuality.VALID, held.rpm.quality)
+        assertEquals(SignalQuality.STALE, held.speedKmh.quality)
+        assertEquals(SignalQuality.STALE, held.rpm.quality)
         assertEquals(64, held.speedKmh.value)
         assertEquals(1800, held.rpm.value)
     }
@@ -98,32 +108,33 @@ class VehicleStateRepositoryTest {
         now += VehicleStateRepository.DASHBOARD_FRESH_MS + 1
         repo.onGpsSpeed(42)
         val state = repo.currentState()
-        // CAN is held as last known, so GPS never displaces it.
-        assertEquals(80, state.speedKmh.value)
-        assertEquals("zxw_8902_dashboard", state.speedKmh.source)
-        assertEquals(SignalQuality.VALID, state.rpm.quality)
-        assertEquals(false, VehicleStatus.from(state, now).rpmMuted)
+        assertEquals(42, state.speedKmh.value)
+        assertEquals("gps", state.speedKmh.source)
+        assertEquals(SignalQuality.STALE, state.rpm.quality)
+        assertNull(VehicleStatus.from(state, now).rpm)
         repo.resetVehicleReadings()
         assertNull(repo.currentState().speedKmh.value)
         assertNull(repo.currentState().rpm.value)
     }
 
     @Test
-    fun canSignalsDoNotScheduleExpiry() {
+    fun repeatedSamplesExtendExpiryAndSilenceStopsScheduling() {
         var now = 1000L
         val repo = VehicleStateRepository(SpeedSource.AUTO_CAN_GPS) { now }
         repo.onCanSpeed(72)
-        // Only the GPS source can expire; CAN signals are held indefinitely.
-        assertNull(repo.nextExpiryElapsedMs())
+        val first = now + VehicleStateRepository.SPEED_TTL_MS + 1
+        assertEquals(first, repo.nextExpiryElapsedMs())
         now += 1500L
+        repo.onCanSpeed(72)
         repo.onCanRpm(1200)
-        assertNull(repo.nextExpiryElapsedMs())
-        now += 10 * 60_000L
+        assertEquals(first + 1500L, repo.nextExpiryElapsedMs())
+        now = first
+        assertEquals(72, VehicleStatus.from(repo.currentState()).speed)
+        now += 1500L
         val state = repo.currentState()
-        assertEquals(SignalQuality.VALID, state.speedKmh.quality)
-        assertEquals(SignalQuality.VALID, state.rpm.quality)
-        assertEquals(72, VehicleStatus.from(state).speed)
-        assertEquals(1200, VehicleStatus.from(state).rpm)
+        assertEquals(SignalQuality.STALE, state.speedKmh.quality)
+        assertEquals(SignalQuality.STALE, state.rpm.quality)
+        assertNull(repo.nextExpiryElapsedMs())
     }
 
     @Test

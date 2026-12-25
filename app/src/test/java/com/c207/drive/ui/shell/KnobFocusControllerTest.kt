@@ -37,7 +37,7 @@ class KnobFocusControllerTest {
             override fun onStatusCapsuleClick() = Unit
             override fun onClockToggleSpeed() = Unit
         })
-        activity.setContentView(shellHost.root)
+        activity.setContentView(shellHost.container)
         val events = mutableListOf<String>()
         val controller = KnobFocusController(
             activity = activity,

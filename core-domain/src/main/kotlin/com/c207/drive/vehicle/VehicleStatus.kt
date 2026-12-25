@@ -88,8 +88,8 @@ data class VehicleStatus(
     val rangeBasisL100: Float? = null,
     val climatePassengerDirCode: Int? = null
 ) {
-    val displaySpeed: Int? get() = speed ?: staleSpeed
-    val displayRpm: Int? get() = (rpm ?: staleRpm)?.let {
+    val displaySpeed: Int? get() = speed
+    val displayRpm: Int? get() = rpm?.let {
         // The OEM sends a final coast-down sample (37 rpm in the car trace)
         // before silence with ACC still on. Treat near-zero as stopped only
         // for presentation; raw telemetry remains available to diagnostics.

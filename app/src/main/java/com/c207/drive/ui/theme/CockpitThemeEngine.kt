@@ -90,6 +90,8 @@ class CockpitThemeEngine(root: View) {
     private var lastTheme = CockpitTheme.CLASSIC
     private var lastDay = false
     private var lastAccent = 0
+    var dayPalette = false
+        private set
     private var activePalette: CockpitPalette? = null
     private val graphiteTexture by lazy {
         BitmapFactory.decodeResource(root.resources, R.drawable.modern_graphite_floor)
@@ -144,6 +146,7 @@ class CockpitThemeEngine(root: View) {
             appearance == CockpitAppearance.AUTO &&
                 configuration?.uiMode?.and(Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
         )
+        dayPalette = day
         val palette = if (day) {
             CockpitPalette(rgb(0xDBE0E2), rgb(0xE4E8E8), Color.WHITE, rgb(0xF0F2F1),
                 rgb(0x27303A), rgb(0x4F5B66), rgb(0x626F79), rgb(0x765B34), rgb(0xADB6BE))

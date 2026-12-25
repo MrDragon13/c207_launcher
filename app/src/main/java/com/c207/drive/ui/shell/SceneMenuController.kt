@@ -46,6 +46,7 @@ class SceneMenuController(
         }
     },
     private val motion: MotionChoreographer? = null,
+    private val sceneContent: ((String) -> com.c207.drive.core.model.SceneContent)? = null,
     private val appChoicesProvider: () -> List<CuratedAppEntry> = { emptyList() },
 ) {
     interface Callbacks {
@@ -148,21 +149,26 @@ class SceneMenuController(
         btnSceneRestore.setOnClickListener { callbacks.onRestoreScene() }
         btnSceneNavActions.setOnClickListener { callbacks.onOpenZoneActions("nav") }
         btnSceneMediaActions.setOnClickListener { callbacks.onOpenZoneActions("media") }
-        btnSceneVehicleActions.setOnClickListener { callbacks.onOpenZoneActions("info") }
+        btnSceneVehicleActions.setOnClickListener { callbacks.onOpenZoneActions("vehicle") }
 
         btnCloseWorkspaceStudio.setOnClickListener { callbacks.onCloseSceneMenu() }
         studioPresets.forEach { (sceneId, button) ->
             button.setOnClickListener {
-                val pct = if (sceneId == BuiltInProfiles.ID_CUSTOM) draftLeftPercent.coerceIn(50, 85) else defaultPercent(sceneId)
+                val pct = if (sceneId == BuiltInProfiles.ID_CUSTOM) customLeftPercent.coerceIn(50, 80) else defaultPercent(sceneId)
+                if (sceneId != draftProfileId) sceneContent?.invoke(sceneId)?.let {
+                    draftNavPackage = it.navPackage
+                    draftMediaPackage = it.mediaPackage
+                    updateStudioAppButtons()
+                }
                 updateStudioDraft(sceneId, pct, animateLayout = true)
             }
         }
-        btnRatioMinus.setOnClickListener { updateStudioDraft(BuiltInProfiles.ID_CUSTOM, (draftLeftPercent - 5).coerceIn(50, 85), animateLayout = true) }
-        btnRatioPlus.setOnClickListener { updateStudioDraft(BuiltInProfiles.ID_CUSTOM, (draftLeftPercent + 5).coerceIn(50, 85), animateLayout = true) }
-        seekZoneRatio.max = 35
+        btnRatioMinus.setOnClickListener { updateStudioDraft(BuiltInProfiles.ID_CUSTOM, (draftLeftPercent - 5).coerceIn(50, 80), animateLayout = true) }
+        btnRatioPlus.setOnClickListener { updateStudioDraft(BuiltInProfiles.ID_CUSTOM, (draftLeftPercent + 5).coerceIn(50, 80), animateLayout = true) }
+        seekZoneRatio.max = 30
         seekZoneRatio.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) updateStudioDraft(BuiltInProfiles.ID_CUSTOM, (50 + progress).coerceIn(50, 85), animateLayout = false)
+                if (fromUser) updateStudioDraft(BuiltInProfiles.ID_CUSTOM, (50 + progress).coerceIn(50, 80), animateLayout = false)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
@@ -178,10 +184,6 @@ class SceneMenuController(
         btnStudioApply.setOnClickListener {
             callbacks.onApplyCustomSplitWithApps(draftProfileId, draftLeftPercent, draftNavPackage, draftMediaPackage)
         }
-
-        previewZone1.setOnLongClickListener { callbacks.onOpenZoneActions("nav"); true }
-        previewZone2.setOnLongClickListener { callbacks.onOpenZoneActions("media"); true }
-        previewZone3.setOnLongClickListener { callbacks.onOpenZoneActions("info"); true }
 
         btnCloseZoneActions.setOnClickListener { callbacks.onCloseSceneMenu() }
         btnZonePresentation.setOnClickListener { callbacks.onZoneMaximizeToggle(activeZoneActionId) }
@@ -276,7 +278,7 @@ class SceneMenuController(
 
     fun bindActiveScene(profile: WorkspaceProfile, navPackageOrLabel: String, mediaLabel: String, savedCustomLeftPercent: Int = 70) {
         draftProfileId = profile.id
-        customLeftPercent = savedCustomLeftPercent.coerceIn(50, 85)
+        customLeftPercent = savedCustomLeftPercent.coerceIn(50, 80)
         draftLeftPercent = if (profile.id == BuiltInProfiles.ID_CUSTOM) customLeftPercent else (profile.zones.firstOrNull()?.fractionPercent ?: 70)
         if ('.' in navPackageOrLabel) draftNavPackage = navPackageOrLabel
         draftMediaPackage = mediaLabel.takeIf { '.' in it }
@@ -315,9 +317,9 @@ class SceneMenuController(
 
     fun updateStudioDraft(profileId: String, leftPercent: Int, animateLayout: Boolean = false) {
         draftProfileId = profileId
-        draftLeftPercent = leftPercent.coerceIn(30, 100)
+        draftLeftPercent = if (profileId == BuiltInProfiles.ID_CUSTOM) leftPercent.coerceIn(50, 80) else leftPercent
         if (profileId == BuiltInProfiles.ID_CUSTOM) {
-            customLeftPercent = leftPercent.coerceIn(50, 85)
+            customLeftPercent = leftPercent.coerceIn(50, 80)
         }
         val profile = buildDraftProfile(profileId, draftLeftPercent)
         tvStudioTitle.text = tvStudioTitle.context.getString(R.string.scene_editor_title, profile.title)
@@ -326,7 +328,7 @@ class SceneMenuController(
 
     private fun buildDraftProfile(profileId: String, leftPercent: Int): WorkspaceProfile {
         val base = if (profileId != BuiltInProfiles.ID_CUSTOM) BuiltInProfiles.byId(profileId) else {
-            val left = leftPercent.coerceIn(50, 85)
+            val left = leftPercent.coerceIn(50, 80)
             val right = (100 - left).coerceAtLeast(15)
             WorkspaceProfile(
                 id = BuiltInProfiles.ID_CUSTOM,
@@ -337,8 +339,11 @@ class SceneMenuController(
                 )
             )
         }
+        val order = sceneContent?.invoke(profileId)?.zoneOrder.orEmpty()
+        val zones = base.zones.associateBy { it.id }
+        val ordered = if (order.size == zones.size && order.toSet() == zones.keys) order.map(zones::getValue) else base.zones
         return base.copy(
-            zones = base.zones.map { z ->
+            zones = ordered.map { z ->
                 when (z.id) {
                     "nav" -> if (z.content is ContentSpec.AndroidApp) z.copy(content = ContentSpec.AndroidApp(draftNavPackage)) else z
                     "media" -> if (draftMediaPackage != null && base.supportsMediaApp) z.copy(content = ContentSpec.AndroidApp(draftMediaPackage ?: "ru.yandex.music")) else z
@@ -359,7 +364,7 @@ class SceneMenuController(
                 controls.visibility = if (custom) View.VISIBLE else View.GONE
             }
         }
-        if (custom) seekZoneRatio.progress = (draftLeftPercent - 50).coerceIn(0, 35)
+        if (custom) seekZoneRatio.progress = (draftLeftPercent - 50).coerceIn(0, 30)
 
         val previews = listOf(previewZone1, previewZone2, previewZone3)
         if (studioPreviewBar != null && motion != null && animateLayout) {
@@ -374,6 +379,7 @@ class SceneMenuController(
             val z = profile.zones.getOrNull(idx)
             if (r != null && z != null) {
                 view.visibility = View.VISIBLE
+                view.setOnLongClickListener { callbacks.onOpenZoneActions(z.id); true }
                 (view.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                     lp.weight = z.fractionPercent.toFloat()
                     view.layoutParams = lp
@@ -417,10 +423,12 @@ class SceneMenuController(
         btnStudioApply.isEnabled = !tooSmall
     }
 
-    fun bindZoneActions(zoneId: String, title: String, details: String, maximized: Boolean, swapTargets: List<Pair<String, String>>) {
+    fun bindZoneActions(zoneId: String, title: String, details: String, maximized: Boolean, swapTargets: List<Pair<String, String>>, canRestart: Boolean = false) {
         activeZoneActionId = zoneId
         tvZoneActionTitle.text = tvZoneActionTitle.context.getString(R.string.zone_action_title, title)
         tvZoneActionDetails.text = details
+        btnZoneChooseApp.visibility = if (zoneId == "vehicle") View.GONE else View.VISIBLE
+        btnRestartZoneApp.visibility = if (canRestart && zoneId != "vehicle") View.VISIBLE else View.GONE
         btnZonePresentation.setText(if (maximized) R.string.zone_action_restore else R.string.zone_action_maximize)
         val firstSwap = swapTargets.getOrNull(0)
         val secondSwap = swapTargets.getOrNull(1)

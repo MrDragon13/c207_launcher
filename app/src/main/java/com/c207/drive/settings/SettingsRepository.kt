@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -15,17 +17,50 @@ import kotlinx.coroutines.flow.map
 class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>
 ) {
+    private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val order = Mutex()
+
+    // Enqueue on the caller thread so UI edits and ACC barriers cannot overtake one another.
+    fun enqueue(transform: (DriveSettings) -> DriveSettings): Deferred<Boolean> =
+        writes.async(start = CoroutineStart.UNDISPATCHED) {
+            runSuspendBool { update(transform) }
+        }
+
+    suspend fun flush() = order.withLock { load() }
+
+    suspend fun recoverHostImport(): Boolean = order.withLock {
+        val previous = pendingHostImport() ?: return@withLock true
+        finishHostImport(previous)
+    }
+
+    suspend fun importWithPlacement(candidate: DriveSettings, place: suspend () -> Boolean): Boolean =
+        order.withLock {
+            val previous = load()
+            val staged = runSuspendBool {
+                dataStore.edit { it[SettingsKeys.HOST_IMPORT_ROLLBACK] = DriveSettingsCodec.toJson(previous) }
+            }
+            if (!staged) return@withLock false
+            var committed = false
+            try {
+                committed = place() && finishHostImport(candidate)
+                committed
+            } finally {
+                if (!committed) withContext(NonCancellable) { finishHostImport(previous) }
+            }
+        }
+
     val settings: Flow<DriveSettings>
         get() = settingsFlow()
 
     fun settingsFlow(): Flow<DriveSettings> =
         dataStore.data.map { prefs -> decodeSettings(prefs) }
 
-    suspend fun update(transform: (DriveSettings) -> DriveSettings) {
+    suspend fun update(transform: (DriveSettings) -> DriveSettings) = order.withLock {
         dataStore.edit { prefs ->
             val current = decodeSettings(prefs)
             prefs[SettingsKeys.SETTINGS_JSON] = DriveSettingsCodec.toJson(transform(current))
         }
+        Unit
     }
 
     suspend fun load(): DriveSettings = settingsFlow().first()
