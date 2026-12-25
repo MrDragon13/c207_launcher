@@ -1,5 +1,6 @@
 package com.c207.drive.vehicle
 
+import com.c207.drive.vehicle.domain.VehicleSignalSemantics
 import kotlin.math.roundToInt
 
 /**
@@ -529,7 +530,7 @@ object RawCanC207Decoder {
                 val liters = b(1)
                 if (liters !in 0..72) null
                 else {
-                    val pct = ((liters * 100f) / C207_TANK_LITERS).roundToInt().coerceIn(0, 100)
+                    val pct = VehicleSignalSemantics.fuelPercentFromLiters(liters)
                     val gear = when (b(0) and 0x60) {
                         0x00 -> "P"
                         0x20 -> "D"
