@@ -530,9 +530,9 @@ internal class CockpitShellBinder(
     }
 
     /**
-     * Exact port of `8b17617` `sendBackToActiveZone()`:
-     * - Temporary cover-tap Music closes explicitly back to native widget.
-     * - Otherwise injects `KEYCODE_BACK` into the active visible VD zone.
+     * Always injects system `KEYCODE_BACK` into the active visible VD zone
+     * (including temporary cover-tap Music, where `VirtualDisplayZoneHost.sendKey`
+     * polls `hideIfEmpty` so exiting the root Activity returns to the native widget).
      */
     private fun sendBackToActiveZone() {
         val vd = vdHostController.vdHost ?: return
@@ -541,11 +541,6 @@ internal class CockpitShellBinder(
             vd.activePackageForZone("nav") != null -> "nav"
             vd.activePackageForZone("media") != null -> "media"
             else -> return
-        }
-        if (targetZone == "media" && temporaryMusicSceneId == settingsProvider().activeProfileId) {
-            temporaryMusicSceneId = null
-            vd.closeZoneExplicit("media")
-            return
         }
         vd.sendKey(targetZone, android.view.KeyEvent.KEYCODE_BACK)
     }

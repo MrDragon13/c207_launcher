@@ -506,7 +506,7 @@ class VirtualDisplayZoneHost(
                 for (delay in listOf(300L, 560L, 960L, 1700L, 2900L)) {
                     parentContainer.postDelayed({
                         if (zones[zoneId] === holder && holder.displayId == id && holder.backPollToken == token) {
-                            hideIfEmpty(zoneId)
+                            hideIfEmpty(zoneId, afterUserBack = true)
                         }
                     }, delay)
                 }
@@ -526,7 +526,7 @@ class VirtualDisplayZoneHost(
         return closed
     }
 
-    private fun hideIfEmpty(zoneId: String): Boolean {
+    private fun hideIfEmpty(zoneId: String, afterUserBack: Boolean = false): Boolean {
         val holder = zones[zoneId] ?: return false
         val vdId = holder.displayId
         if (holder.container.visibility != View.VISIBLE || vdId <= 0) return false
@@ -540,7 +540,8 @@ class VirtualDisplayZoneHost(
                 isExpected = zoneId in expectedZones,
                 everPresented = holder.everPresented,
                 graceActive = SystemClock.uptimeMillis() < holder.graceUntil,
-                misses = nextMiss
+                misses = nextMiss,
+                afterUserBack = afterUserBack
             )
         ) {
             holder.misses = nextMiss

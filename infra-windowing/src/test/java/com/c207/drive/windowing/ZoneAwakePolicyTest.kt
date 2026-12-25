@@ -15,6 +15,12 @@ class ZoneAwakePolicyTest {
         assertTrue(ZoneAwakePolicy.canAutoCloseEmpty("media", isExpected = false, everPresented = false, graceActive = false, misses = 0))
     }
 
+    @Test fun explicitUserBackClosesEmptyExpectedZoneAfterTwoMisses() {
+        assertFalse(ZoneAwakePolicy.canAutoCloseEmpty("media", isExpected = true, everPresented = false, graceActive = false, misses = 1, afterUserBack = true))
+        assertTrue(ZoneAwakePolicy.canAutoCloseEmpty("media", isExpected = true, everPresented = false, graceActive = false, misses = 2, afterUserBack = true))
+        assertFalse(ZoneAwakePolicy.canAutoCloseEmpty("media", isExpected = true, everPresented = false, graceActive = true, misses = 2, afterUserBack = true))
+    }
+
     @Test fun restoreOnlyAsleepExpectedZonesWhenActive() {
         assertEquals(
             setOf("nav"),

@@ -2,11 +2,11 @@
 
 - **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
 - **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
-- **Signed APK SHA-256:** `0EF58AE016A0C737F5B8F93DA08CCF4122795D926A083E66F2AD6B726FB1535F`
+- **Signed APK SHA-256:** `A359D39D7FCDFB7BD5FD94C01C018B1B593783D529D386A551F328D5688DD2CD`
 - **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
 - **Architecture:** `MainActivity.kt` = **247 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
 - **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 210 files)
-- **Unit tests:** `:app:testDebugUnitTest --offline` — **486/486 passed** (incl. restored `VehicleStatusChipsTest` & `InstrumentMotionTest`, `ActivityMediaAndPriorityHelperTest`, `MEDIA_PLAY`/`PAUSE` + repeat guard, VD DPI `240 ↔ 300`)
+- **Unit tests:** `:app:testDebugUnitTest --offline` — **486/486 passed** + `:infra-windowing:testDebugUnitTest --offline` — **5/5 passed** (`ZoneAwakePolicyTest.explicitUserBackClosesEmptyExpectedZoneAfterTwoMisses`)
 - **Crash check:** `AndroidRuntime errors: 0`
 
 ## Verified Live Fixes & 1:1 Parity Items (`emulator-5554`)
@@ -23,7 +23,8 @@
    - Ported `motion.flipIcon` on `btnPlayPause` & `btnDockPlayPause`, `transitionArtwork` / `transitionBackdropArtwork` + `deferredMedia` (1600ms), `btnPrev`/`btnNext` disabled alpha (`0.38f`), champagne focus rings, and full Amber→Blue `runArtworkMotionDemo()`.
    - Ported `musicArtworkGestures` (double-tap opens Yandex Music in `media` zone while preserving `nav`, single tap stays on widget, horizontal swipe ≥48dp skips Next/Prev). Verified live (`01_home_cover_singletap.png`, `01_home_music_doubletap.png`, `01_home_back_from_music.png`).
 3. **Back Button & Recents (`recents_longpress.png`):**
-   - Ported `sendBackToActiveZone()` verbatim from `8b17617:5394-5410` (injects `KEYCODE_BACK` into active VD zone; closes temporary cover-tap Music via `closeZoneExplicit("media")` to avoid black `EntryScreen` flash).
+   - `sendBackToActiveZone()` always injects system `KEYCODE_BACK` into the active VD zone — including temporary cover-tap Yandex Music (Search → keyboard/My Vibe → root exits cleanly back to the native music widget without a black screen).
+   - Fixed `ZoneAwakePolicy.canAutoCloseEmpty(..., afterUserBack)` + `VirtualDisplayZoneHost.hideIfEmpty(..., afterUserBack)` so an explicit user Back press closes an empty VD after 2 consecutive polls even if `everPresented` was not yet set. Verified live on `emulator-5554` (`Empty display 49 in media` ×2 → native widget restored).
    - Ported `expandSystemRecents()` (`StatusBarManager.expandRecentsPanel` + `KEYCODE_APP_SWITCH` fallback). Verified live opening Android 14 Recents (`recents_longpress.png`).
    - Connected `onZoneTouchedListener` and `onZoneClosedListener` on `VdHostController` so closing a VD zone restores native `musicCompanionPanel` or `leftZonePlaceholder`.
 4. **Multitouch Gestures:**
