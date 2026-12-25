@@ -2,9 +2,9 @@
 
 - **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
 - **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
-- **Signed APK SHA-256:** `A359D39D7FCDFB7BD5FD94C01C018B1B593783D529D386A551F328D5688DD2CD`
+- **Signed APK SHA-256:** `364DA10867DAD0F955B86CBACF9E09B3FD437AC497902F35BAA2CD8EE1009FD2`
 - **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
-- **Architecture:** `MainActivity.kt` = **247 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
+- **Architecture:** `MainActivity.kt` = **251 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
 - **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 210 files)
 - **Unit tests:** `:app:testDebugUnitTest --offline` — **486/486 passed** + `:infra-windowing:testDebugUnitTest --offline` — **5/5 passed** (`ZoneAwakePolicyTest.explicitUserBackClosesEmptyExpectedZoneAfterTwoMisses`)
 - **Crash check:** `AndroidRuntime errors: 0`
@@ -85,5 +85,10 @@ Fixed & verified (`474/474` unit tests, live `DEBUG` intent `/state` envelope `{
 - **#22** Restored `VehicleStatusChipsTest.kt` and `InstrumentMotionTest.kt` verbatim from `8b17617` (+12 tests, total `486/486`).
 - **Night Drive race fix** (`docs/REVIEW_BUGS_CURRENT_VS_MAIN_2.md`): `useExternalNightDim = true` passed from `CockpitShellBinder` to `QuickControlsAndSettingsController` to eliminate dual brightness writes with `PlatformActionsController.applyNightDriveDim()`.
 - **Classic Zone 3 text views** (`WorkspaceStageController`): populated `tvZone3Gear`, `tvZone3Speed`, `tvZone3Rpm`, `tvZone3Temps`, `tvZone3Power` and section headers via `TemperatureStripFormatter` & `RangeFormatter`.
+- **HU lifecycle & brightness parity** (`docs/REVIEW_BUGS_CURRENT_VS_MAIN_3.md`):
+  - **#17** `AccSleepSessionGate`: `sync(accSleeping)` on startup and `onOemAccSleepState(sleeping)` gating `mediaAutostartCoordinator.onAccSleepStarted()`.
+  - **#18** `onCanLogEvent`: live diagnostic events refresh via `CockpitShellBinder.refreshDiagnosticEventsIfVisible()` / `QuickControlsAndSettingsController.renderDiagnosticEvents(...)`.
+  - **#19** `onAccPrepare`: persists `currentSettings` via `settingsRepository.saveConfirmed(s)` before `boardJournalService.onAccSleeping(true)`.
+  - **#20** `ZXW_ACTION_CHANGE_BRIGHTNESS_SYSTEM`: broadcast added in `PlatformActionsController.applyBacklightPair` & `applyBrightness`.
 
 Still tracked for follow-up / live HU verification: `#11` (generation-tagged `activities`/`rollbackActivities` + `reconcileSceneGeometry`), `#16` (removing unused Compose/`CockpitStore`/`CommandRouter`/`ShellOverlayWindowHost` stacks), `#17` (`hideStatusBar` HU check), `#19` (scene-change `MediaAutostartCoordinator` hysteresis).

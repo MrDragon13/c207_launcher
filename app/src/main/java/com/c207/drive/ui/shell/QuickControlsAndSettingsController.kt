@@ -625,8 +625,12 @@ class QuickControlsAndSettingsController(
 
     fun renderDiagnostics(info: String, events: String, recording: Boolean, wifiAdbPort: Int? = null) {
         tvDiagnosticsInfo.text = info
-        tvDiagnosticEvents.text = events.ifBlank { "Событий пока нет" }
+        renderDiagnosticEvents(events)
         btnToggleDebugRecord.text = "REC: ${if (recording) "ON" else "OFF"}"
         btnToggleWifiAdb.text = if (wifiAdbPort != null) "Wi-Fi ADB: $wifiAdbPort" else "Wi-Fi ADB: OFF"
+    }
+
+    fun renderDiagnosticEvents(events: String) {
+        tvDiagnosticEvents.text = events.ifBlank { "Событий пока нет" }
     }
 }

@@ -128,7 +128,17 @@ internal class PlatformActionsController(
             else -> null
         }
         if (key != null && iEventServiceBridge.putSettingInt(key, active)) iEventServiceBridge.commitSetting()
+        sendBrightnessBroadcast(active)
         iEventServiceBridge.setBacklight(day, night)
+    }
+
+    private fun sendBrightnessBroadcast(value: Int) {
+        runCatching {
+            activity.sendBroadcast(
+                Intent("ZXW_ACTION_CHANGE_BRIGHTNESS_SYSTEM")
+                    .putExtra("ZXW_ACTION_CHANGE_BRIGHTNESS_EXTRA", value)
+            )
+        }
     }
 
     private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
@@ -174,6 +184,7 @@ internal class PlatformActionsController(
             val night = sysVarAdapter.readInt(activity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT") ?: clamped
             val nextDay = if (light == 0) clamped else day
             val nextNight = if (light == 1) clamped else night
+            sendBrightnessBroadcast(clamped)
             iEventServiceBridge.setBacklight(nextDay, nextNight)
         }
     }

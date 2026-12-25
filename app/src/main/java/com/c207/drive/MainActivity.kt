@@ -19,6 +19,7 @@ import com.c207.drive.core.model.BuiltInProfiles
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.domain.LifecycleBound
 import com.c207.drive.journal.BoardJournalService
+import com.c207.drive.media.AccSleepSessionGate
 import com.c207.drive.media.MediaSessionController
 import com.c207.drive.settings.DriveSettings
 import com.c207.drive.settings.SettingsRepository
@@ -99,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var hardwareLifecycle: LifecycleBound
     private lateinit var shellBinder: CockpitShellBinder
     private lateinit var mediaAndPriority: ActivityMediaAndPriorityHelper
+    private val accSleepSessionGate = AccSleepSessionGate()
     private var displayManager: DisplayManager? = null
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = onDisplayChanged(displayId)
@@ -147,6 +149,7 @@ class MainActivity : AppCompatActivity() {
         }
         oemGate = OemActionGate(this)
         accSleeping = oemGate.accSleeping() == true
+        accSleepSessionGate.sync(accSleeping)
         preferredWifiController = factory.createPreferredWifiController(this) { status ->
             lastWifiStatus = status
             runOnUiThread { if (::shellBinder.isInitialized) shellBinder.quickAndSettings.renderQuickControls(quickControlsStateHolder.state.value.brightnessPercent, status) }
@@ -162,7 +165,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { if (::shellBinder.isInitialized) { shellBinder.renderVehicle(VehicleStatus.from(state), state); if (currentSettings.clockShowsSpeed) { clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick) } } }
         }
         mcuLogObserver = factory.createMcuLogObserver(rawFrameCache, ::recordFactoryFrame, { f -> if (!isDestroyed && !accSleeping && iEventServiceBridge.ownsCan1Stream()) { telemetryController.onRawCanBatch(f); true } else false }, { f, ts -> if (!isDestroyed) { val o = !accSleeping && iEventServiceBridge.ownsCan1Stream(); boardJournalService.setCanStreamOwned(o); if (o) { telemetryController.onRawCanObserved(f, SystemClock.elapsedRealtime()); boardJournalService.onRawCanBatch(f, ts) } } }, { ws, ts -> if (!isDestroyed && !accSleeping && iEventServiceBridge.ownsCan1Stream()) boardJournalService.onHighRateWheelSpeeds(ws.frontLeftKmh, ws.frontRightKmh, ws.rearLeftKmh, ws.rearRightKmh, ts) })
-        eventCenterBridge = factory.createEventCenterBridge(this, ::recordFactoryFrame, { boardJournalService.onAccSleeping(true) }, telemetryController::updateCanState, ::handleAccSleepChanged, { a -> mediaAndPriority.systemCallActive = a }, { oemGate.bluetoothCallStatus() }, { mediaAndPriority.comandDisplayActive = oemGate.originalDisplayActive() == true }, { mediaAndPriority.oemCameraActive = true; if (::shellBinder.isInitialized) shellBinder.quickAndSettings.exitNightDrive(false) }, { mediaAndPriority.oemCameraActive = false; if (currentSettings.autoRestoreAfter360 && ::shellBinder.isInitialized) runOnUiThread { shellBinder.applyActiveProfile(currentSettings.activeProfileId, false) } }, { if (::shellBinder.isInitialized) shellBinder.inputRouter.onKnobAction(it) }, {}, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_NEXT, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PAUSE, "can") })
+        eventCenterBridge = factory.createEventCenterBridge(this, ::recordFactoryFrame, { val s = currentSettings; lifecycleScope.launch(Dispatchers.IO) { settingsRepository.saveConfirmed(s) }; boardJournalService.onAccSleeping(true) }, telemetryController::updateCanState, ::handleAccSleepChanged, { a -> mediaAndPriority.systemCallActive = a }, { oemGate.bluetoothCallStatus() }, { mediaAndPriority.comandDisplayActive = oemGate.originalDisplayActive() == true }, { mediaAndPriority.oemCameraActive = true; if (::shellBinder.isInitialized) shellBinder.quickAndSettings.exitNightDrive(false) }, { mediaAndPriority.oemCameraActive = false; if (currentSettings.autoRestoreAfter360 && ::shellBinder.isInitialized) runOnUiThread { shellBinder.applyActiveProfile(currentSettings.activeProfileId, false) } }, { if (::shellBinder.isInitialized) shellBinder.inputRouter.onKnobAction(it) }, { runOnUiThread { if (::shellBinder.isInitialized) shellBinder.refreshDiagnosticEventsIfVisible() } }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_NEXT, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PAUSE, "can") })
         debugToolsController = factory.createDebugTools(this, debugDiagnosticsOwner, { currentSettings }, { u -> updateSettings { it.copy(debugHttpEnabled = u.debugHttpEnabled) } }, { latestVehicleState }, { eventCenterBridge.getRecentLogs().joinToString("\n") }, { vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized" }, { iEventServiceBridge.summaryStatus() }, { iEventServiceBridge.recentEventsDump(120) }, sysVarAdapter, wifiAdbAdapter, rawFrameCache)
         hardwareLifecycle = factory.createHardwareLifecycle(iEventServiceBridge, telemetryController, mcuLogObserver, eventCenterBridge, mediaSessionController, mediaAutostartCoordinator, preferredWifiController, warmMusicHost, { accSleeping }, { currentSettings.preferredWifiAutoConnect }, { if (::shellBinder.isInitialized) shellBinder.release(); if (::vdHostController.isInitialized) vdHostController.release() })
         shellBinder = CockpitShellBinder(
@@ -237,8 +240,9 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun refreshAppUsageCaches() { recentAppsCache = settingsRepository.recentApps(); useCountsCache = settingsRepository.appUseCounts() }
     private fun handleAccSleepChanged(sleeping: Boolean) {
+        val sleepStarted = accSleepSessionGate.onOemAccSleepState(sleeping)
         accSleeping = sleeping; mediaAndPriority.accSleeping = sleeping; telemetryController.setAccSleeping(sleeping); boardJournalService.onAccSleeping(sleeping)
-        if (sleeping) { if (::shellBinder.isInitialized) shellBinder.quickAndSettings.exitNightDrive(animate = false); mediaAutostartCoordinator.onAccSleepStarted(); mediaSessionController.pauseForSuspend() }
+        if (sleeping) { if (::shellBinder.isInitialized) shellBinder.quickAndSettings.exitNightDrive(animate = false); if (sleepStarted) mediaAutostartCoordinator.onAccSleepStarted(); mediaSessionController.pauseForSuspend() }
         else { mediaAutostartCoordinator.onAccWake(); if (currentSettings.autoRestoreAfterAcc && ::shellBinder.isInitialized) runOnUiThread { shellBinder.applyActiveProfile(currentSettings.activeProfileId, persist = false) } }
     }
     private fun recordFactoryFrame(bytes: ByteArray) { val kind = if (FactoryClimate.decode(bytes) != null) "AIR" else "MCU"; iEventServiceBridge.recordExternal(RawEventRecord(kind, 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, SystemClock.elapsedRealtime())); telemetryController.updateCanState(CanReading.Raw(bytes)) }

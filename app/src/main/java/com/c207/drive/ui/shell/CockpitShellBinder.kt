@@ -497,6 +497,13 @@ internal class CockpitShellBinder(
         }
     }
 
+    fun refreshDiagnosticEventsIfVisible() {
+        if (::quickAndSettings.isInitialized && shellHost.activeOverlay === quickAndSettings.diagnosticsPanel) {
+            val events = eventCenterDumpProvider().ifBlank { iEventServiceBridge.recentEventsDump(120) }
+            quickAndSettings.renderDiagnosticEvents(events)
+        }
+    }
+
     fun stopBlinker() {
         if (::vehicleCenterController.isInitialized) vehicleCenterController.stopBlinker()
     }
