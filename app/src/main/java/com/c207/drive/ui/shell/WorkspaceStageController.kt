@@ -65,6 +65,7 @@ class WorkspaceStageController(
         fun onMediaSeekTo(progressFraction: Float)
         fun onOpenVehicleCenter()
         fun onOpenBoardJournalCurrent()
+        fun onToggleFuelUnit() = Unit
     }
 
     val leftZonePlaceholder: View = root.findViewById(R.id.leftZonePlaceholder)
@@ -134,6 +135,12 @@ class WorkspaceStageController(
         installMediaControlFocusRing()
         vehicleZoneCard.setOnClickListener { callbacks.onOpenVehicleCenter() }
         tvZone3TripFooter.setOnClickListener { callbacks.onOpenBoardJournalCurrent() }
+        val toggleFuel = View.OnClickListener { callbacks.onToggleFuelUnit() }
+        miniCockpitWidget.setOnClickListener(toggleFuel)
+        root.findViewById<View>(R.id.tvZone3Power)?.apply {
+            setOnClickListener(toggleFuel)
+            (parent as? View)?.setOnClickListener(toggleFuel)
+        }
         seekTrack.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) = Unit
             override fun onStartTrackingTouch(seekBar: SeekBar?) { userSeeking = true }

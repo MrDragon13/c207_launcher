@@ -104,6 +104,14 @@ class QuickControlsAndSettingsTest {
         // Debuggable exposes Demo Artwork button
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.btnDemoArtworkMotion).visibility)
 
+        // VD DPI cycles strictly between 240 and 300 (matches DriveSettingsCodec)
+        settings = settings.copy(vdDpi = 240)
+        controller.renderSettings(settings)
+        root.findViewById<View>(R.id.btnToggleVdDpi).performClick()
+        assertEquals(300, settings.vdDpi)
+        root.findViewById<View>(R.id.btnToggleVdDpi).performClick()
+        assertEquals(240, settings.vdDpi)
+
         // Diagnostics shows real port or OFF (never hardcoded 5555 when null)
         controller.renderDiagnostics("status", "events", recording = true, wifiAdbPort = null)
         assertEquals("Wi-Fi ADB: OFF", root.findViewById<Button>(R.id.btnToggleWifiAdb).text.toString())

@@ -1,23 +1,28 @@
 package com.c207.drive
 
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import com.c207.drive.app.ActivityMediaAndPriorityHelper
 import com.c207.drive.app.MainRuntimeFactory
+import com.c207.drive.core.model.BuiltInProfiles
 import com.c207.drive.core.model.VehicleState
 import com.c207.drive.domain.LifecycleBound
 import com.c207.drive.journal.BoardJournalService
 import com.c207.drive.media.MediaSessionController
 import com.c207.drive.settings.DriveSettings
 import com.c207.drive.settings.SettingsRepository
+import com.c207.drive.settings.StartupMode
 import com.c207.drive.shell.v3.ShellStateV3
 import com.c207.drive.system.DebugDiagnosticsOwner
 import com.c207.drive.system.PreferredWifiController
@@ -37,6 +42,7 @@ import com.c207.drive.vehicle.CanReading
 import com.c207.drive.vehicle.EventCenterBridge
 import com.c207.drive.vehicle.FactoryClimate
 import com.c207.drive.vehicle.IEventServiceBridge
+import com.c207.drive.vehicle.LiveFrameCache
 import com.c207.drive.vehicle.McuLogObserver
 import com.c207.drive.vehicle.OemActionGate
 import com.c207.drive.vehicle.RawEventRecord
@@ -68,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private val currentSettings: DriveSettings get() = settingsState.value
     private val clockHandler = Handler(Looper.getMainLooper())
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.US)
+    private val rawFrameCache = LiveFrameCache()
     private var recentAppsCache: List<String> = emptyList()
     private var useCountsCache: Map<String, Long> = emptyMap()
     private var lastWifiStatus: String? = null
@@ -91,6 +98,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var eventCenterBridge: EventCenterBridge
     private lateinit var hardwareLifecycle: LifecycleBound
     private lateinit var shellBinder: CockpitShellBinder
+    private lateinit var mediaAndPriority: ActivityMediaAndPriorityHelper
+    private var displayManager: DisplayManager? = null
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = onDisplayChanged(displayId)
+        override fun onDisplayRemoved(displayId: Int) = onDisplayChanged(displayId)
+        override fun onDisplayChanged(displayId: Int) { if (::mediaAndPriority.isInitialized && ::oemGate.isInitialized) mediaAndPriority.comandDisplayActive = oemGate.originalDisplayActive() == true }
+    }
+    private val updateFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null && ::mediaAndPriority.isInitialized) mediaAndPriority.verifyAndInstallSelectedApk(this, uri, settingsBackupManager) }
+    private val journalBackupPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null && ::mediaAndPriority.isInitialized) mediaAndPriority.confirmAndRestoreJournalBackup(this, uri, boardJournalService) }
 
     @JvmField internal var testControllers: List<LifecycleBound>? = null
 
@@ -105,7 +121,7 @@ class MainActivity : AppCompatActivity() {
                 shellBinder.shellHost.updateNetworkBadgeFromContext(this@MainActivity)
                 shellBinder.quickAndSettings.updateNightDrive(timeStr, status.speed)
             }
-            clockHandler.postDelayed(this, 10_000L)
+            clockHandler.removeCallbacks(this); clockHandler.postDelayed(this, 10_000L)
         }
     }
 
@@ -117,8 +133,10 @@ class MainActivity : AppCompatActivity() {
         window.setDecorFitsSystemWindows(false); hideSystemBars()
         initRuntime()
         setContentView(shellBinder.attach().root)
+        displayManager = getSystemService(DisplayManager::class.java)?.also { it.registerDisplayListener(displayListener, clockHandler) }
         observeState()
         handleSceneIntent(intent)
+        debugToolsController.handleDebugIntent(intent)
     }
 
     private fun initRuntime() {
@@ -131,54 +149,19 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { if (::shellBinder.isInitialized) shellBinder.quickAndSettings.renderQuickControls(quickControlsStateHolder.state.value.brightnessPercent, status) }
         }
         warmMusicHost = factory.createWarmMusicHost(this)
-        mediaSessionController = factory.createMediaSessionController(
-            this,
-            onStateChanged = { ms -> runOnUiThread { if (::shellBinder.isInitialized) shellBinder.renderMedia(ms) } },
-            onUserPaused = { if (::mediaAutostartCoordinator.isInitialized) mediaAutostartCoordinator.onUserPaused() },
-            onPlaybackStarted = { if (::mediaAutostartCoordinator.isInitialized) mediaAutostartCoordinator.onPlaybackStarted() }
-        )
-        mediaAutostartCoordinator = factory.createMediaAutostartCoordinator(
-            this, { currentSettings }, { ShellStateV3(accSleeping = accSleeping) },
-            { started && !isDestroyed && !accSleeping }, mediaSessionController, warmMusicHost
-        )
+        mediaSessionController = factory.createMediaSessionController(this, { ms -> runOnUiThread { if (::shellBinder.isInitialized) shellBinder.renderMedia(ms) } }, { if (::mediaAutostartCoordinator.isInitialized) mediaAutostartCoordinator.onUserPaused() }, { if (::mediaAutostartCoordinator.isInitialized) mediaAutostartCoordinator.onPlaybackStarted() })
+        mediaAndPriority = ActivityMediaAndPriorityHelper(mediaSessionController, { if (::mediaAutostartCoordinator.isInitialized) mediaAutostartCoordinator.onAccSleepStarted() }, { mediaAndPriority.hasPriorityTakeover() }, { accSleeping }).apply { this.accSleeping = this@MainActivity.accSleeping }
+        mediaAutostartCoordinator = factory.createMediaAutostartCoordinator(this, { currentSettings }, { ShellStateV3(accSleeping = accSleeping, oemCameraActive = mediaAndPriority.oemCameraActive, systemCallActive = mediaAndPriority.systemCallActive, comandDisplayActive = mediaAndPriority.comandDisplayActive) }, { started && !isDestroyed && !mediaAndPriority.hasPriorityTakeover() }, mediaSessionController, warmMusicHost)
         platformActions = PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder, preferredWifiController)
-        vdHostController = VdHostController(this, { currentSettings }, { factory.createDisplayLayout(this) }, onZoneClosedListener = { z -> runOnUiThread { if (::shellBinder.isInitialized) shellBinder.onZoneClosed(z) } }, onZoneTouchedListener = { z -> if (::shellBinder.isInitialized) shellBinder.onZoneTouched(z) })
+        vdHostController = VdHostController(this, { currentSettings }, { factory.createDisplayLayout(this) }, profileResolver = { id -> currentSettings.profile(id) }, onZoneClosedListener = { z -> runOnUiThread { if (::shellBinder.isInitialized) shellBinder.onZoneClosed(z) } }, onZoneTouchedListener = { z -> if (::shellBinder.isInitialized) shellBinder.onZoneTouched(z) })
         telemetryController = factory.createTelemetry(this, currentSettings.speedSource, boardJournalService) { state ->
-            latestVehicleState = state; vehicleStateHolder.update(state)
-            runOnUiThread {
-                if (::shellBinder.isInitialized) {
-                    shellBinder.renderVehicle(VehicleStatus.from(state), state)
-                    if (currentSettings.clockShowsSpeed) clockTick.run()
-                }
-            }
+            latestVehicleState = state; vehicleStateHolder.update(state); if (::debugToolsController.isInitialized) debugToolsController.publishSnapshot(state)
+            runOnUiThread { if (::shellBinder.isInitialized) { shellBinder.renderVehicle(VehicleStatus.from(state), state); if (currentSettings.clockShowsSpeed) { clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick) } } }
         }
-        mcuLogObserver = factory.createMcuLogObserver(
-            onFrame = ::recordFactoryFrame,
-            onRawCanBatch = { frames ->
-                if (!isDestroyed && !accSleeping && iEventServiceBridge.ownsCan1Stream()) {
-                    telemetryController.onRawCanBatch(frames); true
-                } else false
-            }
-        )
-        eventCenterBridge = factory.createEventCenterBridge(
-            this, ::recordFactoryFrame, telemetryController::updateCanState, ::handleAccSleepChanged,
-            {}, { oemGate.bluetoothCallStatus() }, { if (::shellBinder.isInitialized) shellBinder.inputRouter.onKnobAction(it) },
-            {}, mediaSessionController::next, mediaSessionController::prev, mediaSessionController::togglePlayPause
-        )
-        debugToolsController = factory.createDebugTools(
-            this, debugDiagnosticsOwner, { currentSettings },
-            { updated -> updateSettings { it.copy(debugHttpEnabled = updated.debugHttpEnabled) } },
-            { latestVehicleState }, { eventCenterBridge.getRecentLogs().joinToString("\n") },
-            { vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized" },
-            { iEventServiceBridge.summaryStatus() }, { iEventServiceBridge.recentEventsDump(120) },
-            sysVarAdapter, wifiAdbAdapter
-        )
-        hardwareLifecycle = factory.createHardwareLifecycle(
-            iEventServiceBridge, telemetryController, mcuLogObserver, eventCenterBridge,
-            mediaSessionController, mediaAutostartCoordinator, preferredWifiController, warmMusicHost,
-            { accSleeping }, { currentSettings.preferredWifiAutoConnect },
-            onReleaseUi = { if (::shellBinder.isInitialized) shellBinder.release(); if (::vdHostController.isInitialized) vdHostController.release() }
-        )
+        mcuLogObserver = factory.createMcuLogObserver(rawFrameCache, ::recordFactoryFrame, { f -> if (!isDestroyed && !accSleeping && iEventServiceBridge.ownsCan1Stream()) { telemetryController.onRawCanBatch(f); true } else false }, { f, ts -> if (!isDestroyed) { val o = !accSleeping && iEventServiceBridge.ownsCan1Stream(); boardJournalService.setCanStreamOwned(o); if (o) { telemetryController.onRawCanObserved(f, SystemClock.elapsedRealtime()); boardJournalService.onRawCanBatch(f, ts) } } }, { ws, ts -> if (!isDestroyed && !accSleeping && iEventServiceBridge.ownsCan1Stream()) boardJournalService.onHighRateWheelSpeeds(ws.frontLeftKmh, ws.frontRightKmh, ws.rearLeftKmh, ws.rearRightKmh, ts) })
+        eventCenterBridge = factory.createEventCenterBridge(this, ::recordFactoryFrame, { boardJournalService.onAccSleeping(true) }, telemetryController::updateCanState, ::handleAccSleepChanged, { a -> mediaAndPriority.systemCallActive = a }, { oemGate.bluetoothCallStatus() }, { mediaAndPriority.comandDisplayActive = oemGate.originalDisplayActive() == true }, { mediaAndPriority.oemCameraActive = true; if (::shellBinder.isInitialized) shellBinder.quickAndSettings.exitNightDrive(false) }, { mediaAndPriority.oemCameraActive = false; if (currentSettings.autoRestoreAfter360 && ::shellBinder.isInitialized) runOnUiThread { shellBinder.applyActiveProfile(currentSettings.activeProfileId, false) } }, { if (::shellBinder.isInitialized) shellBinder.inputRouter.onKnobAction(it) }, {}, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_NEXT, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY, "can") }, { mediaAndPriority.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PAUSE, "can") })
+        debugToolsController = factory.createDebugTools(this, debugDiagnosticsOwner, { currentSettings }, { u -> updateSettings { it.copy(debugHttpEnabled = u.debugHttpEnabled) } }, { latestVehicleState }, { eventCenterBridge.getRecentLogs().joinToString("\n") }, { vdHostController.vdHost?.diagnosticsSummary() ?: "vd:not-initialized" }, { iEventServiceBridge.summaryStatus() }, { iEventServiceBridge.recentEventsDump(120) }, sysVarAdapter, wifiAdbAdapter, rawFrameCache)
+        hardwareLifecycle = factory.createHardwareLifecycle(iEventServiceBridge, telemetryController, mcuLogObserver, eventCenterBridge, mediaSessionController, mediaAutostartCoordinator, preferredWifiController, warmMusicHost, { accSleeping }, { currentSettings.preferredWifiAutoConnect }, { if (::shellBinder.isInitialized) shellBinder.release(); if (::vdHostController.isInitialized) vdHostController.release() })
         shellBinder = CockpitShellBinder(
             this, lifecycleScope, { currentSettings }, ::updateSettings, vdHostController,
             boardJournalService, debugToolsController, platformActions, settingsBackupManager,
@@ -187,18 +170,30 @@ class MainActivity : AppCompatActivity() {
             { enabled -> mcuLogObserver.highRateWheelEnabled = enabled },
             { pkg -> lifecycleScope.launch(Dispatchers.IO) { settingsRepository.recordRecentApp(pkg); refreshAppUsageCaches() } },
             { oemGate.openComand() },
-            { updateSettings { it.copy(clockShowsSpeed = !it.clockShowsSpeed) }; clockTick.run() },
-            { if (::mediaAutostartCoordinator.isInitialized) mediaAutostartCoordinator.diagnosticsSummary() else "idle" }
+            { updateSettings { it.copy(clockShowsSpeed = !it.clockShowsSpeed) }; clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick) },
+            { if (::mediaAutostartCoordinator.isInitialized) mediaAutostartCoordinator.diagnosticsSummary() else "idle" },
+            onRequestUpdateApkPicker = { updateFilePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+            onRequestJournalBackupPicker = { journalBackupPicker.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+            onOpenCamera360 = { oemGate.openCamera360() },
+            onHardwareMediaKey = { key, src, rep -> mediaAndPriority.handleHardwareMedia(key, src, repeatCount = rep) },
+            onThirdPartyMediaChanged = { active -> if (::eventCenterBridge.isInitialized) eventCenterBridge.notifyThirdPartyMediaActive(active) },
+            wifiStatusProvider = { lastWifiStatus }, rawFrameCacheProvider = { rawFrameCache },
+            onTransactionalSettingsImport = { loaded, done ->
+                val prev = currentSettings
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val ok = settingsRepository.saveConfirmed(loaded)
+                    runOnUiThread { if (ok) settingsState.value = loaded else lifecycleScope.launch(Dispatchers.IO) { settingsRepository.saveConfirmed(prev) }; done(ok) }
+                }
+            }
         )
     }
 
     private fun observeState() {
-        lifecycleScope.launch(Dispatchers.IO) { refreshAppUsageCaches() }
-        lifecycleScope.launch {
-            quickControlsStateHolder.state.collect { qc ->
-                shellBinder.quickAndSettings.renderQuickControls(qc.brightnessPercent, lastWifiStatus)
-            }
+        lifecycleScope.launch(Dispatchers.IO) {
+            settingsRepository.pendingHostImport()?.let { rollback -> settingsRepository.finishHostImport(rollback) }
+            refreshAppUsageCaches()
         }
+        lifecycleScope.launch { quickControlsStateHolder.state.collect { qc -> shellBinder.quickAndSettings.renderQuickControls(qc.brightnessPercent, lastWifiStatus) } }
         lifecycleScope.launch {
             settingsRepository.settingsFlow().collect { loaded ->
                 settingsState.value = loaded
@@ -210,7 +205,7 @@ class MainActivity : AppCompatActivity() {
                 shellBinder.quickAndSettings.renderSettings(loaded)
                 if (!initialSceneApplied) {
                     initialSceneApplied = true
-                    val target = pendingSceneIntentId ?: loaded.activeProfileId
+                    val target = pendingSceneIntentId ?: if (loaded.startupMode == StartupMode.DRIVING_7030) BuiltInProfiles.ID_CITY_70_30 else loaded.activeProfileId
                     pendingSceneIntentId = null
                     shellBinder.applyActiveProfile(target, persist = false)
                 }
@@ -226,44 +221,23 @@ class MainActivity : AppCompatActivity() {
         if (event.keyCode == KeyEvent.KEYCODE_BACK && started && event.action == KeyEvent.ACTION_UP && !event.isCanceled && ::shellBinder.isInitialized && event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) { shellBinder.openApplicationsOverlay(); return true }
         return super.dispatchKeyEvent(event)
     }
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean = if (::shellBinder.isInitialized && shellBinder.inputRouter.onKeyDown(keyCode)) true else super.onKeyDown(keyCode, event)
-
-    override fun onStart() { super.onStart(); started = true; runtimeControllers.forEach { it.start() }; clockHandler.post(clockTick); platformActions.refreshQuickControlsState(); journalStateHolder.start(); if (initialSceneApplied) vdHostController.restoreCurrentScene(pendingSceneIntentId); mediaAutostartCoordinator.onLauncherReady() }
-
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean = if (::shellBinder.isInitialized && shellBinder.inputRouter.onKeyDown(keyCode, event?.repeatCount ?: 0)) true else super.onKeyDown(keyCode, event)
+    override fun onStart() { super.onStart(); started = true; runtimeControllers.forEach { it.start() }; clockHandler.removeCallbacks(clockTick); clockHandler.post(clockTick); platformActions.refreshQuickControlsState(); journalStateHolder.start(); if (initialSceneApplied) vdHostController.restoreCurrentScene(pendingSceneIntentId); mediaAutostartCoordinator.onLauncherReady() }
     override fun onResume() { super.onResume(); hideSystemBars(); mediaAutostartCoordinator.onResume(accSleeping) }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() }
     private fun hideSystemBars() { WindowInsetsControllerCompat(window, window.decorView).apply { systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()) } }
+    override fun onStop() { started = false; clockHandler.removeCallbacks(clockTick); if (::platformActions.isInitialized) platformActions.restoreNightDriveBrightness(); journalStateHolder.stop(); vdHostController.stop(); runtimeControllers.forEach { it.stop() }; super.onStop() }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_RUNNING_LOW && ::vdHostController.isInitialized) vdHostController.vdHost?.let { vd -> vd.releaseInactiveZones(setOfNotNull("nav".takeIf { vd.activePackageForZone("nav") != null }, "media".takeIf { vd.activePackageForZone("media") != null })) } }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleSceneIntent(intent); if (::debugToolsController.isInitialized) debugToolsController.handleDebugIntent(intent) }
+    override fun onDestroy() { clockHandler.removeCallbacks(clockTick); displayManager?.unregisterDisplayListener(displayListener); if (::platformActions.isInitialized) platformActions.restoreNightDriveBrightness(); if (::mediaAndPriority.isInitialized) mediaAndPriority.release(); runtimeControllers.forEach { it.release() }; super.onDestroy() }
 
-    override fun onStop() { started = false; clockHandler.removeCallbacks(clockTick); journalStateHolder.stop(); vdHostController.stop(); runtimeControllers.forEach { it.stop() }; super.onStop() }
-
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleSceneIntent(intent) }
-    override fun onDestroy() { clockHandler.removeCallbacks(clockTick); runtimeControllers.forEach { it.release() }; super.onDestroy() }
-
-    private suspend fun refreshAppUsageCaches() {
-        recentAppsCache = settingsRepository.recentApps()
-        useCountsCache = settingsRepository.appUseCounts()
-    }
-
+    private suspend fun refreshAppUsageCaches() { recentAppsCache = settingsRepository.recentApps(); useCountsCache = settingsRepository.appUseCounts() }
     private fun handleAccSleepChanged(sleeping: Boolean) {
-        accSleeping = sleeping; telemetryController.setAccSleeping(sleeping)
-        if (sleeping) { mediaAutostartCoordinator.onAccSleepStarted(); mediaSessionController.pauseForSuspend() }
-        else mediaAutostartCoordinator.onAccWake()
+        accSleeping = sleeping; mediaAndPriority.accSleeping = sleeping; telemetryController.setAccSleeping(sleeping); boardJournalService.onAccSleeping(sleeping)
+        if (sleeping) { if (::shellBinder.isInitialized) shellBinder.quickAndSettings.exitNightDrive(animate = false); mediaAutostartCoordinator.onAccSleepStarted(); mediaSessionController.pauseForSuspend() }
+        else { mediaAutostartCoordinator.onAccWake(); if (currentSettings.autoRestoreAfterAcc && ::shellBinder.isInitialized) runOnUiThread { shellBinder.applyActiveProfile(currentSettings.activeProfileId, persist = false) } }
     }
-
-    private fun recordFactoryFrame(bytes: ByteArray) {
-        val kind = if (FactoryClimate.decode(bytes) != null) "AIR" else "MCU"
-        iEventServiceBridge.recordExternal(RawEventRecord(kind, 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, SystemClock.elapsedRealtime()))
-        telemetryController.updateCanState(CanReading.Raw(bytes))
-    }
-
-    private fun handleSceneIntent(intent: Intent?) {
-        val id = intent?.getStringExtra("switch_profile") ?: return
-        pendingSceneIntentId = id
-        if (::shellBinder.isInitialized) { initialSceneApplied = true; shellBinder.applyActiveProfile(id, persist = true) }
-    }
-
-    private fun updateSettings(transform: (DriveSettings) -> DriveSettings) {
-        settingsState.value = transform(settingsState.value)
-        lifecycleScope.launch(Dispatchers.IO) { settingsRepository.update(transform) }
-    }
+    private fun recordFactoryFrame(bytes: ByteArray) { val kind = if (FactoryClimate.decode(bytes) != null) "AIR" else "MCU"; iEventServiceBridge.recordExternal(RawEventRecord(kind, 0, 0, 0, IEventServiceBridge.formatHex(bytes), null, SystemClock.elapsedRealtime())); telemetryController.updateCanState(CanReading.Raw(bytes)) }
+    private fun handleSceneIntent(intent: Intent?) { val id = intent?.getStringExtra("switch_profile") ?: return; pendingSceneIntentId = id; if (::shellBinder.isInitialized) { initialSceneApplied = true; shellBinder.applyActiveProfile(id, persist = true) } }
+    private fun updateSettings(transform: (DriveSettings) -> DriveSettings) { settingsState.value = transform(settingsState.value); lifecycleScope.launch(Dispatchers.IO) { settingsRepository.update(transform) } }
 }

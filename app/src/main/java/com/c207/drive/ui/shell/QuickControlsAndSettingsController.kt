@@ -452,7 +452,7 @@ class QuickControlsAndSettingsController(
         btnQuickCanLab.setOnClickListener { callbacks.onOpenDiagnostics() }
         btnToggleVdDpi.setOnClickListener {
             val s = settingsProvider()
-            val next = when (s.vdDpi) { 240 -> 280; 280 -> 300; 300 -> 320; else -> 240 }
+            val next = if (s.vdDpi == 240) 300 else 240
             onSettingsMutated(s.copy(vdDpi = next))
             renderSettings(settingsProvider())
         }

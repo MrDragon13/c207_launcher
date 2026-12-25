@@ -56,7 +56,15 @@ internal class PlatformActionsController(
         }
     }
 
-    fun connectPreferredWifi() {
+    fun connectPreferredWifi(connectedStatus: String? = null) {
+        val isConnected = !connectedStatus.isNullOrBlank() &&
+            (connectedStatus.contains("подкл", ignoreCase = true) ||
+                connectedStatus.contains("connected", ignoreCase = true))
+        if (isConnected) {
+            runCatching { activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                .onFailure { showToast("Настройки Wi-Fi недоступны") }
+            return
+        }
         val controller = preferredWifiController
         if (controller != null) {
             controller.connect()
@@ -64,6 +72,63 @@ internal class PlatformActionsController(
             runCatching { activity.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
                 .onFailure { showToast("Настройки Wi-Fi недоступны") }
         }
+    }
+
+    private var savedNightDay: Int? = null
+    private var savedNightNight: Int? = null
+    private var savedNightSystem: Int? = null
+
+    fun applyNightDriveDim() {
+        if (savedNightDay != null) return
+        scope.launch(Dispatchers.IO) {
+            val day = sysVarAdapter.readInt(activity, "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS")
+            val night = sysVarAdapter.readInt(activity, "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT")
+            val system = runCatching {
+                Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+            }.getOrNull()
+            savedNightDay = day ?: 68
+            savedNightNight = night ?: 60
+            savedNightSystem = system
+            val dimDay = ((day ?: 68) / 4).coerceIn(5, 30)
+            val dimNight = ((night ?: 60) / 4).coerceIn(5, 30)
+            applyBacklightPair(dimDay, dimNight)
+        }
+    }
+
+    fun restoreNightDriveBrightness() {
+        val day = savedNightDay ?: return
+        val night = savedNightNight ?: day
+        val system = savedNightSystem
+        savedNightDay = null
+        savedNightNight = null
+        savedNightSystem = null
+        scope.launch(Dispatchers.IO) {
+            if (system != null) {
+                runCatching {
+                    Settings.System.putInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, system)
+                }
+            }
+            applyBacklightPair(day, night)
+        }
+    }
+
+    private fun applyBacklightPair(day: Int, night: Int) {
+        val light = sysVarAdapter.readInt(activity, "KSW_DATA_SMALL_LIGHT_ON")?.takeIf { it == 0 || it == 1 }
+        val active = if (light == 0) day else night
+        runCatching {
+            Settings.System.putInt(
+                activity.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                (active * 255f / 100f).toInt().coerceIn(10, 255)
+            )
+        }
+        val key = when (light) {
+            0 -> "COM.SZCHOICEWAY_BRIGHTNESS_SETTINGS"
+            1 -> "KSW_SETTINGS_DISPLAY_BRIGHTNESS_NIGHT"
+            else -> null
+        }
+        if (key != null && iEventServiceBridge.putSettingInt(key, active)) iEventServiceBridge.commitSetting()
+        iEventServiceBridge.setBacklight(day, night)
     }
 
     private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {

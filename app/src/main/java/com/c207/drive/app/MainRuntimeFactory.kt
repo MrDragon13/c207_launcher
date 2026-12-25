@@ -27,8 +27,10 @@ import com.c207.drive.telemetry.TelemetryController
 import com.c207.drive.ui.controllers.DebugToolsController
 import com.c207.drive.ui.controllers.MediaAutostartCoordinator
 import com.c207.drive.vehicle.CanReading
+import com.c207.drive.vehicle.CandidateSignals
 import com.c207.drive.vehicle.EventCenterBridge
 import com.c207.drive.vehicle.KnobAction
+import com.c207.drive.vehicle.LiveFrameCache
 import com.c207.drive.vehicle.McuLogObserver
 import com.c207.drive.vehicle.RawCanC207Decoder
 import com.c207.drive.windowing.WarmMusicDisplayHost
@@ -58,6 +60,7 @@ internal class MainRuntimeFactory {
         eventServiceEventsSupplier: () -> String,
         sysVarAdapter: SysVarAdapter,
         wifiAdbAdapter: WifiAdbAdapter,
+        rawFrameCache: LiveFrameCache = LiveFrameCache(),
     ): DebugToolsController = DebugToolsController(
         context = activity,
         diagnosticsOwner = diagnosticsOwner,
@@ -65,11 +68,13 @@ internal class MainRuntimeFactory {
         setSettings = setSettings,
         onMessage = { msg -> Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show() },
         stateSupplier = stateSupplier,
+        candidatesSupplier = { nowMs -> runCatching { CandidateSignals.build(rawFrameCache, nowMs) }.getOrDefault(emptyList()) },
         diagnosticsEventsSupplier = diagnosticsEventsSupplier,
         vdSummarySupplier = vdSummarySupplier,
         eventServiceStatusSupplier = eventServiceStatusSupplier,
         eventServiceEventsSupplier = eventServiceEventsSupplier,
         sysVarSnapshotSupplier = { sysVarAdapter.dumpSnapshot(activity) },
+        sensorSnapshotSupplier = { com.c207.drive.system.SensorProbe.sensorSummary(activity) },
         memorySnapshotSupplier = { com.c207.drive.system.SensorProbe.memorySummary(activity) },
         adbStatusSupplier = { wifiAdbAdapter.probeStatus(checkSocket = true).formatLine() },
         runOnUi = { r -> activity.runOnUiThread(r) },
@@ -96,6 +101,7 @@ internal class MainRuntimeFactory {
     ): PreferredWifiController = PreferredWifiController(activity, onStatus)
 
     fun createMcuLogObserver(
+        rawFrameCache: LiveFrameCache,
         onFrame: (ByteArray) -> Unit,
         onRawCanBatch: (Map<Int, RawCanC207Decoder.Reading>) -> Boolean,
         onRawCanObservation: (Map<Int, RawCanC207Decoder.Reading>, Long?) -> Unit = { _, _ -> },
@@ -105,35 +111,44 @@ internal class MainRuntimeFactory {
         onRawCanBatch = onRawCanBatch,
         onRawCanObservation = onRawCanObservation,
         onHighRateWheelSpeeds = onHighRateWheelSpeeds
-    )
+    ).apply { this.rawFrameCache = rawFrameCache }
 
     fun createEventCenterBridge(
         activity: Activity,
         onFactoryFrame: (ByteArray) -> Unit,
+        onAccPrepare: () -> Unit = {},
         onCanUpdated: (CanReading) -> Unit,
         onAccSleepChanged: (Boolean) -> Unit,
         onSystemCallChanged: (Boolean) -> Unit,
         readBluetoothCallStatus: () -> Int?,
+        onComandDisplayHint: () -> Unit = {},
+        onCameraStarted: () -> Unit = {},
+        onCameraClosed: () -> Unit = {},
         onKnobAction: (KnobAction) -> Unit,
         onCanLogEvent: (String) -> Unit,
         onMediaNext: () -> Unit,
         onMediaPrev: () -> Unit,
         onMediaPlayPause: () -> Unit,
+        onMediaPlay: () -> Unit = {},
+        onMediaPause: () -> Unit = {},
     ): EventCenterBridge = EventCenterBridge(
         context = activity,
         onFactoryFrame = onFactoryFrame,
-        onAccPrepare = {},
+        onAccPrepare = onAccPrepare,
         onCanUpdated = onCanUpdated,
         onAccSleepChanged = onAccSleepChanged,
         onSystemCallChanged = onSystemCallChanged,
         readBluetoothCallStatus = readBluetoothCallStatus,
-        onComandDisplayHint = {},
-        onCameraClosed = {},
+        onComandDisplayHint = onComandDisplayHint,
+        onCameraStarted = onCameraStarted,
+        onCameraClosed = onCameraClosed,
         onKnobAction = onKnobAction,
         onCanLogEvent = onCanLogEvent,
         onMediaNext = onMediaNext,
         onMediaPrev = onMediaPrev,
-        onMediaPlayPause = onMediaPlayPause
+        onMediaPlayPause = onMediaPlayPause,
+        onMediaPlay = onMediaPlay,
+        onMediaPause = onMediaPause
     )
 
     fun createMediaAutostartCoordinator(

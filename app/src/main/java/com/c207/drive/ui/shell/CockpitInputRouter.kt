@@ -30,6 +30,8 @@ class CockpitInputRouter(
         fun onMediaNext()
         fun onMediaPrev()
         fun onMediaPlayPause()
+        fun onMediaPlay() = onMediaPlayPause()
+        fun onMediaPause() = onMediaPlayPause()
         fun onFocusMove(forward: Boolean) = Unit
     }
 
@@ -153,12 +155,14 @@ class CockpitInputRouter(
         return false
     }
 
-    fun onKeyDown(keyCode: Int): Boolean {
+    fun onKeyDown(keyCode: Int, repeatCount: Int = 0): Boolean {
         return when (keyCode) {
             KeyEvent.KEYCODE_BACK -> callbacks.onBackKey()
-            KeyEvent.KEYCODE_MEDIA_NEXT -> { callbacks.onMediaNext(); true }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { callbacks.onMediaPrev(); true }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { callbacks.onMediaPlayPause(); true }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (repeatCount == 0) callbacks.onMediaNext(); true }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (repeatCount == 0) callbacks.onMediaPrev(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (repeatCount == 0) callbacks.onMediaPlayPause(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (repeatCount == 0) callbacks.onMediaPlay(); true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (repeatCount == 0) callbacks.onMediaPause(); true }
             KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> {
                 callbacks.onFocusMove(forward = true)
                 true

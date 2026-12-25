@@ -2,11 +2,11 @@
 
 - **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
 - **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
-- **Signed APK SHA-256:** `2019E0A20BAB7A941797F6371E37C7B4A8FE3E357971EF1FD17F2A00A938D5E7`
+- **Signed APK SHA-256:** `4C79779AFC1D034443DA2DC4F538D84C76DD6AC6EFFC30901B471442201578BE`
 - **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
-- **Architecture:** `MainActivity.kt` = **269 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
-- **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 209 files)
-- **Unit tests:** `:app:testDebugUnitTest --offline` — **BUILD SUCCESSFUL** (incl. new tests for reaction button tint/alpha, double-tap & horizontal swipe artwork gestures, per-zone 3-finger swipe hit-test, 2-finger swipe map gesture + overlay block, catalog step-back, `dockSystemShade` staying `GONE`)
+- **Architecture:** `MainActivity.kt` = **243 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
+- **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 210 files)
+- **Unit tests:** `:app:testDebugUnitTest --offline` — **474/474 passed** (incl. `ActivityMediaAndPriorityHelperTest`, `MEDIA_PLAY`/`PAUSE` + repeat guard, VD DPI `240 ↔ 300`)
 - **Crash check:** `AndroidRuntime errors: 0`
 
 ## Verified Live Fixes & 1:1 Parity Items (`emulator-5554`)
@@ -63,3 +63,20 @@
 - `CockpitShellBinder`: calls `vd.setFocusedZone(activeZoneId)` on touch/close/launch/profile-apply, clears `temporaryMusicSceneId` on scene switch, clears `STATUS_CAPSULE` on successful launch, binds Studio draft on every open, applies `zoneFrameOverlay.useModernTrim`, `motionMode`, and climate progress bar tints, and removes write-only `lastMediaState`.
 - `CockpitShellHost`: cancels `bootVeil` runnables on dismiss/release, removes dead `updateNetworkBadge()`, keeps `dockSystemShade` intentionally `GONE`, and makes `tvDockClock` non-clickable so swipe-down shade works from the clock digits too.
 - `QuickControlsAndSettingsController`: adds `revertUnsavedAppearance()` on Settings dismiss without Apply.
+
+## Review Bug Fixes (`docs/REVIEW_BUGS_CURRENT_VS_MAIN.md`)
+
+Fixed & verified (`474/474` unit tests, live `DEBUG` intent `/state` envelope `{"debug":{"httpEnabled":true,"httpRunning":true,"recording":false,"recordFile":null}}`, `AndroidRuntime errors: 0`):
+- **#1** `BoardJournalService` CAN feed (`rawFrameCache`, `onRawCanObservation` → `setCanStreamOwned` + `telemetryController.onRawCanObserved` + `onRawCanBatch`, `onHighRateWheelSpeeds`).
+- **#2** Per-scene VD profiles (`settings.profile(id)` resolver in `VdHostController`, `withSceneContent` persisted on Studio Apply / zone assign / swap).
+- **#3** Both `OpenDocument` pickers restored (`updateFilePicker` verify ≤256 MB + `FileProvider` install intent, `journalBackupPicker` confirm dialog → `boardJournalService.restoreBackup(uri)`).
+- **#4** Live `debugToolsController.publishSnapshot(state)` from telemetry, real `CandidateSignals` & `SensorProbe.sensorSummary` suppliers, `com.c207.drive.action.DEBUG` intent handler, and `/state` `debug` envelope.
+- **#5** Display-priority lifecycle wired (`onAccPrepare`, `onComandDisplayHint`, `onCameraStarted`, `onCameraClosed`, `onSystemCallChanged`, `boardJournalService.onAccSleeping`, `DisplayListener`, `onTrimMemory`, `autoRestoreAfterAcc`/`360`).
+- **#6** Hardware media 100ms cross-source dedupe, repeat guard, `MEDIA_PLAY`/`MEDIA_PAUSE`, ACC-sleep suspend pause.
+- **#7** OEM catalog specials (`com.ivicar.avm` → `openCamera360()`, `com.szchoiceway.customerui` → `openComand()`).
+- **#8** Transactional settings import (`saveConfirmed` + rollback + startup `pendingHostImport()` resolution).
+- **#9** SysVar diagnostics toggle uses `setMonitoringEnabled`.
+- **#10** Respects `startupMode = DRIVING_7030` on cold start.
+- **#12/#14/#18/#19/#20/#21** `clockTick` dedupe, fuel `% ↔ L` tap toggle, Night Drive SysVar save/dim/restore (`onStop`/`onDestroy`), `thirdPartyMediaBroadcast`, Preferred Wi-Fi branch (`connected` → settings), VD DPI `240 ↔ 300`.
+
+Still tracked for follow-up / live HU verification: `#11` (generation-tagged `activities`/`rollbackActivities`), `#13` (standalone blinker timer), `#15` (`readGearType` snapshot-on-connect), `#16` (removing unused Compose/CockpitStore stacks), `#17` (`hideStatusBar` HU check), `#19` (scene-change autostart hysteresis), `#22` (restoring deleted `VehicleStatusChipsTest`/`InstrumentMotionTest`).

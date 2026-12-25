@@ -30,6 +30,9 @@ class CockpitInputRouterTest {
         assertTrue(router.onKeyDown(KeyEvent.KEYCODE_MEDIA_NEXT))
         assertTrue(router.onKeyDown(KeyEvent.KEYCODE_MEDIA_PREVIOUS))
         assertTrue(router.onKeyDown(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+        assertTrue(router.onKeyDown(KeyEvent.KEYCODE_MEDIA_PLAY))
+        assertTrue(router.onKeyDown(KeyEvent.KEYCODE_MEDIA_PAUSE))
+        assertTrue(router.onKeyDown(KeyEvent.KEYCODE_MEDIA_NEXT, repeatCount = 2))
         assertTrue(router.onKeyDown(KeyEvent.KEYCODE_TAB))
         assertTrue(router.onKeyDown(KeyEvent.KEYCODE_DPAD_LEFT))
 
@@ -38,7 +41,7 @@ class CockpitInputRouterTest {
         router.onKnobAction(KnobAction.ENTER)
 
         assertEquals(
-            listOf("back", "next", "prev", "play", "focus_next", "focus_prev", "focus_next", "focus_prev", "play"),
+            listOf("back", "next", "prev", "play", "play", "play", "focus_next", "focus_prev", "focus_next", "focus_prev", "play"),
             events
         )
     }

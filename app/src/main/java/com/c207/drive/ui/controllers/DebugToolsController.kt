@@ -241,14 +241,43 @@ class DebugToolsController(
         publishSnapshot(stateSupplier(), android.os.SystemClock.elapsedRealtime())
     }
 
+    /** ADB-friendly toggle: `adb shell am start -n com.c207.drive/.MainActivity -a com.c207.drive.action.DEBUG --ez http true --ez rec true` */
+    fun handleDebugIntent(intent: android.content.Intent?) {
+        if (intent?.action != "com.c207.drive.action.DEBUG") return
+        if (intent.hasExtra("http")) {
+            val enabled = intent.getBooleanExtra("http", getSettings().debugHttpEnabled)
+            if (enabled != getSettings().debugHttpEnabled) {
+                setSettings(getSettings().copy(debugHttpEnabled = enabled))
+            }
+            syncHttp()
+        }
+        if (intent.hasExtra("rec")) {
+            val wantRec = intent.getBooleanExtra("rec", isRecording())
+            val running = isRecording()
+            if (wantRec && !running) startRecording() else if (!wantRec && running) stopRecording()
+        }
+        onMessage("Debug: http=${getSettings().debugHttpEnabled} rec=${isRecording()}")
+    }
+
     private fun buildDebugSnapshotJson(): String {
         val snap = debugSnapshotRef.get()
-        // /state keeps the rich formatter envelope for backward compat (unknowns remain null/quality-preserving).
-        return DebugSnapshotFormatter.format(
+        val payload = DebugSnapshotFormatter.format(
             state = snap.state,
             candidates = snap.candidates,
             nowMs = snap.nowMs
         )
+        return try {
+            val root = org.json.JSONObject(payload)
+            val dbg = org.json.JSONObject()
+            dbg.put("httpEnabled", snap.httpEnabled)
+            dbg.put("httpRunning", snap.httpRunning)
+            dbg.put("recording", snap.recording)
+            dbg.put("recordFile", snap.recordFile ?: org.json.JSONObject.NULL)
+            root.put("debug", dbg)
+            root.toString()
+        } catch (_: Exception) {
+            payload
+        }
     }
 
     private fun maybeRecordDebugSnapshot(snap: DebugRecordSnapshot) {
