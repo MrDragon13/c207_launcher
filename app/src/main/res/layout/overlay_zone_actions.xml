@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:tag="cockpit:zoneMenu|" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/zoneActionsPanel"
+    android:layout_width="560px"
+    android:layout_height="wrap_content"
+    android:layout_gravity="start|top"
+    android:layout_marginStart="240px"
+    android:layout_marginTop="14px"
+    android:background="@drawable/bg_panel_oem"
+    android:clickable="true"
+    android:orientation="vertical"
+    android:padding="22px"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView android:tag="cockpit:|primary"
+            android:id="@+id/tvZoneActionTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <ImageButton android:tag="cockpit:catalogClose|icon"
+            android:id="@+id/btnCloseZoneActions"
+            android:layout_width="48px"
+            android:layout_height="48px"
+            android:background="@drawable/bg_tile_oem"
+            android:contentDescription="@string/zone_action_back"
+            android:focusable="true"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <TextView android:tag="cockpit:|secondary"
+        android:id="@+id/tvZoneActionDetails"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8px"
+        android:layout_marginBottom="16px"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <Button android:tag="cockpit:catalogFooter|accent"
+        android:id="@+id/btnZonePresentation"
+        android:layout_width="match_parent"
+        android:layout_height="72px"
+        android:background="@drawable/bg_capsule_action"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:textAllCaps="false"
+        android:textColor="@color/accent_amber"
+        android:textSize="13sp" />
+
+    <Button android:tag="cockpit:quickAction|primary"
+        android:id="@+id/btnZoneChooseApp"
+        android:layout_width="match_parent"
+        android:layout_height="72px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_capsule_action"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <Button android:tag="cockpit:quickAction|primary"
+        android:id="@+id/btnRestartZoneApp"
+        android:layout_width="match_parent"
+        android:layout_height="72px"
+        android:layout_marginTop="8px"
+        android:background="@drawable/bg_capsule_action"
+        android:focusable="true"
+        android:gravity="center_vertical|start"
+        android:paddingStart="18px"
+        android:text="Перезапустить приложение"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <com.c207.drive.ui.panels.AdaptivePaneLayout android:tag="cockpit:actionPair|"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnZoneSwapFirst"
+            android:layout_width="match_parent"
+            android:layout_height="72px"
+            android:layout_marginTop="8px"
+            android:background="@drawable/bg_capsule_action"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="18px"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <Button android:tag="cockpit:quickAction|primary"
+            android:id="@+id/btnZoneSwapSecond"
+            android:layout_width="match_parent"
+            android:layout_height="72px"
+            android:layout_marginTop="8px"
+            android:background="@drawable/bg_capsule_action"
+            android:focusable="true"
+            android:gravity="center_vertical|start"
+            android:paddingStart="18px"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </com.c207.drive.ui.panels.AdaptivePaneLayout>
+</LinearLayout>

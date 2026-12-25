@@ -108,7 +108,10 @@ class MainActivity : AppCompatActivity() {
         oemGate = OemActionGate(this)
         platformActions = com.c207.drive.ui.controllers.PlatformActionsController(this, lifecycleScope, oemGate, sysVarAdapter, wifiAdbAdapter, iEventServiceBridge, quickControlsStateHolder)
 
-        vdHostController = com.c207.drive.ui.controllers.VdHostController(this) { currentSettings }
+        vdHostController = com.c207.drive.ui.controllers.VdHostController(
+            context = this,
+            settingsProvider = { currentSettings }
+        )
 
         val runtimeFactory = com.c207.drive.app.MainRuntimeFactory()
         telemetryController = runtimeFactory.createTelemetry(

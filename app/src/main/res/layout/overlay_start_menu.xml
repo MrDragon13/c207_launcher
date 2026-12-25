@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:tag="cockpit:catalogPanel|" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/startMenuPanel"
+    android:layout_width="960px"
+    android:layout_height="630px"
+    android:layout_gravity="start|top"
+    android:layout_marginStart="14px"
+    android:layout_marginTop="18px"
+    android:background="@drawable/bg_panel_oem"
+    android:clickable="true"
+    android:orientation="vertical"
+    android:padding="24px"
+    android:visibility="gone">
+
+    <EditText android:tag="cockpit:catalogSearch|primary"
+        android:id="@+id/etStartSearch"
+        android:layout_width="match_parent"
+        android:layout_height="58px"
+        android:layout_marginTop="10px"
+        android:background="@drawable/bg_tile_oem"
+        android:hint="@string/catalog_search"
+        android:imeOptions="actionSearch|flagNoExtractUi"
+        android:inputType="text"
+        android:maxLines="1"
+        android:paddingStart="18px"
+        android:paddingEnd="18px"
+        android:textColor="@color/text_primary"
+        android:textColorHint="@color/text_secondary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/catalogTabsRow"
+        android:layout_width="match_parent"
+        android:layout_height="48px"
+        android:layout_marginTop="8px"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/catalogFilterBar"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:paddingEnd="46px"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/catalogFilters"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/catalogSort" android:layout_width="match_parent" android:layout_height="68px" android:orientation="horizontal" />
+
+    <LinearLayout
+        android:id="@+id/catalogQuickGrid"
+        android:layout_width="match_parent"
+        android:layout_height="0px"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone" />
+
+    <GridView
+        android:id="@+id/catalogGrid"
+        android:layout_width="match_parent"
+        android:layout_height="0px"
+        android:layout_marginTop="10px"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:columnWidth="300px"
+        android:horizontalSpacing="14px"
+        android:listSelector="@android:color/transparent"
+        android:fadeScrollbars="true"
+        android:numColumns="4"
+        android:paddingEnd="46px"
+        android:scrollbarFadeDuration="900"
+        android:scrollbarSize="12px"
+        android:scrollbarStyle="outsideInset"
+        android:scrollbarThumbVertical="@drawable/catalog_scrollbar_thumb"
+        android:scrollbars="vertical"
+        android:stretchMode="columnWidth"
+        android:verticalSpacing="14px"
+        android:visibility="gone" />
+
+    <TextView android:tag="cockpit:|secondary"
+        android:id="@+id/tvAppsEmpty"
+        android:layout_width="match_parent"
+        android:layout_height="0px"
+        android:layout_marginTop="10px"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:text="@string/catalog_no_results"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/catalogFooter"
+        android:layout_width="match_parent"
+        android:layout_height="60px"
+        android:layout_marginTop="12px"
+        android:orientation="horizontal">
+
+        <Button android:tag="cockpit:catalogFooter|primary"
+            android:id="@+id/btnAllApps"
+            android:layout_width="match_parent"
+            android:layout_height="60px"
+            android:background="@drawable/bg_tile_oem"
+            android:gravity="center_vertical|start"
+            android:paddingStart="18px"
+            android:text="@string/catalog_show_all"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+    </LinearLayout>
+</LinearLayout>

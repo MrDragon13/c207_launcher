@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:tag="cockpit:panel|"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_panel_oem"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="10px">
+
+    <LinearLayout android:tag="cockpit:vehicle|"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="7"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.c207.drive.ui.art.CarRenderView android:tag="cockpit:car|"
+            android:layout_width="300px"
+            android:layout_height="match_parent"
+            android:src="@drawable/navigation_e_coupe"
+            android:scaleType="fitCenter"
+            android:importantForAccessibility="no"/>
+
+        <TextView android:id="@+id/tvThemePreviewTitle"
+            android:tag="cockpit:|primary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:paddingHorizontal="14px"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"/>
+    </LinearLayout>
+
+    <LinearLayout android:tag="cockpit:selectedCard|"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="10px"
+        android:layout_weight="4"
+        android:background="@drawable/bg_tile_oem"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="18px">
+
+        <ImageView android:tag="cockpit:mediaPlay|icon"
+            android:layout_width="78px"
+            android:layout_height="78px"
+            android:background="@drawable/bg_pill_amber"
+            android:src="@drawable/ic_play"
+            android:padding="22px"
+            android:importantForAccessibility="no"/>
+
+        <TextView android:id="@+id/tvThemePreviewDetail"
+            android:tag="cockpit:|accent"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:textColor="@color/accent_amber"
+            android:textSize="12sp"/>
+    </LinearLayout>
+</LinearLayout>
