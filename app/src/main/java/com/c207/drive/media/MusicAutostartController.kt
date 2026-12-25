@@ -126,7 +126,11 @@ internal class MusicAutostartController(
         scheduler.cancelAll()
         startScheduled = false
         inFlight = false
+        attemptInFlightOrDone = false
         pendingKind = PENDING_NONE
+        sessionPollsLeft = 0
+        playPollsLeft = 0
+        fallbackPlayed = false
         lastOutcome = "cancelled"
         log("cancelled")
     }
