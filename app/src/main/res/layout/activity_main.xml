@@ -152,13 +152,6 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
-                <!-- Primary Telemetry Row (strictly centered 50/50 split) -->
-                <com.c207.drive.ui.MiniCockpitWidgetView
-                    android:id="@+id/miniCockpitWidget"
-                    android:layout_width="match_parent"
-                    android:layout_height="340px"
-                    android:layout_marginTop="2px" />
-
                 <!-- Legacy header kept hidden so existing bindings remain valid -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -233,13 +226,6 @@
                     android:layout_marginEnd="16px"
                     android:layout_marginBottom="14px"
                     android:background="@color/stroke_hairline" />
-
-                <!-- Secondary Telemetry Row (strictly aligned under primary columns) -->
-                <com.c207.drive.ui.MiniCockpitWidgetView
-                    android:id="@+id/miniCockpitWidget"
-                    android:layout_width="match_parent"
-                    android:layout_height="340px"
-                    android:layout_marginTop="2px" />
 
                 <!-- Legacy header kept hidden so existing bindings remain valid -->
                 <LinearLayout

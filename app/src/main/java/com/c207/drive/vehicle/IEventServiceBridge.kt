@@ -118,7 +118,7 @@ class IEventServiceBridge(
     }
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private var running = false
+    @Volatile private var running = false
     private var waitMs = 1000L
     @Volatile private var info = "подключение"
     private val retry = Runnable {

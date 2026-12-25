@@ -17,7 +17,10 @@ import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlinx.coroutines.*
 import com.c207.drive.R
+import com.c207.drive.settings.DriveSettings
+import com.c207.drive.settings.FullCatalogTab
 import com.c207.drive.catalog.AppCategory
 import com.c207.drive.catalog.AppDrawerCatalog
 import com.c207.drive.catalog.AppSort
@@ -39,6 +42,9 @@ class AppCatalogController(
     private val callbacks: Callbacks,
     private val useCountsProvider: () -> Map<String, Long> = { emptyMap() },
     private val themeEngine: CockpitThemeEngine? = null,
+    private val settings: () -> DriveSettings = { DriveSettings() },
+    private val scope: CoroutineScope? = null,
+    private val saveTab: ((DriveSettings) -> DriveSettings) -> Unit = {},
 ) {
     interface Callbacks {
         fun onLaunchInZone(packageName: String, zoneId: String? = null)
@@ -97,9 +103,8 @@ class AppCatalogController(
     init {
         catalogGrid.adapter = cardAdapter
         btnAllApps.setOnClickListener {
-            expanded = true
+            setExpanded(true)
             callbacks.onCatalogModeChanged(true)
-            render()
         }
         etStartSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -125,6 +130,21 @@ class AppCatalogController(
         setupFilterTabs()
     }
 
+    private fun selectFilter(filter: CatalogFilter) {
+        activeFilter = filter
+        val full = expanded
+        saveTab { s ->
+            if (full) s.copy(fullCatalogTab = when (filter) {
+                CatalogFilter.ALL -> FullCatalogTab.ALPHA
+                CatalogFilter.FAVORITES -> FullCatalogTab.FAV
+                CatalogFilter.RECENT -> FullCatalogTab.RECENT
+                CatalogFilter.FREQUENT -> FullCatalogTab.FREQ
+            })
+            else s.copy(catalogSort = if (filter == CatalogFilter.RECENT) AppSort.RECENT else AppSort.FREQUENT)
+        }
+        render()
+    }
+
     private fun setupFilterTabs() {
         catalogSort.removeAllViews()
         compactTabButtons.clear()
@@ -138,8 +158,7 @@ class AppCatalogController(
                 gravity = Gravity.CENTER
                 setPadding(0, 0, 0, 0)
                 setOnClickListener {
-                    activeFilter = filter
-                    render()
+                    selectFilter(filter)
                 }
             }
             compactTabButtons += filter to btn
@@ -166,8 +185,7 @@ class AppCatalogController(
                 gravity = Gravity.CENTER
                 setPadding(28, 0, 28, 0)
                 setOnClickListener {
-                    activeFilter = filter
-                    render()
+                    selectFilter(filter)
                 }
             }
             fullTabButtons += filter to btn
@@ -209,6 +227,13 @@ class AppCatalogController(
 
     fun setExpanded(isExpanded: Boolean) {
         expanded = isExpanded
+        val s = settings()
+        activeFilter = if (expanded) when (s.fullCatalogTab) {
+            FullCatalogTab.ALPHA -> CatalogFilter.ALL
+            FullCatalogTab.RECENT -> CatalogFilter.RECENT
+            FullCatalogTab.FAV -> CatalogFilter.FAVORITES
+            FullCatalogTab.FREQ -> CatalogFilter.FREQUENT
+        } else if (s.catalogSort == AppSort.RECENT) CatalogFilter.RECENT else CatalogFilter.FREQUENT
         searchQuery = ""
         etStartSearch.setText("")
         etStartSearch.visibility = View.GONE
@@ -229,9 +254,8 @@ class AppCatalogController(
             return true
         }
         if (expanded && !zoneCatalog) {
-            expanded = false
+            setExpanded(false)
             callbacks.onCatalogModeChanged(false)
-            render()
             return true
         }
         return false
@@ -259,9 +283,25 @@ class AppCatalogController(
         tvTargetPickerPackage.text = label.ifBlank { packageName }
     }
 
+    private var reload: Job? = null
     fun reloadInstalledApps() {
-        val pm = context.packageManager
         val pinned = pinnedProvider()
+        val showSystemApps = settings().showSystemApps
+        reload?.cancel()
+        if (scope == null) {
+            allItems = queryApps(pinned, showSystemApps)
+            render()
+            return
+        }
+        reload = scope.launch {
+            val result = withContext(Dispatchers.IO) { queryApps(pinned, showSystemApps) }
+            allItems = result
+            render()
+        }
+    }
+
+    private fun queryApps(pinned: Set<String>, showSystemApps: Boolean): List<Item> {
+        val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val activities = runCatching { pm.queryIntentActivities(intent, PackageManager.MATCH_ALL) }.getOrDefault(emptyList())
         val raw = activities.mapNotNull { ri ->
@@ -270,7 +310,7 @@ class AppCatalogController(
             val rawLabel = runCatching { ri.loadLabel(pm)?.toString() }.getOrNull().orEmpty().ifBlank { pkg }
             RawAppInfo(pkg, act, rawLabel)
         }
-        allItems = AppDrawerCatalog.curate(raw, showSystemApps = true).map { entry ->
+        return AppDrawerCatalog.curate(raw, showSystemApps = showSystemApps).map { entry ->
             val icon = runCatching { pm.getApplicationIcon(entry.packageName) }.getOrNull()
             Item(
                 entry = entry,
@@ -279,7 +319,6 @@ class AppCatalogController(
                 pinned = entry.packageName in pinned
             )
         }
-        render()
     }
 
     fun filterItems(source: List<Item> = allItems): List<Item> {

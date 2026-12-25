@@ -189,6 +189,7 @@ internal object MainRuntimeWiring {
         val oemGate = OemActionGate(activity)
         val initialAcc = oemGate.accSleeping() == true
         onSeedAccSleeping(initialAcc)
+        boardJournalService.onAccSleeping(initialAcc)
         val preferredWifiController = factory.createPreferredWifiController(activity) { status ->
             onWifiStatusChanged(status)
             val pct = quickControlsStateHolder.state.value.brightnessPercent
@@ -286,6 +287,7 @@ internal object MainRuntimeWiring {
             onTransactionalSettingsImport,
             { id -> mediaAutostartCoordinator.onSceneApplied(id) },
             { vis -> mediaAutostartCoordinator.onMusicVisibilityChanged(vis) },
+            telemetryController::isTurnSignalSourceFresh,
         )
         return MainActivityRuntime(
             gearSnapshot, oemGate, iEventServiceBridge, preferredWifiController, warmMusicHost, mediaSessionController,
@@ -453,6 +455,7 @@ internal object MainRuntimeWiring {
         onTransactionalSettingsImport: (DriveSettings, (Boolean) -> Unit) -> Unit,
         onSceneApplied: (String) -> Unit,
         onMusicVisibilityChanged: (Boolean) -> Unit,
+        turnSignalFresh: (Long) -> Boolean = { false },
     ): CockpitShellBinder = CockpitShellBinder(
         activity = activity,
         scope = scope,
@@ -485,5 +488,6 @@ internal object MainRuntimeWiring {
         onTransactionalSettingsImport = onTransactionalSettingsImport,
         onSceneAppliedCallback = onSceneApplied,
         onMusicVisibilityChangedCallback = onMusicVisibilityChanged,
+        turnSignalFresh = turnSignalFresh,
     )
 }

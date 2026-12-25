@@ -119,7 +119,9 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
                 return@launch
             }
             settingsRepository.settingsFlow().distinctUntilChanged().collect { loaded ->
+                val refreshApps = !session.settingsReady || currentSettings.showSystemApps != loaded.showSystemApps
                 settingsState.value = loaded
+                if (refreshApps) shellBinder.catalogController.reloadInstalledApps()
                 runtime.telemetryController.updateSpeedSource(loaded.speedSource)
                 runtime.telemetryController.updateWindowSmartLogic(loaded.windowSmartLogic)
                 runtime.vdHostController.vdHost?.setDensityDpi(loaded.vdDpi)
@@ -164,10 +166,11 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
 
     override fun onResume() {
         super.onResume()
+        shellBinder.setResumed(true)
         hideSystemBars()
         if (session.settingsReady && !mediaAndPriority.hasPriorityTakeover()) runtime.mediaAutostartCoordinator.onResume(false)
     }
-    override fun onPause() { if (hasRuntime) shellBinder.stopBlinker(); super.onPause() }
+    override fun onPause() { if (hasRuntime) shellBinder.setResumed(false); super.onPause() }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() }
     private fun hideSystemBars() = WindowInsetsControllerCompat(window, window.decorView).apply {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

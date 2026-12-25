@@ -388,6 +388,8 @@ class CockpitShellHost(
 
     private var lastDockPlaying: Boolean? = null
     private var lastDockCover: Bitmap? = null
+    private var lastDockTitle: String? = null
+    private var lastDockArtist: String? = null
     private var lastDockPackage: String? = null
 
     fun updateMediaPill(
@@ -397,13 +399,17 @@ class CockpitShellHost(
         cover: Bitmap? = null,
         showDivider: Boolean = false,
         activePackage: String? = null,
+        textDurationMs: Long = 1400L,
     ) {
         val prevCover = lastDockCover
         val prevPlaying = lastDockPlaying
         val prevPkg = lastDockPackage
         lastDockPackage = activePackage
-        tvDockTrack.text = title
-        tvDockArtist.text = artist
+        val mode = if (prevPlaying != null && currentContextSlot == ContextSlotMode.MEDIA_PILL) activeMotionMode else MotionMode.OFF
+        if (lastDockTitle != title) motion.transitionMediaText(tvDockTrack, title, mode, textDurationMs)
+        if (lastDockArtist != artist) motion.transitionMediaText(tvDockArtist, artist, mode, textDurationMs)
+        lastDockTitle = title
+        lastDockArtist = artist
         dockMediaDivider.visibility = if (showDivider && lastIsModern) View.VISIBLE else View.GONE
 
         if (prevPlaying != isPlaying) {

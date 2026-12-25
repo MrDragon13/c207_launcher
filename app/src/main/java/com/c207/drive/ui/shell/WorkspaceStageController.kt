@@ -36,6 +36,7 @@ import com.c207.drive.shell.v3.MotionChoreographer
 import com.c207.drive.shell.v3.MotionMode
 import com.c207.drive.ui.MiniCockpitWidgetView
 import com.c207.drive.ui.art.CarRenderView
+import com.c207.drive.ui.climate.ClimateComposer
 import com.c207.drive.ui.art.blurAlbumBackdrop
 import com.c207.drive.ui.panels.GrandTouringMedia
 import com.c207.drive.vehicle.VehicleStatus
@@ -531,8 +532,7 @@ class WorkspaceStageController(
     }
 
     fun renderVehicle(status: VehicleStatus, settings: DriveSettings) {
-        val hasAny = status.speed != null || status.rpm != null || status.coolantTempC != null ||
-            status.batteryVoltage != null || status.fuelPercent != null
+        val hasAny = status.speed != null || status.hasCarReadings || status.fuelLiters != null
         tvZone3EmptyStatus.visibility = if (hasAny) View.GONE else View.VISIBLE
         val fuelLiters = status.fuelLiters
         val fuelPct = status.fuelPercent ?: fuelLiters?.let { VehicleSignalSemantics.fuelPercentFromLiters(it) }
@@ -580,21 +580,18 @@ class WorkspaceStageController(
                 fuelLiters = fuelLiters,
                 showFuelLiters = settings.showFuelLiters,
                 rangeKm = status.rangeKm,
+                rangeEstimated = status.rangeKmIsEstimate,
                 isParked = status.gearLabel == "P" || status.parkGear == true,
                 isFrost = (status.outsideTempC ?: 10f) <= 3f
             )
         )
-        val hasClimate = status.climateTempDriverC != null || status.climateTempPassengerC != null || status.climateFanLevelCan1 != null
-        zone3ClimateContainer.visibility = if (hasClimate) View.VISIBLE else View.GONE
-        if (hasClimate) {
-            tvZone3ClimL.text = status.climateTempDriverC?.let { "${it.toInt()}°" } ?: "--°"
-            tvZone3ClimR.text = status.climateTempPassengerC?.let { "${it.toInt()}°" } ?: "--°"
-            pbZone3ClimFan.progress = (status.climateFanLevelCan1 ?: 0).coerceIn(0, 5)
-            tvZone3ClimStatus.text = when {
-                status.climateAutoCan1 == true -> "КЛИМАТ · AUTO"
-                status.climateFanAutoCan1 == true -> "КЛИМАТ · AUTO FAN"
-                else -> "КЛИМАТ · CAN1"
-            }
+        val climate = status.combinedClimate()
+        zone3ClimateContainer.visibility = if (climate.available) View.VISIBLE else View.GONE
+        if (climate.available) {
+            tvZone3ClimL.text = ClimateComposer.tempLabel(climate.driverTemp)
+            tvZone3ClimR.text = ClimateComposer.tempLabel(climate.passengerTemp)
+            pbZone3ClimFan.progress = climate.fanLevel ?: 0
+            tvZone3ClimStatus.text = listOf(climate.airflow(), climate.modes()).filter(String::isNotEmpty).joinToString(" · ")
         }
     }
 

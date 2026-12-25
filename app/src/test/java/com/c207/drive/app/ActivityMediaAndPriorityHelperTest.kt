@@ -52,4 +52,26 @@ class ActivityMediaAndPriorityHelperTest {
         assertTrue(helper.hasPriorityTakeover())
         helper.release()
     }
+
+    @Test fun overlappingOemReasonsConsumeMediaWithoutCallingPlayerOrFallback() {
+        val actions = mutableListOf<String>()
+        lateinit var helper: ActivityMediaAndPriorityHelper
+        helper = ActivityMediaAndPriorityHelper(null, { actions += "sleep" },
+            { helper.hasPriorityTakeover() }, { helper.accSleeping },
+            activePackageProvider = { "test.player" }, onPlay = { actions += "play" },
+            onPauseForSuspend = { actions += "pause" })
+        helper.systemCallActive = true
+        helper.oemCameraActive = true
+        assertTrue(helper.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY, "can"))
+        helper.systemCallActive = false
+        assertTrue(helper.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY, "android"))
+        helper.accSleeping = true
+        helper.oemCameraActive = false
+        assertTrue(helper.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PAUSE, "knob"))
+        assertTrue(actions.isEmpty())
+        helper.accSleeping = false
+        assertTrue(helper.handleHardwareMedia(KeyEvent.KEYCODE_MEDIA_PLAY, "android"))
+        assertEquals(listOf("play"), actions)
+        helper.release()
+    }
 }

@@ -26,6 +26,8 @@ class MainActivityWiringTest {
         activity.testControllers = listOf(controller)
         ac.pause().stop()
         assertEquals(listOf("stop"), controller.calls)
+        activity.testControllers = null
+        ac.destroy()
     }
 
     @Test

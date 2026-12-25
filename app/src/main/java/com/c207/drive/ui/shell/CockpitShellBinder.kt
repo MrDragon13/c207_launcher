@@ -24,7 +24,9 @@ import com.c207.drive.shell.v3.ShellStateV3
 import com.c207.drive.shell.v3.VerifiedVehicleAlert
 import com.c207.drive.system.SettingsBackupManager
 import com.c207.drive.system.WifiAdbAdapter
-import com.c207.drive.ui.VehicleStatusChips
+import com.c207.drive.R
+import com.c207.drive.ui.art.VehicleArtworkRenderer
+import com.c207.drive.ui.art.CarRenderView
 import com.c207.drive.ui.controllers.DebugToolsController
 import com.c207.drive.ui.controllers.PlatformActionsController
 import com.c207.drive.ui.controllers.VdHostController
@@ -79,6 +81,7 @@ internal class CockpitShellBinder(
         updateSettings { loaded }; done(true)
     },
     private val onSceneAppliedCallback: (String) -> Unit = {},
+    private val turnSignalFresh: (Long) -> Boolean = { false },
     private val onMusicVisibilityChangedCallback: (Boolean) -> Unit = {},
 ) {
     lateinit var shellHost: CockpitShellHost
@@ -106,6 +109,8 @@ internal class CockpitShellBinder(
 
     private var pendingAppAssignZoneId: String? = null
     private var lastThirdPartyMediaActive: Boolean? = null
+    private lateinit var vehicleArtwork: VehicleArtworkRenderer
+    private var resumed = false
     private var lastContextSlotKind: ContextSlotKind = ContextSlotKind.EMPTY
     private val isDebuggable: Boolean
         get() = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -159,6 +164,9 @@ internal class CockpitShellBinder(
             callbacks = createCatalogCallbacks(),
             useCountsProvider = useCountsProvider,
             themeEngine = shellHost.themeEngine,
+            settings = settingsProvider,
+            scope = scope,
+            saveTab = updateSettings,
         )
         sceneMenuController = SceneMenuController(
             shellHost.root,
@@ -172,15 +180,28 @@ internal class CockpitShellBinder(
                 catalogController.installedAppEntries()
             },
         )
+        val standbyCar = shellHost.root.findViewById<CarRenderView>(R.id.navigationStandbyCar)
+        vehicleArtwork = VehicleArtworkRenderer(activity) { front, side, animate ->
+            val duration = if (animate) when (settingsProvider().motionMode) {
+                MotionMode.FULL -> 280L
+                MotionMode.REDUCED -> 120L
+                MotionMode.OFF -> 0L
+            } else 0L
+            vehicleCenterController.vehicleHeroCar.setVehicleArtwork(front, duration)
+            stageController.getZone3CarView().setVehicleArtwork(front, duration)
+            standbyCar.setVehicleArtwork(side, duration)
+        }
         vehicleCenterController = VehicleCenterController(shellHost.root, object : VehicleCenterController.Callbacks {
             override fun onCloseVehicleCenter() {
-                vehicleCenterController.stopBlinker()
                 shellHost.dismissOverlays()
             }
             override fun onOpenBoardJournal() {
                 journalHost.show(BoardJournalOverlay.Tab.OVERVIEW)
             }
-        })
+        }, sourceFresh = turnSignalFresh, canAnimate = { resumed && foreground && !suspended },
+            artwork = { status, settings ->
+                vehicleArtwork.update(status, settings.showSteeringArtwork, settings.steeringThresholdDeg)
+            })
         journalHost = BoardJournalHost(
             context = activity,
             service = boardJournalService,
@@ -516,7 +537,6 @@ internal class CockpitShellBinder(
     private fun dismissShellOverlays() {
         pendingAppAssignZoneId = null
         catalogController.setAssignMode(false)
-        vehicleCenterController.stopBlinker()
         if (shellHost.activeOverlay === quickAndSettings.settingsV3Panel) quickAndSettings.revertUnsavedAppearance()
         shellHost.dismissOverlays()
     }
@@ -543,7 +563,16 @@ internal class CockpitShellBinder(
     fun onZoneTouched(zoneId: String) = zoneSceneCoordinator.onZoneTouched(zoneId)
     fun onZoneClosed(zoneId: String) = zoneSceneCoordinator.onZoneClosed(zoneId)
     fun buildDiagnosticsSummary(): String = platformCoordinator.buildDiagnosticsSummary()
-    fun stopBlinker() { if (::vehicleCenterController.isInitialized) vehicleCenterController.stopBlinker() }
+    fun setResumed(active: Boolean) {
+        resumed = active
+        if (active && !suspended) refreshVehicle() else vehicleCenterController.stopBlinker()
+    }
+
+    private fun refreshVehicle() {
+        val status = VehicleStatus.from(latestVehicleState())
+        stageController.renderVehicle(status, settingsProvider())
+        vehicleCenterController.render(status, settingsProvider())
+    }
     fun onServiceConnectionChanged() = refreshDiagnosticsIfVisible()
     fun refreshDiagnosticsIfVisible() {
         if (::quickAndSettings.isInitialized && shellHost.activeOverlay === quickAndSettings.diagnosticsPanel) {
@@ -580,7 +609,7 @@ internal class CockpitShellBinder(
             val vdBorder = if (theme == CockpitTheme.MODERN) (color and 0x00FFFFFF) or 0x66000000 else (color and 0x00FFFFFF) or 0x44000000
             vd.setBorderStyle(vdBorder, radiusPx = 26f, strokePx = 2)
         }
-        val isLight = appearance == CockpitAppearance.DAY
+        val isLight = shellHost.themeEngine.dayPalette
         vehicleCenterController.sportCockpitGauge.setPalette(
             track = if (isLight) 0x26000000 else 0x3CFFFFFF,
             accent = color,
@@ -592,6 +621,7 @@ internal class CockpitShellBinder(
             primary = if (isLight) 0xFF14181F.toInt() else 0xFFF1EEE8.toInt(),
             secondary = if (isLight) 0x9914181F.toInt() else 0xFFB5B0A6.toInt(),
         )
+        if (resumed) refreshVehicle()
         return color
     }
 
@@ -627,7 +657,13 @@ internal class CockpitShellBinder(
         if (suspended == value) return
         suspended = value
         updateContextSlot()
-        if (value) clearMediaBroadcast() else latestMedia?.let(::renderMedia)
+        if (value) {
+            clearMediaBroadcast()
+            vehicleCenterController.stopBlinker()
+        } else {
+            if (resumed) refreshVehicle()
+            latestMedia?.let(::renderMedia)
+        }
     }
 
     private fun clearMediaBroadcast() {
@@ -640,7 +676,7 @@ internal class CockpitShellBinder(
         updateContextSlot()
         if (suspended) return
         if (::stageController.isInitialized) stageController.renderMedia(state, settingsProvider(), state.cover)
-        if (::shellHost.isInitialized) shellHost.updateMediaPill(state.title, state.subtitle, state.isPlaying, state.cover, showDivider = true, activePackage = state.activePackage)
+        if (::shellHost.isInitialized) shellHost.updateMediaPill(state.title, state.subtitle, state.isPlaying, state.cover, showDivider = true, activePackage = state.activePackage, textDurationMs = settingsProvider().artworkTransitionMs.toLong())
         if (::quickAndSettings.isInitialized) quickAndSettings.updateMusicSettingsPreview(state.cover, state.title, state.subtitle)
         val thirdPartyActive = state.isPlaying && !state.activePackage.isNullOrBlank() && state.activePackage != activity.packageName
         if (thirdPartyActive != lastThirdPartyMediaActive) {
@@ -736,6 +772,8 @@ internal class CockpitShellBinder(
         geometryJob?.cancel()
         clearMediaBroadcast()
         if (::knobFocusController.isInitialized) knobFocusController.release()
+        vehicleCenterController.stopBlinker()
+        vehicleArtwork.close()
         shellHost.release()
         stageController.release()
         journalHost.release()

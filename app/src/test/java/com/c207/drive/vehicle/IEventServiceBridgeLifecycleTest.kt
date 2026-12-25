@@ -21,7 +21,7 @@ import org.robolectric.shadows.ShadowContentResolver
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class IEventServiceBridgeLifecycleTest {
-    private class LatchSysVarProvider(private val latch: CountDownLatch) : ContentProvider() {
+    private open class LatchSysVarProvider(private val latch: CountDownLatch) : ContentProvider() {
         override fun onCreate(): Boolean = true
         override fun query(
             uri: Uri,
@@ -65,5 +65,56 @@ class IEventServiceBridgeLifecycleTest {
             latch.await(3, TimeUnit.SECONDS)
         )
         bridge.stop()
+    }
+
+    @Test fun productionActivityOwnsCanAndObservesAccWhileStopped() {
+        val context = RuntimeEnvironment.getApplication()
+        val shadow = Shadows.shadowOf(context)
+        val main = Shadows.shadowOf(Looper.getMainLooper())
+        val capture = java.util.concurrent.atomic.AtomicInteger(0)
+        val provider = object : LatchSysVarProvider(CountDownLatch(0)) {
+            override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+                selectionArgs: Array<out String>?, sortOrder: String?): Cursor =
+                MatrixCursor(arrayOf("keyvalue")).apply { addRow(arrayOf(capture.get().toString())) }
+        }
+        provider.attachInfo(context, null)
+        ShadowContentResolver.registerProviderInternal("com.szchoiceway.eventcenter.SysVarProvider", provider)
+        shadow.setComponentNameAndServiceForBindServiceForIntent(
+            android.content.Intent("com.szchoiceway.eventcenter.EventService").setPackage("com.szchoiceway.eventcenter"),
+            android.content.ComponentName("com.szchoiceway.eventcenter", "EventService"), android.os.Binder()
+        )
+        val activity = org.robolectric.Robolectric.buildActivity(com.c207.drive.MainActivity::class.java).setup()
+        fun requests() = shadow.broadcastIntents.filter { it.action == "ZXW_ACTION_SEND_MCU_DATA" }
+            .mapNotNull { it.getByteArrayExtra("data")?.last()?.toInt() }
+        fun awaitRequests(expected: List<Int>) {
+            repeat(100) {
+                main.idle()
+                if (requests() == expected) return
+                Thread.sleep(10L)
+            }
+            org.junit.Assert.assertEquals(expected, requests())
+        }
+        fun acc(sleep: Boolean) {
+            context.sendBroadcast(android.content.Intent(BroadcastSanitizer.ACTION_ACC_SLEEP)
+                .putExtra(BroadcastSanitizer.EXTRA_ACC_STATUS, if (sleep) 0 else 1))
+            main.idle()
+            org.junit.Assert.assertEquals(sleep, activity.get().isAccSleeping)
+        }
+        try {
+            awaitRequests(listOf(1))
+            activity.pause().stop()
+            acc(true)
+            acc(true)
+            awaitRequests(listOf(1, 0))
+            capture.set(2)
+            acc(false)
+            acc(true)
+            org.junit.Assert.assertEquals(listOf(1, 0), requests())
+            capture.set(0)
+            acc(false)
+            awaitRequests(listOf(1, 0, 1))
+        } finally {
+            activity.destroy()
+        }
     }
 }
