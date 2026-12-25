@@ -12,7 +12,11 @@ import com.c207.drive.journal.BoardJournalService
 import com.c207.drive.media.MediaSessionController
 import com.c207.drive.system.SettingsBackupManager
 import java.io.File
-import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Keeps `MainActivity` thin (<= 280 LOC) while implementing exact `8b17617` semantics for:
@@ -34,7 +38,7 @@ internal class ActivityMediaAndPriorityHelper(
     private val onPause: () -> Unit = { mediaSessionController?.pause() },
     private val onPauseForSuspend: () -> Unit = { mediaSessionController?.pauseForSuspend() },
 ) {
-    private val ioWorker = Executors.newSingleThreadExecutor()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var lastHardwareKey = 0
     private var lastHardwareSource = ""
     private var lastHardwareAt = 0L
@@ -86,7 +90,7 @@ internal class ActivityMediaAndPriorityHelper(
         onBusyChanged: (Boolean) -> Unit = {},
     ) {
         onBusyChanged(true)
-        ioWorker.execute {
+        ioScope.launch {
             var temp: File? = null
             val checked = runCatching {
                 val file = File.createTempFile("update-", ".apk", activity.cacheDir)
@@ -157,6 +161,6 @@ internal class ActivityMediaAndPriorityHelper(
     }
 
     fun release() {
-        ioWorker.shutdownNow()
+        ioScope.cancel()
     }
 }

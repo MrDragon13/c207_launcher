@@ -2,11 +2,11 @@
 
 - **Branch:** `part5-exact-parity` (base `main` `8b17617` untouched)
 - **APK:** AOSP platform-signed debug build (`zipalign -p -f 4` + `apksigner --v4-signing-enabled false`)
-- **Signed APK SHA-256:** `2E2F4C635040F39B115FFF8902D84F2D131D9FBFEBB973C4608AA9DCA35B3ACC`
+- **Signed APK SHA-256:** `D382E7EBB6A803301480588415AEA8AA2E32CF93A97FBAE6B77AC4E7E0B74F54`
 - **Target:** `emulator-5554` (`2400×896`, `density=300`, `sharedUserId="android.uid.system"`, `versionCode=2`, `versionName="5.29"`)
-- **Architecture:** `MainActivity.kt` = **253 LOC** (`≤ 280`), `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 8 focused controllers in `app/src/main/java/com/c207/drive/ui/shell/`
-- **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 210 files)
-- **Unit tests:** `:app:testDebugUnitTest --offline` — **487/487 passed** + `:infra-windowing:testDebugUnitTest --offline` — **5/5 passed** (`ZoneAwakePolicyTest.explicitUserBackClosesEmptyExpectedZoneAfterTwoMisses`)
+- **Architecture:** `MainActivity.kt` = **276 LOC** (`≤ 280`, max line length **155** chars — down from 1386), `MainRuntimeWiring.kt`, `MainRuntimeFactory.kt`, `ActivityMediaAndPriorityHelper.kt`, 11 focused shell controllers/coordinators (`CockpitShellBinder.kt` 623 LOC down from 1033)
+- **Quality gates:** 4/4 green (`check-modules`, `check-no-double-bang`, `check-no-raw-thread`, `check-utf8` — 214 files)
+- **Unit tests:** `:app:testDebugUnitTest --offline` — **497/497 passed** + `:infra-windowing:testDebugUnitTest --offline` — **5/5 passed**
 - **Crash check:** `AndroidRuntime errors: 0`
 
 ## Verified Live Fixes & 1:1 Parity Items (`emulator-5554`)
@@ -100,5 +100,12 @@ Fixed & verified (`474/474` unit tests, live `DEBUG` intent `/state` envelope `{
   - **#3** `DebugToolsController.syncHttp()` runs from `MainActivity.observeState()` & `onSettingsChanged()` (keeping `start()` contract pure); `MainRuntimeFactory` wires `diagnosticsSummarySupplier`, `onStatusChanged`, and `onBeforeShare`.
   - **#4** `PlatformActionsController.toggleWifiAdb(onFinished)` disables `btnToggleWifiAdb` during IO and refreshes diagnostics only after completion.
   - **#5/#7/#8/#9** Passed `navAppLabel` in `launchAppInZone`, wired `onBusyChanged` to `btnCheckLocalApk`, awaited `saveConfirmed(prev)` before `done(false)`, and reset `draftNavPackage`/`draftMediaPackage` on `btnStudioReset`.
+- **Zero-Regression Refactor Hardening (`docs/superpowers/specs/2026-12-26-refactor-hardening-and-parity-spec.md`, Phases 0–6):**
+  - **Phase 0 (`4cb26d0`):** committed spec, archived stale `REVIEW_BUGS_CURRENT_VS_MAIN_2/3/4.md` to `docs/archive/`, captured `baseline_368ac69/01_home.png`.
+  - **Phase 1 (`12640ae`):** split `CockpitShellBinder.kt` (`1033 → 623 LOC`) into `KnobFocusController.kt` (208), `ZoneSceneCoordinator.kt` (268), `ShellPlatformCoordinator.kt` (179); moved wiring to `MainRuntimeWiring.kt`; uncompressed `MainActivity.kt` (`276 LOC`, max line len `155` vs `1386`).
+  - **Phase 2 (`948986d`):** added `ZoneSceneCoordinatorTest`, `KnobFocusControllerTest`, `StudioReset` in `SceneMenuControllerTest`, `assignMode` (`onAppTap`) in `AppCatalogControllerTest`.
+  - **Phase 3 (`fd43668`):** wired `VisibilityHysteresis(220ms)` in `MediaAutostartCoordinator` (+ `MediaAutostartHysteresisTest`), `STATUS_CAPSULE` arbitration via `AdaptiveSurfacePolicy` (`VERIFIED_VEHICLE_ALERT`, `SCENE_RECOVERY`), and `dockIdleClockBar.performClick()` accessibility tap.
+  - **Phase 4 (`24f7ef2`):** unified Hilt `@Singleton VehicleStateStore` (with real `SharedPrefsLockLatchStore` & `BOOT_COUNT`) into `TelemetryController` / `VehicleStateRepository(externalStore = ...)` (+ `VehicleStateStoreSharingTest`); marked `ShellOverlayWindowHost` `HU-pending`; kept tested domain/Compose classes intact to avoid losing regression tests.
+  - **Phase 5–6:** cleared all 10 warnings in `WorkspaceStageController.kt` + unused-param in `ZoneAwakePolicy.kt`; replaced `ActivityMediaAndPriorityHelper.ioWorker` executor with `CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))` + `cancel()`; visual parity verified (`baseline_368ac69/01_home.png` vs `final_phase6/01_home.png`, `AndroidRuntime errors: 0`).
 
 Still tracked for follow-up / live HU verification: `#11` (generation-tagged `activities`/`rollbackActivities` + `reconcileSceneGeometry`), `#16` (removing unused Compose/`CockpitStore`/`CommandRouter`/`ShellOverlayWindowHost` stacks), `#17` (`hideStatusBar` HU check), `#19` (scene-change `MediaAutostartCoordinator` hysteresis).

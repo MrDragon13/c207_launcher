@@ -339,11 +339,11 @@ class WorkspaceStageController(
         val textDuration = settings.artworkTransitionMs.toLong().coerceIn(500L, 5000L)
         val nextTitle = effective.title.ifBlank { "Нет активного трека" }
         val nextSubtitle = effective.subtitle.ifBlank { "Откройте Яндекс Музыку" }
-        if (previous?.title != effective.title || previous == null) {
+        if (previous == null || previous.title != effective.title) {
             if (motion != null) motion.transitionMediaText(tvTitle, nextTitle, textMode, textDuration)
             else tvTitle.text = nextTitle
         }
-        if (previous?.subtitle != effective.subtitle || previous == null) {
+        if (previous == null || previous.subtitle != effective.subtitle) {
             if (motion != null) motion.transitionMediaText(tvArtist, nextSubtitle, textMode, textDuration)
             else tvArtist.text = nextSubtitle
         }
@@ -396,12 +396,12 @@ class WorkspaceStageController(
         if (previous == null || previous.durationMs != effective.durationMs) {
             grandTouringMedia.updateDuration(effective.durationMs)
         }
-        if (!userSeeking && (previous?.progressPermille != effective.progressPermille || previous == null)) {
+        if (!userSeeking && (previous == null || previous.progressPermille != effective.progressPermille)) {
             seekTrack.progress = effective.progressPermille.coerceIn(0, 1000)
         }
-        if (previous?.elapsedLabel != effective.elapsedLabel || previous == null) tvElapsed.text = effective.elapsedLabel
-        if (previous?.durationLabel != effective.durationLabel || previous == null) tvDuration.text = effective.durationLabel
-        if (previous?.isPlaying != effective.isPlaying || previous == null) {
+        if (previous == null || previous.elapsedLabel != effective.elapsedLabel) tvElapsed.text = effective.elapsedLabel
+        if (previous == null || previous.durationLabel != effective.durationLabel) tvDuration.text = effective.durationLabel
+        if (previous == null || previous.isPlaying != effective.isPlaying) {
             val iconRes = if (effective.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
             val flipMode = if (previous == null || instant) MotionMode.OFF else mode
             if (motion != null) {
@@ -411,24 +411,24 @@ class WorkspaceStageController(
             }
             btnPlayPause.contentDescription = if (effective.isPlaying) "Пауза" else "Воспроизвести"
         }
-        if (previous?.hasLike != effective.hasLike || previous == null) {
+        if (previous == null || previous.hasLike != effective.hasLike) {
             if (motion != null && previous != null && !instant) {
                 motion.animateVisibility(btnLike, effective.hasLike, mode)
             } else {
                 btnLike.visibility = if (effective.hasLike) View.VISIBLE else View.GONE
             }
         }
-        if (previous?.hasDislike != effective.hasDislike || previous == null) {
+        if (previous == null || previous.hasDislike != effective.hasDislike) {
             if (motion != null && previous != null && !instant) {
                 motion.animateVisibility(btnDislike, effective.hasDislike, mode)
             } else {
                 btnDislike.visibility = if (effective.hasDislike) View.VISIBLE else View.GONE
             }
         }
-        if (previous?.likeSelected != effective.likeSelected || previous?.hasLike != effective.hasLike) {
+        if (previous == null || previous.likeSelected != effective.likeSelected || previous.hasLike != effective.hasLike) {
             updateReactionButton(btnLike, effective.likeSelected, "Нравится", "Уже нравится")
         }
-        if (previous?.dislikeSelected != effective.dislikeSelected || previous?.hasDislike != effective.hasDislike) {
+        if (previous == null || previous.dislikeSelected != effective.dislikeSelected || previous.hasDislike != effective.hasDislike) {
             updateReactionButton(btnDislike, effective.dislikeSelected, "Не нравится", "Уже не нравится")
         }
     }

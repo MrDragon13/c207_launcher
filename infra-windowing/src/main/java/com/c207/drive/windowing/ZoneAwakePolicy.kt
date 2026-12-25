@@ -3,7 +3,7 @@ package com.c207.drive.windowing
 /** Pure decisions for when an empty VirtualDisplay zone may sleep and which expected zones must be woken. */
 internal object ZoneAwakePolicy {
     fun canAutoCloseEmpty(
-        zoneId: String,
+        @Suppress("UNUSED_PARAMETER") zoneId: String,
         isExpected: Boolean,
         everPresented: Boolean,
         graceActive: Boolean,
