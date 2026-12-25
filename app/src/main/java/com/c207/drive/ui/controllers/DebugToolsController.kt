@@ -75,7 +75,7 @@ class DebugToolsController(
     @Volatile private var lastDebugRecordSignature: String = ""
     private val debugRecordLineCount = AtomicLong(0L)
     @Volatile private var lastDiagReport: File? = null
-    private val bgExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "DebugTools-bg") }
+    private val bgExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     fun bindViews(btnHttp: Button, btnRecord: Button, btnExport: Button, btnShare: Button, info: TextView) {
         this.btnHttp = btnHttp

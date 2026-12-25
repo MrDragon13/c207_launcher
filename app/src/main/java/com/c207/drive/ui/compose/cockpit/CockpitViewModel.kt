@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.compose.cockpit
+package com.c207.drive.ui.compose.cockpit
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope

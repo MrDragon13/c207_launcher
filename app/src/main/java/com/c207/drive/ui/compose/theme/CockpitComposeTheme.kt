@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.compose.theme
+package com.c207.drive.ui.compose.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme

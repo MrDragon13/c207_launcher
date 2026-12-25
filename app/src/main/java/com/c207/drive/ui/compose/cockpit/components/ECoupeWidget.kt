@@ -1,4 +1,4 @@
-﻿package com.c207.drive.ui.compose.cockpit.components
+package com.c207.drive.ui.compose.cockpit.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
