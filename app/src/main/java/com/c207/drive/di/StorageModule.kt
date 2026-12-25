@@ -33,12 +33,10 @@ object StorageModule {
         @ApplicationContext context: Context,
         repo: JournalRepository,
         clock: Clock,
-        ioDispatcher: CoroutineDispatcher,
     ): BoardJournalService = BoardJournalService(
         context = context,
         repo = repo,
         clock = clock,
-        ioDispatcher = ioDispatcher,
         defaultDispatcher = Dispatchers.Default
     )
 

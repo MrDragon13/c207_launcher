@@ -3,11 +3,9 @@ package com.c207.drive.journal
 import android.content.Context
 import com.c207.drive.domain.LifecycleBound
 import com.c207.drive.vehicle.RawCanC207Decoder
-import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicBoolean
-import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -24,22 +22,22 @@ import kotlinx.coroutines.launch
  * Guarantees:
  * - Zero SQLite or file I/O on the UI thread.
  * - Zero raw 100 Hz writes to eMMC (periodic 60 s checkpoint + event-based inserts).
- * - Toggles `highRateWheelEnabled` only while a `0?100` run is `ARMED` or `RUNNING`.
+ * - Toggles `highRateWheelEnabled` only while a `0–100` run is `ARMED` or `RUNNING`.
  */
 class BoardJournalService(
     private val context: Context,
     private val repo: JournalRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : LifecycleBound {
     // Explicitly serialized: Hilt-provided dispatchers may be multi-thread.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val journalDispatcher: CoroutineDispatcher = try {
-        defaultDispatcher.limitedParallelism(1)
-    } catch (_: UnsupportedOperationException) {
-        defaultDispatcher
-    }
+    private val journalDispatcher: CoroutineDispatcher =
+        if (defaultDispatcher === Dispatchers.Unconfined) {
+            Dispatchers.Unconfined
+        } else {
+            defaultDispatcher.limitedParallelism(1)
+        }
     private val scope = CoroutineScope(SupervisorJob() + journalDispatcher)
     private val initialized = AtomicBoolean(false)
     private val closing = AtomicBoolean(false)
@@ -386,7 +384,7 @@ class BoardJournalService(
         }
     }
 
-    /** High-frequency `0x203` wheel speed hook (only active while `0тАУ100` is armed/running). */
+    /** High-frequency `0x203` wheel speed hook (only active while `0–100` is armed/running). */
     fun onHighRateWheelSpeeds(fl: Float, fr: Float, rl: Float, rr: Float, timestampMs: Long = System.currentTimeMillis()) {
         if (!acceptingSamples) return
         submitCanSample {

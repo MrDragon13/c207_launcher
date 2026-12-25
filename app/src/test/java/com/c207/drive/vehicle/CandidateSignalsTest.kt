@@ -9,9 +9,9 @@ class CandidateSignalsTest {
     @Test fun `primary coolant candidate from 0355 b0 is labeled`() {
         val cache = LiveFrameCache()
         cache.onCanFrame(0x355, byteArrayOf(0x94.toByte(), 0x8d.toByte(), 0x8b.toByte()), 1_000)
-        val row = CandidateSignals.build(cache, 1_000).first { it.label == "?? (0x355.b0)" }
-        assertEquals("108 ?C", row.value)
-        assertTrue(row.detail!!.contains("???????? ????????"))
+        val row = CandidateSignals.build(cache, 1_000).first { it.label == "ОЖ (0x355.b0)" }
+        assertEquals("108 °C", row.value)
+        assertTrue(row.detail!!.contains("основной кандидат"))
     }
 
     @Test fun `local clock frame renders as human time`() {

@@ -25,7 +25,6 @@ class BoardJournalServiceLifecycleTest {
                 context = context,
                 repo = repo,
                 clock = Clock.systemDefaultZone(),
-                ioDispatcher = Dispatchers.Unconfined,
                 defaultDispatcher = Dispatchers.Unconfined
             )
             assertTrue(service is LifecycleBound)

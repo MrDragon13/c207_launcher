@@ -132,7 +132,7 @@ internal class McuLogObserver(
         )
         internal fun isSupportedCanId(id: Int): Boolean = id in SUPPORTED_CAN_IDS
         /**
-         * Multiplexed `0x204` VIN fragments arrive 20-?"30 ms apart inside one 100 ms batch
+         * Multiplexed `0x204` VIN fragments arrive 20–30 ms apart inside one 100 ms batch
          * window; coalescing pending readings by CAN ID would drop b0=0 and b0=1, so each
          * fragment is delivered immediately (like blinker edges).
          */

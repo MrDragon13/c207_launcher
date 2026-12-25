@@ -112,7 +112,7 @@ object SignalsTabModel {
         Spec("Режим E/S/A/M", ENGINE, { it.driveMode }),
         Spec("Economy", ENGINE, { it.economyMode }),
         Spec("ECO Start/Stop", ENGINE, { it.ecoStartStop }),
-        Spec("????? LIM/TEMPO", ENGINE, { it.limActive }, format = { if (it as Boolean) "LIM" else "TEMPO" }),
+        Spec("Режим LIM/TEMPO", ENGINE, { it.limActive }, format = { if (it as Boolean) "LIM" else "TEMPO" }),
         Spec("Руль", ENGINE, { it.steeringAngleDeg }, "°"),
         Spec("Газ", ENGINE, { it.gasPedalPercent }, "%"),
         Spec("Зажигание", ENGINE, { it.ignitionState }),

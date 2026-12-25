@@ -18,13 +18,15 @@ foreach ($m in $modules) {
     if (Test-Path $valuesDir) {
         $files += Get-ChildItem -Recurse -File $valuesDir -Include *.xml
     }
-    $javaRoot = "$m/src/main/java"
-    if (Test-Path $javaRoot) {
-        $files += Get-ChildItem -Recurse -File $javaRoot -Include *.kt
+    foreach ($srcDir in @("$m/src/main/java", "$m/src/main/kotlin")) {
+        if (Test-Path $srcDir) {
+            $files += Get-ChildItem -Recurse -File $srcDir -Include *.kt, *.java
+        }
     }
 }
 $bad = @()
 $utf8Strict = [System.Text.UTF8Encoding]::new($false, $true)
+$mojibakeEnDash = ([char]0x0442) + ([char]0x0410) + ([char]0x0423)
 foreach ($file in $files) {
     $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
     $rel = $file.FullName
@@ -44,14 +46,20 @@ foreach ($file in $files) {
         continue
     }
 
-    if ($text.Contains([char]0xFFFD)) {
-        $lineNo = 0
-        foreach ($line in $text -split "`n") {
-            $lineNo++
-            if ($line.Contains([char]0xFFFD)) {
-                $bad += "${rel}:${lineNo}: REPLACEMENT_CHAR"
-                break
-            }
+    $lineNo = 0
+    foreach ($line in $text -split "`n") {
+        $lineNo++
+        if ($line.Contains([char]0xFFFD)) {
+            $bad += "${rel}:${lineNo}: REPLACEMENT_CHAR"
+            break
+        }
+        if ($line -match '\?{2,}(?!:)') {
+            $bad += "${rel}:${lineNo}: COLLAPSED_QUESTION_MARKS"
+            break
+        }
+        if ($line.Contains($mojibakeEnDash)) {
+            $bad += "${rel}:${lineNo}: MOJIBAKE_EN_DASH"
+            break
         }
     }
 }

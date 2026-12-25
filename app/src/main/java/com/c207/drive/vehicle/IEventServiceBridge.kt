@@ -67,7 +67,17 @@ class IEventServiceBridge(
     private val lock = Any()
 
     // Observe selected read-only values only during an explicit diagnostic session.
-    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val workerLock = Any()
+    @Volatile private var worker: java.util.concurrent.ExecutorService? = null
+
+    private fun submitWorker(block: () -> Unit) {
+        synchronized(workerLock) {
+            val current = worker ?: return
+            if (!current.isShutdown) {
+                current.execute(block)
+            }
+        }
+    }
     @Volatile private var monitorGeneration = 0L
     @Volatile var monitoringEnabled = false
         private set
@@ -90,8 +100,8 @@ class IEventServiceBridge(
         override fun run() {
             if (!running || !monitoringEnabled) return
             val generation = monitorGeneration
-            worker.execute {
-                if (!monitoringEnabled || generation != monitorGeneration) return@execute
+            submitWorker {
+                if (!monitoringEnabled || generation != monitorGeneration) return@submitWorker
                 val values = watchedSysVars.associateWith { sysVarAdapter.readInt(context, it) }
                 main.post {
                     if (!running || !monitoringEnabled || generation != monitorGeneration) return@post
@@ -110,7 +120,7 @@ class IEventServiceBridge(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var running = false
     private var waitMs = 1000L
-    @Volatile private var info = "??? ???????????"
+    @Volatile private var info = "подключение"
     private val retry = Runnable {
         if (running && !isConnected()) {
             if (bound) runCatching { context.unbindService(connection) }
@@ -131,7 +141,7 @@ class IEventServiceBridge(
                 main.removeCallbacks(retry)
                 waitMs = 1000L
                 if (desiredCanBus != 0) {
-                    worker.execute {
+                    submitWorker {
                         ownedCanBus = 0
                         reconcileCanStream()
                     }
@@ -160,7 +170,7 @@ class IEventServiceBridge(
     private val canStreamPoll = object : Runnable {
         override fun run() {
             if (!running) return
-            worker.execute { reconcileCanStream() }
+            submitWorker { reconcileCanStream() }
             if (desiredCanBus != 0) main.postDelayed(this, 5000L)
         }
     }
@@ -203,6 +213,11 @@ class IEventServiceBridge(
 
     fun start() {
         running = true
+        synchronized(workerLock) {
+            if (worker == null || worker?.isShutdown == true) {
+                worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+            }
+        }
         if (bound) return
         val intent = Intent(EVENT_ACTION).setPackage(EVENT_PKG)
         bound = runCatching {
@@ -217,8 +232,14 @@ class IEventServiceBridge(
         setMonitoringEnabled(false)
         main.removeCallbacks(canStreamPoll)
         desiredCanBus = 0
-        worker.execute { reconcileCanStream() }
-        worker.shutdown()
+        submitWorker { reconcileCanStream() }
+        synchronized(workerLock) {
+            val current = worker
+            worker = null
+            if (current != null && !current.isShutdown) {
+                current.shutdown()
+            }
+        }
         if (bound) {
             runCatching { context.unbindService(connection) }
         }
@@ -369,12 +390,12 @@ class IEventServiceBridge(
     }
 
     fun refreshInfo() {
-        info = "MCU=" + (readMcuVersion() ?: "?") + " | TFT=" + (readTftVersion() ?: "?") +
-            " | gearType=" + (readGearType()?.toString() ?: "?")
+        info = "MCU=" + (readMcuVersion() ?: "—") + " · TFT=" + (readTftVersion() ?: "—") +
+            " · gearType=" + (readGearType()?.toString() ?: "—")
     }
 
     fun summaryStatus(): String =
-        if (isConnected()) "IEventService (Binder, ????????): $info" else "IEventService ?? ?????????"
+        if (isConnected()) "IEventService (Binder+колбэки) · подключён · $info" else "IEventService · нет связи"
 
     private fun transactString(txCode: Int): String? {
         val svc = binder ?: return null

@@ -1,4 +1,4 @@
-﻿package com.c207.drive.domain.vehicle
+package com.c207.drive.domain.vehicle
 
 import com.c207.drive.core.model.VehicleState
 

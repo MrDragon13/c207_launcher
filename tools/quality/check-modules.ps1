@@ -54,10 +54,29 @@ if (!(Test-Path $releaseChecklistPath)) {
     $missing += "missing docs/RELEASE_CHECKLIST.md"
 }
 
-if ($missing.Count -gt 0) {
-    Write-Host "FAIL: module skeleton check failed:"
+$depViolations = @()
+$allModules = @('app') + $required
+foreach ($m in $allModules) {
+    $buildFile = Join-Path $m 'build.gradle.kts'
+    if (!(Test-Path $buildFile)) { continue }
+    $content = Get-Content -Raw $buildFile
+    $matches = [regex]::Matches($content, 'project\(\s*["'']:([a-zA-Z0-9_-]+)["'']\s*\)')
+    foreach ($match in $matches) {
+        $dep = $match.Groups[1].Value
+        if ($m -like 'core-*' -and ($dep -like 'feature-*' -or $dep -like 'infra-*' -or $dep -eq 'app')) {
+            $depViolations += "$m must not depend on :$dep"
+        }
+        if ($m -like 'feature-*' -and $dep -eq 'app') {
+            $depViolations += "$m must not depend on :$dep"
+        }
+    }
+}
+
+if ($missing.Count -gt 0 -or $depViolations.Count -gt 0) {
+    Write-Host "FAIL: module skeleton/dependency check failed:"
     $missing | ForEach-Object { Write-Host " - $_" }
+    $depViolations | ForEach-Object { Write-Host " - $_" }
     exit 1
 }
 
-Write-Host "OK: all required modules present and included"
+Write-Host "OK: all required modules present, included, and dependency direction clean"
