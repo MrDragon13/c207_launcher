@@ -40,12 +40,14 @@ internal class MainRuntimeFactory {
         activity: Activity,
         speedSource: SpeedSource,
         boardJournalService: BoardJournalService,
+        vehicleStateStore: com.c207.drive.vehicle.domain.VehicleStateStore? = null,
         onVehicleStateChanged: (VehicleState) -> Unit,
     ): TelemetryController = TelemetryController(
         context = activity,
         speedSource = speedSource,
         onVehicleStateChanged = onVehicleStateChanged,
-        boardJournalService = boardJournalService
+        boardJournalService = boardJournalService,
+        vehicleStateStore = vehicleStateStore,
     )
 
     fun createDebugTools(

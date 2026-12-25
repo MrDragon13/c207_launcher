@@ -25,7 +25,8 @@ class VehicleStateRepository(
     speedSource: SpeedSource = SpeedSource.AUTO_CAN_GPS,
     lockLatch: CentralLockLatch = CentralLockLatch(),
     bootCount: Int = -1,
-    private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    externalStore: VehicleStateStore? = null,
+    private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     companion object {
         const val SPEED_TTL_MS = FreshnessPolicy.SPEED_TTL_MS
@@ -48,7 +49,8 @@ class VehicleStateRepository(
         const val WINDOW_OPEN_MIN_POSITION = 0x50
     }
 
-    private val store = VehicleStateStore(speedSource, lockLatch, bootCount, clockMs)
+    private val store = externalStore?.also { it.updateSpeedSource(speedSource) }
+        ?: VehicleStateStore(speedSource, lockLatch, bootCount, clockMs)
 
     fun currentState(): VehicleState = store.currentState()
     fun onCanReading(reading: CanReading): VehicleState = store.onCanReading(reading)

@@ -22,7 +22,8 @@ class TelemetryController(
     speedSource: SpeedSource,
     private val onVehicleStateChanged: (VehicleState) -> Unit = {},
     private val boardJournalService: com.c207.drive.journal.BoardJournalService? = null,
-    private val clockMs: () -> Long = { SystemClock.elapsedRealtime() }
+    private val vehicleStateStore: com.c207.drive.vehicle.domain.VehicleStateStore? = null,
+    private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -37,7 +38,8 @@ class TelemetryController(
             android.provider.Settings.Global.BOOT_COUNT,
             -1
         ),
-        clockMs = clockMs
+        clockMs = clockMs,
+        externalStore = vehicleStateStore,
     )
     private val tripCache = com.c207.drive.vehicle.VehicleTripCache(context)
     private val tripFuelTracker = com.c207.drive.vehicle.TripFuelTracker(context)

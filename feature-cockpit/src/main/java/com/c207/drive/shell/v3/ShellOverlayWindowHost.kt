@@ -16,6 +16,9 @@ import com.c207.drive.core.geometry.SafeArea
 /**
  * Hosts the Top Command Bar above the stock StatusBar and the panels within
  * the same display geometry used by the workspace.
+ *
+ * Status: HU-pending — retained for live Android 14 C207 Head Unit verification
+ * of `TYPE_NAVIGATION_BAR_PANEL` layering above the stock status bar.
  */
 class ShellOverlayWindowHost(
     private val context: Context,

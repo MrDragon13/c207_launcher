@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity(), MainRuntimeHost {
     @Inject override lateinit var quickControlsStateHolder: QuickControlsStateHolder
     @Inject lateinit var journalStateHolder: JournalStateHolder
     @Inject override lateinit var debugDiagnosticsOwner: DebugDiagnosticsOwner
+    @Inject override lateinit var vehicleStateStore: com.c207.drive.vehicle.domain.VehicleStateStore
 
     private val settingsState = MutableStateFlow(DriveSettings())
     override val activity: Activity get() = this

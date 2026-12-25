@@ -19,8 +19,7 @@ import com.c207.drive.vehicle.VehicleStatus
 import com.c207.drive.vehicle.VinAccumulator
 import com.c207.drive.journal.OwnerHistorySeed
 
-@javax.inject.Singleton
-class VehicleStateStore @javax.inject.Inject constructor(
+class VehicleStateStore(
     private var speedSource: SpeedSource = SpeedSource.AUTO_CAN_GPS,
     private val lockLatch: CentralLockLatch = CentralLockLatch(),
     private val bootCount: Int = -1,

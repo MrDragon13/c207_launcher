@@ -63,6 +63,7 @@ internal interface MainRuntimeHost {
     val boardJournalService: BoardJournalService
     val quickControlsStateHolder: QuickControlsStateHolder
     val debugDiagnosticsOwner: DebugDiagnosticsOwner
+    val vehicleStateStore: com.c207.drive.vehicle.domain.VehicleStateStore
     val rawFrameCache: LiveFrameCache
     val currentSettings: DriveSettings
     val latestVehicleState: VehicleState
@@ -101,6 +102,7 @@ internal object MainRuntimeWiring {
         boardJournalService = host.boardJournalService,
         quickControlsStateHolder = host.quickControlsStateHolder,
         debugDiagnosticsOwner = host.debugDiagnosticsOwner,
+        vehicleStateStore = host.vehicleStateStore,
         rawFrameCache = host.rawFrameCache,
         getSettings = { host.currentSettings },
         updateSettings = host::updateSettings,
@@ -133,6 +135,7 @@ internal object MainRuntimeWiring {
         boardJournalService: BoardJournalService,
         quickControlsStateHolder: QuickControlsStateHolder,
         debugDiagnosticsOwner: DebugDiagnosticsOwner,
+        vehicleStateStore: com.c207.drive.vehicle.domain.VehicleStateStore? = null,
         rawFrameCache: LiveFrameCache,
         getSettings: () -> DriveSettings,
         updateSettings: ((DriveSettings) -> DriveSettings) -> Unit,
@@ -221,7 +224,7 @@ internal object MainRuntimeWiring {
             onZoneClosedListener = { z -> activity.runOnUiThread { if (uiAlive()) shellBinder.onZoneClosed(z) } },
             onZoneTouchedListener = { z -> shellBinder.onZoneTouched(z) },
         )
-        telemetryController = factory.createTelemetry(activity, getSettings().speedSource, boardJournalService) { state ->
+        telemetryController = factory.createTelemetry(activity, getSettings().speedSource, boardJournalService, vehicleStateStore) { state ->
             onVehicleStateUpdated(state)
             debugToolsController.publishSnapshot(state)
             activity.runOnUiThread {
