@@ -45,6 +45,17 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-domain"))
+    implementation(project(":core-ui"))
+    implementation(project(":feature-cockpit"))
+    implementation(project(":feature-vehicle"))
+    implementation(project(":feature-media"))
+    implementation(project(":feature-journal"))
+    implementation(project(":infra-can"))
+    implementation(project(":infra-windowing"))
+    implementation(project(":infra-system"))
+    implementation(project(":infra-storage"))
+
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
